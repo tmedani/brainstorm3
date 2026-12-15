@@ -521,6 +521,9 @@ function UpdateFigureName(hFig)
                         case {'pdata', 'ptimefreq', 'presults', 'pmatrix'}
                             figureName = ['Stat: ' figureName];
                             imageFile = ['/' sStudy.Stat(iFile).Comment];
+                         case {'noisecov', 'ndatacov'}
+                            figureName = ['Noisecov: ' figureName];
+                            imageFile = ['/' sStudy.NoiseCov(iFile).Comment];
                     end
                     if ~isFileSet
                         figureName = [figureName, imageFile];
@@ -1095,6 +1098,8 @@ function SetCurrentFigure(hFig, Type)
                 end
             end
         case 'Type3D'
+            % Update tab: Display
+            panel_display('UpdatePanel', hFig);
             % Only when figure changed (within the figure type)
             if ~isempty(hFig) && ~isequal(oldFigType, hFig)
                 panel_surface('CurrentFigureChanged_Callback');
@@ -1117,7 +1122,7 @@ function SetCurrentFigure(hFig, Type)
             end
         case 'TypeTF'
             % Only when figure changed (whatever the type of the figure is)
-            if ~isempty(hFig) && ~isequal(oldFigType, hFig)
+            if ~isempty(hFig) && (~isequal(oldFig, hFig) || ~isequal(oldFigType, hFig))
                 panel_display('CurrentFigureChanged_Callback', hFig);
             end
     end

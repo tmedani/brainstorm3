@@ -46,7 +46,7 @@ end
 if (nargin < 2) || isempty(DisplayMode)
     DisplayMode = 'timeseries';
 end
-if strcmpi(DisplayMode, 'timeseries') && isempty(sMat.Time)
+if (strcmpi(DisplayMode, 'timeseries') && isempty(sMat.Time))
     DisplayMode = 'table';
 end
 iDS = [];
@@ -72,10 +72,15 @@ else
     % Get signals and stderr from the file
     Value = sMat.Value;
     Std   = sMat.Std;
-    % Apply online filters
-    if (size(Value,2) > 50) && GlobalData.VisualizationFilters.FullSourcesEnabled
-        sfreq = 1 ./ (sMat.Time(2) - sMat.Time(1));
-        Value = bst_memory('FilterLoadedData', Value, sfreq);
+    % Display Value as table
+    if iscell(sMat.Value) || isempty(sMat.Time)
+        DisplayMode = 'table';
+    else
+        % Apply online filters
+        if (size(Value,2) > 50) && GlobalData.VisualizationFilters.FullSourcesEnabled
+            sfreq = 1 ./ (sMat.Time(2) - sMat.Time(1));
+            Value = bst_memory('FilterLoadedData', Value, sfreq);
+        end
     end
     StatInfo = [];
     Modality = [];
@@ -181,8 +186,12 @@ switch lower(DisplayMode)
     case 'table'
         % Progress bar
         bst_progress('start', 'View data as table', 'Loading data...');
-        % Values as cell of char verctors
-        ValueCell = reshape(cellstr(num2str(Value(:))), size(Value,1), size(Value,2));
+        if iscell(Value)
+            ValueCell = Value;
+        else
+            % Values as cell of char verctors
+            ValueCell = reshape(cellstr(num2str(Value(:))), size(Value,1), size(Value,2));
+        end
         % Define column headers
         if (size(sMat.Description,2) == size(Value,2))
             tmp11 = sMat.Description{1,1};
@@ -214,7 +223,7 @@ switch lower(DisplayMode)
             end
         end
         % View table
-        view_table(ValueCell, headers, MatFile);
+        hFig = view_table(ValueCell, headers, MatFile);
         bst_progress('stop');
 
     otherwise

@@ -1375,18 +1375,26 @@ switch (lower(action))
             case {'noisecov', 'ndatacov'}
                 if (length(bstNodes) == 1)
                     % Get modalities for first selected file
-                    AllMod = intersect(bst_get('ChannelModalities', filenameRelative), {'MEG', 'MEG MAG', 'MEG GRAD', 'EEG', 'SEEG', 'ECOG'});
-                    % Display as image
-                    if (length(AllMod) == 1)
-                        gui_component('MenuItem', jPopup, [], 'Display as image', IconLoader.ICON_NOISECOV, [], @(h,ev)view_noisecov(filenameRelative));
-                    elseif (length(AllMod) > 1)
-                        % All sensors
-                        jMenuDisplay = gui_component('Menu', jPopup, [], 'Display as image', IconLoader.ICON_NOISECOV, [], []);
-                        gui_component('MenuItem', jMenuDisplay, [], 'All sensors', IconLoader.ICON_NOISECOV, [], @(h,ev)view_noisecov(filenameRelative));
-                        AddSeparator(jMenuDisplay);
-                        % Each sensor type independently
-                        for i = 1:length(AllMod)
-                            gui_component('MenuItem', jMenuDisplay, [], AllMod{i}, IconLoader.ICON_NOISECOV, [], @(h,ev)view_noisecov(filenameRelative, AllMod{i}));
+                    AllMod = intersect(bst_get('ChannelModalities', filenameRelative), {'MEG', 'MEG MAG', 'MEG GRAD', 'EEG', 'SEEG', 'ECOG', 'NIRS'});
+                    FigureTypes = {'image', 'imagereg'};
+                    for iFigureType = 1 : length(FigureTypes)
+                        FigureType = FigureTypes{iFigureType};
+                        suffix = '';
+                        if strcmpi(FigureType, 'imagereg')
+                            suffix = ' (interactive)';
+                        end
+                        % Display as image
+                        if (length(AllMod) == 1)
+                            gui_component('MenuItem', jPopup, [], ['Display as image' suffix], IconLoader.ICON_NOISECOV, [], @(h,ev)view_noisecov(filenameRelative, [], FigureType));
+                        elseif (length(AllMod) > 1)
+                            % All sensors
+                            jMenuDisplay = gui_component('Menu', jPopup, [], ['Display as image' suffix], IconLoader.ICON_NOISECOV, [], []);
+                            gui_component('MenuItem', jMenuDisplay, [], ['All sensors' suffix], IconLoader.ICON_NOISECOV, [], @(h,ev)view_noisecov(filenameRelative, [], FigureType));
+                            AddSeparator(jMenuDisplay);
+                            % Each sensor type independently
+                            for i = 1:length(AllMod)
+                                gui_component('MenuItem', jMenuDisplay, [], [AllMod{i}, suffix], IconLoader.ICON_NOISECOV, [], @(h,ev)view_noisecov(filenameRelative, AllMod{i}, FigureType));
+                            end
                         end
                     end
                     % Apply 
@@ -2538,9 +2546,12 @@ switch (lower(action))
                 [sSubject, iSubject] = bst_get('Subject', sStudy.BrainStormSubject);
                 % For only one file
                 if (length(bstNodes) == 1)
+                    sMat = in_bst_matrix(filenameFull, 'Time');
                     % Basic displays
-                    gui_component('MenuItem', jPopup, [], 'Display as time series', IconLoader.ICON_TS_DISPLAY, [], @(h,ev)view_matrix(filenameFull, 'TimeSeries'));
-                    gui_component('MenuItem', jPopup, [], 'Display as image',       IconLoader.ICON_NOISECOV,   [], @(h,ev)view_matrix(filenameFull, 'Image'));
+                    if ~isempty(sMat.Time)
+                        gui_component('MenuItem', jPopup, [], 'Display as time series', IconLoader.ICON_TS_DISPLAY, [], @(h,ev)view_matrix(filenameFull, 'TimeSeries'));
+                        gui_component('MenuItem', jPopup, [], 'Display as image',       IconLoader.ICON_NOISECOV,   [], @(h,ev)view_matrix(filenameFull, 'Image'));
+                    end
                     gui_component('MenuItem', jPopup, [], 'Display as table',       IconLoader.ICON_MATRIX,     [], @(h,ev)view_matrix(filenameFull, 'Table'));
                     % === STAT CLUSTERS ===
                     if strcmpi(nodeType, 'pmatrix') && ~isempty(strfind(filenameRelative, '_cluster'))
@@ -2548,7 +2559,7 @@ switch (lower(action))
                         jMenuCluster = gui_component('Menu', jPopup, [], 'Significant clusters', IconLoader.ICON_ATLAS, [], []);
                         gui_component('MenuItem', jMenuCluster, [], 'Cluster indices', IconLoader.ICON_TIMEFREQ, [], @(h,ev)view_statcluster(filenameRelative, 'clustindex_time', []));
                     end
-                    if strcmpi(nodeType, 'matrix')
+                    if strcmpi(nodeType, 'matrix') && ~isempty(sMat.Time)
                         AddSeparator(jPopup);
 		                gui_component('MenuItem', jPopup, [], 'Review as raw', IconLoader.ICON_RAW_DATA, [], @(h,ev)import_raw(filenameFull, 'BST-MATRIX', iSubject));
                     end
@@ -3304,12 +3315,16 @@ function fcnPetProcessing(jPopup, sSubject, iAnatomy)
     jMenu = gui_component('Menu', jPopup, [], 'PET processing', IconLoader.ICON_VOLPET);
     if length(iAnatomy) == 1
         PetFile = sSubject.Anatomy(iAnatomy).FileName;
+        % === PET METADATA ===
+        gui_component('MenuItem', jMenu, [], 'PET information', IconLoader.ICON_VOLPET, [], @(h,ev)pet_helper('DisplayStoredMetadata', PetFile));
+        AddSeparator(jMenu);
         % === PET IMPORT ===
         gui_component('MenuItem', jMenu, [], 'Realign frames', IconLoader.ICON_VOLPET, [], @(h,ev)PetImportProcess_Callback(PetFile));
         % === PET PROCESSING ===
         AddSeparator(jMenu);
         gui_component('MenuItem', jMenu, [], 'Compute SUVR', IconLoader.ICON_VOLPET, [], @(h,ev)bst_call(@gui_show_dialog, 'PET processing options', @panel_process_pet, 1, [], PetFile));
-        gui_component('MenuItem', jMenu, [], 'Project volume to surface', IconLoader.ICON_SURFACE_CORTEX, [], @(h,ev)bst_call(@mri_interp_vol2tess, PetFile, [], 'PET'));
+        gui_component('MenuItem', jMenu, [], 'Partial volume correction', IconLoader.ICON_VOLPET, [], @(h,ev)PetPvc_Callback(PetFile, sSubject));
+        gui_component('MenuItem', jMenu, [], 'Project volume to surface', IconLoader.ICON_SURFACE_CORTEX, [], @(h,ev)bst_call(@mri_interp_vol2tess, PetFile, [], 'PET', [], [], 1));
     end
 end
 
@@ -3328,6 +3343,67 @@ function PetImportProcess_Callback(PetFile)
     if ~isempty(petopts)
         % Realign, smooth and aggregate
         mri_realign(PetFile, petopts.align, petopts.fwhm, petopts.aggregate);
+    end
+end
+
+
+%% ===== PET PVC CALLBACK =====
+function PetPvc_Callback(PetFile, sSubject)
+    % Get reference MRI
+    if isfield(sSubject, 'iAnatomy') && ~isempty(sSubject.iAnatomy)
+        MriFileRef = sSubject.Anatomy(sSubject.iAnatomy).FileName;
+    else
+        MriFileRef = sSubject.Anatomy(1).FileName;
+    end
+    % Ask for the method: GTM (default, no plugin) or Muller-Gartner (SPM12 + PETPVE12)
+    [res, isCancel] = java_dialog('question', ['<HTML><B>Partial volume correction method</B><BR><BR>' ...
+        '- <U><B>GTM</B></U>: regional geometric transfer matrix (Rousset) on the Desikan-Killiany<BR>' ...
+        '&nbsp;&nbsp;&nbsp;parcellation. No plugin needed. Regional values are listed in the command window.<BR>' ...
+        '- <U><B>Muller-Gartner</B></U>: voxelwise, gray matter only. Requires SPM12 and PETPVE12.<BR><BR></HTML>'], ...
+        'Partial volume correction', [], {'GTM', 'Muller-Gartner'}, 'GTM');
+    if isCancel || isempty(res)
+        return;
+    end
+    if strcmpi(res, 'GTM'), method = 'gtm'; else, method = 'mg'; end
+    % Default FWHM: scanner resolution stored at import (6 mm if unknown) + recorded smoothing
+    PET = [];
+    w = load(file_fullpath(PetFile), 'Header');
+    if isfield(w.Header, 'Pet'), PET = w.Header.Pet; end
+    [~, fwhmSrc] = pet_helper('PsfFwhm', PET);
+    % Remove recorded smoothing metadata to display the scanner resolution alone
+    PET.SmoothFwhm = [];
+    [scanFwhm, scanSrc, isKnown] = pet_helper('PsfFwhm', PET);
+    if isKnown
+        strScanner = ['Scanner: <B>' scanSrc '</B><BR>'];
+    else
+        strScanner = ['<FONT color="#C00000"><B>Scanner not identified from the PET metadata.</B><BR>' ...
+                      sprintf('%.1f mm is a generic default, not the resolution of your scanner.<BR>', scanFwhm) ...
+                      'A PSF larger than the true resolution over-corrects (negative regional values).<BR>' ...
+                      'Enter the PSF FWHM of your scanner and reconstruction.</FONT><BR><BR>'];
+    end
+    res = java_dialog('input', ...
+        ['<HTML>' strScanner ...
+         'Effective PSF used: <B>' fwhmSrc '</B><BR>' ...
+         'Smoothing recorded in the history is added in quadrature.<BR><BR>' ...
+         'Scanner PSF FWHM (mm):'], ...
+        'Partial volume correction', [], num2str(scanFwhm));
+    if isempty(res)
+        return;
+    end
+    fwhm = str2double(res);
+    if strcmpi(strtrim(res), 'auto') || (fwhm == scanFwhm)
+        fwhm = [];   % Value from the metadata: keep its source in the history
+    elseif isnan(fwhm) || (fwhm <= 0)
+        bst_error('FWHM must be a positive number.', 'PET PVC');
+        return;
+    end
+    % Run PVC
+    bst_progress('start', 'PET PVC', 'Running partial volume correction...');
+    [~, errMsg] = pet_pvc(PetFile, MriFileRef, fwhm, struct('method', method));
+    bst_progress('stop');
+    if ~isempty(errMsg)
+        bst_error(errMsg, 'PET PVC');
+        return;
     end
 end
 
