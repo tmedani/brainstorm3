@@ -1,0 +1,79 @@
+CONNECT THE ASSISTANT TO BRAINSTORM
+===================================
+
+The button "Connect to Brainstorm" of the Assistant tab selects if, and how, the assistant (Claude Code or Codex)
+can execute code in the Brainstorm session that you have open.
+
+The choice is valid only for the current session: Brainstorm never connects the assistant automatically.
+
+
+1) NOT CONNECTED: SCRIPTS ONLY (default)
+----------------------------------------
+The assistant reads the code of Brainstorm, and writes scripts in its workspace folder.
+You run these scripts yourself, with the menu File > Execute script.
+
+  + Nothing is executed without you
+  + Nothing to install
+  - You have to copy the results and the error messages to the assistant
+
+
+2) BRAINSTORM SERVER (built-in)
+-------------------------------
+The assistant executes code directly in Brainstorm, and reads the text results.
+
+  + Nothing to install
+  + All the versions of Matlab (2016b or newer)
+  + Designed to work in the compiled version of Brainstorm (without Matlab)
+  + If Brainstorm is busy, the assistant is informed immediately and nothing is executed
+  + Disconnecting has an immediate effect
+  - Only one function: executing code
+
+How to use it: select this option, then click on RUN.
+
+
+3) MATLAB MCP SERVER (MathWorks)
+--------------------------------
+Same principle, with the official server developed by MathWorks.
+
+  + Additional tools: code analysis, execution of files and unit tests, list of toolboxes
+  + Maintained by MathWorks
+  - To install separately
+  - Matlab 2023a or newer, not available in the compiled version of Brainstorm
+  - If Matlab is busy, the assistant waits without knowing why, and executes its code when Matlab is available
+  - Matlab remains shared on this computer until you close it, even after disconnecting
+
+Installation (only once):
+  a) Download the program for your system from:
+     https://github.com/matlab/matlab-mcp-server/releases/latest
+     On Linux and MacOS, make it executable: chmod +x matlab-mcp-server
+  b) In a system terminal, install the Matlab add-on:
+     matlab-mcp-server --setup-matlab
+     To select a version of Matlab, add: --matlab-root=<Matlab folder>
+  c) Restart Matlab and Brainstorm
+
+How to use it: select this option, then click on RUN.
+The first time, Brainstorm may ask you to select the program downloaded in (a).
+
+The usage statistics sent to MathWorks by this server are disabled when it is started by Brainstorm.
+
+
+CHECK THE CONNECTION
+--------------------
+ - The current option is displayed at the bottom of the Assistant tab.
+ - In the assistant, type /mcp to list the active servers: "brainstorm" or "matlab".
+ - Ask for example: "Which version of Brainstorm is running, and what is the current protocol?"
+
+
+SAFETY
+------
+ - With options 2 and 3, the assistant has access to everything you can access: your database, your files, and Matlab.
+ - It asks for your approval before executing code: read it before accepting.
+   Be careful with the answers "always allow": the next executions will not be displayed for approval.
+ - The results displayed by the code are sent to the provider of the assistant.
+   Check that this is allowed for your data, especially with recordings from patients.
+ - Work on a copy of your protocol when you try something new.
+
+
+EMBEDDED TERMINAL
+-----------------
+The libraries downloaded the first time you click on RUN are described in: doc/assistant/embedded_terminal.md

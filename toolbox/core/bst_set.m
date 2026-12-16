@@ -11,6 +11,7 @@ function bst_set( varargin )
 %    - bst_set('LastUsedDirs',      sDirectories)
 %    - bst_set('BrainSuiteDir',     BrainSuiteDir)
 %    - bst_set('PythonExe',         PythonExe)
+%    - bst_set('MatlabMcpExe',      MatlabMcpExe)
 %    - bst_set('PluginCustomPath',  PluginCustomPath)
 %
 % ====== PROTOCOLS ====================================================================
@@ -277,7 +278,7 @@ switch contextName
           'StatThreshOptions', 'ContactSheetOptions', 'ProcessOptions', 'BugReportOptions', 'DefaultSurfaceDisplay', ...
           'MagneticExtrapOptions', 'MriOptions', 'ConnectGraphOptions', 'NodelistOptions', 'IgnoreMemoryWarnings', 'SystemCopy', ...
           'TimefreqOptions_morlet', 'TimefreqOptions_hilbert', 'TimefreqOptions_fft', 'TimefreqOptions_psd', 'TimefreqOptions_stft', 'TimefreqOptions_plv', ...
-          'OpenMEEGOptions', 'DuneuroOptions','NIRSTORMOptions', 'DigitizeOptions', 'PcaOptions', 'CustomColormaps', 'PluginCustomPath', 'BrainSuiteDir', 'PythonExe', 'ContainerEngine', 'ContainerUseGpu', ...
+          'OpenMEEGOptions', 'DuneuroOptions','NIRSTORMOptions', 'DigitizeOptions', 'PcaOptions', 'CustomColormaps', 'PluginCustomPath', 'BrainSuiteDir', 'PythonExe', 'MatlabMcpExe', 'ContainerEngine', 'ContainerUseGpu', ...
           'GridOptions_headmodel', 'GridOptions_dipfit', 'LastPsdDisplayFunction', 'LastTfDisplayFunction', 'KlustersExecutable', 'ExportBidsOptions', 'ShowHiddenFiles'}
         GlobalData.Preferences.(contextName) = contextValue;
 

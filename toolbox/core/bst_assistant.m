@@ -1,0 +1,556 @@
+function varargout = bst_assistant(varargin)
+% BST_ASSISTANT: Run an AI command line assistant (Claude Code or Codex) installed on the computer, in a dedicated workspace.
+%
+% USAGE:  WorkDir = bst_assistant('GetWorkspace')                          % Create and update <BrainstormUserDir>/assistant_workspace
+%             Cli = bst_assistant('FindCli')                               % Find the program to run: claude, or codex if not found
+%          sModes = bst_assistant('GetConnectModes')                       % Options to let the program execute code in this Matlab session
+%  [sConnect, msg] = bst_assistant('Connect', mode)                        % Select an option: 'brainstorm', 'matlab'
+%                    bst_assistant('Disconnect')
+%        sConnect = bst_assistant('GetConnection')                         % Get the current option, or [] if not connected
+%             Cli = bst_assistant('ConnectCli', Cli, sConnect)             % Add the connection to the command line of the program
+%     [isOk, msg] = bst_assistant('IsTerminalSupported')                   % Check if the embedded terminal can be used
+%     [isOk, msg] = bst_assistant('InstallTerminal', isInteractive=1)      % Download the Java libraries of the embedded terminal
+%  [jEngine, msg] = bst_assistant('CreateEngine')                          % Load the embedded terminal (java/bst_terminal.js)
+%          errMsg = bst_assistant('OpenSystemTerminal', Cli, WorkDir)      % Run the program in a system terminal
+%
+% The interface is in panel_assistant.m
+
+% @=============================================================================
+% This function is part of the Brainstorm software:
+% https://neuroimage.usc.edu/brainstorm
+%
+% Copyright (c) University of Southern California & McGill University
+% This software is distributed under the terms of the GNU General Public License
+% as published by the Free Software Foundation. Further details on the GPLv3
+% license can be found at http://www.gnu.org/copyleft/gpl.html.
+%
+% FOR RESEARCH PURPOSES ONLY. THE SOFTWARE IS PROVIDED "AS IS," AND THE
+% UNIVERSITY OF SOUTHERN CALIFORNIA AND ITS COLLABORATORS DO NOT MAKE ANY
+% WARRANTY, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF
+% MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE, NOR DO THEY ASSUME ANY
+% LIABILITY OR RESPONSIBILITY FOR THE USE OF THIS SOFTWARE.
+%
+% For more information type "brainstorm license" at command prompt.
+% =============================================================================@
+%
+% Authors: Takfarinas Medani, 2026
+
+eval(macro_method);
+end
+
+
+%% ===== GET WORKSPACE =====
+% The instructions are in AGENTS.md (read by Codex), and CLAUDE.md only refers to it (read by Claude Code).
+% In AGENTS.md, only the block between the two markers is updated: the notes added by the user are never modified.
+function WorkDir = GetWorkspace() %#ok<DEFNU>
+    WorkDir = bst_get('UserAssistantDir');
+    blockStart = '<!-- BRAINSTORM: START (updated automatically, add your notes outside of this block) -->';
+    blockStop  = '<!-- BRAINSTORM: STOP -->';
+    % Read template
+    TemplateFile = bst_fullfile(bst_get('BrainstormDocDir'), 'assistant', 'AGENTS.md');
+    bstVersion = bst_get('Version');
+    strBlock = ReadText(TemplateFile);
+    strBlock = strrep(strBlock, '@@BRAINSTORM_HOME@@', bst_get('BrainstormHomeDir'));
+    strBlock = strrep(strBlock, '@@BRAINSTORM_VERSION@@', bstVersion.Version);
+    strBlock = [blockStart, 10, strtrim(strBlock), 10, blockStop];
+    % Update AGENTS.md
+    AgentsFile = bst_fullfile(WorkDir, 'AGENTS.md');
+    if ~file_exist(AgentsFile)
+        WriteText(AgentsFile, [strBlock, 10, 10, '## My notes', 10, 10]);
+    else
+        strOld = ReadText(AgentsFile);
+        iStart = strfind(strOld, blockStart);
+        iStop  = strfind(strOld, blockStop);
+        % If the markers were removed by the user: do not modify the file
+        if (length(iStart) == 1) && (length(iStop) == 1) && (iStart < iStop)
+            strNew = [strOld(1:iStart-1), strBlock, strOld(iStop + length(blockStop):end)];
+            if ~isequal(strOld, strNew)
+                WriteText(AgentsFile, strNew);
+            end
+        end
+    end
+    % Create CLAUDE.md
+    ClaudeFile = bst_fullfile(WorkDir, 'CLAUDE.md');
+    if ~file_exist(ClaudeFile)
+        WriteText(ClaudeFile, ['@AGENTS.md', 10]);
+    end
+end
+
+
+%% ===== FIND CLI =====
+% USAGE:  Cli = bst_assistant('FindCli')               % Search the system path and the usual installation folders
+%         Cli = bst_assistant('FindCli', SearchDirs)   % Search only the folders listed in a cell-array
+% Returns a structure with fields {Name, Path, Args, Env, Command}, or [] if no program was found
+function Cli = FindCli(SearchDirs) %#ok<DEFNU>
+    Cli = [];
+    isDefaultDirs = (nargin < 1);
+    if isDefaultDirs
+        SearchDirs = GetSearchDirs();
+    end
+    % Possible file extensions
+    if ispc
+        fileExt = {'.exe', '.cmd', '.bat'};
+    else
+        fileExt = {''};
+    end
+    % Always ask for the approval of the user before running commands, even if the user configured another default mode
+    progNames = {'claude', 'codex'};
+    progArgs  = {{'--permission-mode', 'default'}, ...
+                 {'--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'}};
+    for iProg = 1:length(progNames)
+        progPath = FindProgram(progNames{iProg}, SearchDirs, fileExt);
+        % Linux/MacOS: When Matlab is not started from a terminal, the path defined in the shell profile is not available
+        if isempty(progPath) && isDefaultDirs && ~ispc
+            [status, res] = system(['bash -lc "command -v ' progNames{iProg} '" 2>/dev/null']);
+            res = strtrim(res);
+            if (status == 0) && (exist(res, 'file') == 2)
+                progPath = res;
+            end
+        end
+        if ~isempty(progPath)
+            Cli.Name    = progNames{iProg};
+            Cli.Path    = progPath;
+            Cli.Args    = progArgs{iProg};
+            Cli.Env     = cell(0,2);
+            Cli.Command = GetCommand(Cli);
+            return;
+        end
+    end
+end
+
+function progPath = FindProgram(progName, SearchDirs, fileExt)
+    progPath = '';
+    for iDir = 1:length(SearchDirs)
+        for iExt = 1:length(fileExt)
+            testFile = bst_fullfile(SearchDirs{iDir}, [progName, fileExt{iExt}]);
+            if (exist(testFile, 'file') == 2)
+                progPath = testFile;
+                return;
+            end
+        end
+    end
+end
+
+function SearchDirs = GetSearchDirs()
+    SearchDirs = str_split(getenv('PATH'), pathsep);
+    userDir = bst_get('UserDir');
+    if ispc
+        extraDirs = {bst_fullfile(userDir, '.local', 'bin'), bst_fullfile(getenv('APPDATA'), 'npm')};
+    else
+        extraDirs = {bst_fullfile(userDir, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', bst_fullfile(userDir, '.npm-global', 'bin')};
+    end
+    SearchDirs = [SearchDirs(:)', extraDirs];
+    SearchDirs(cellfun(@isempty, SearchDirs)) = [];
+end
+
+function Command = GetCommand(Cli)
+    Command = [{Cli.Path}, Cli.Args];
+    % Windows scripts cannot be executed directly
+    [tmp, tmp, ext] = bst_fileparts(Cli.Path);
+    if ispc && ~strcmpi(ext, '.exe')
+        Command = [{bst_fullfile(getenv('SystemRoot'), 'System32', 'cmd.exe'), '/c'}, Command];
+    end
+end
+
+
+%% ===== GET CONNECT MODES =====
+% List of the options to let the assistant execute code in the current session (the default is none of them)
+function sModes = GetConnectModes()
+    % Brainstorm
+    sModes(1).Mode    = 'brainstorm';
+    sModes(1).Label   = 'Brainstorm server (built-in)';
+    sModes(1).Tooltip = ['<HTML><B>Brainstorm server</B>: included in Brainstorm, nothing to install.<BR>' ...
+                         'Works with all the versions of Matlab (>= 2016b), and is designed for the compiled version.<BR>' ...
+                         'If Brainstorm is busy, the assistant is informed immediately and nothing is executed.<BR>' ...
+                         'Disconnecting has an immediate effect.'];
+    sModes(1).Error   = '';
+    if (exist('jsondecode', 'builtin') ~= 5)
+        sModes(1).Error = 'Requires Matlab 2016b or newer.';
+    end
+    % MathWorks
+    sModes(2).Mode    = 'matlab';
+    sModes(2).Label   = 'Matlab MCP Server (MathWorks)';
+    sModes(2).Tooltip = ['<HTML><B>Matlab MCP Server</B>: official server from MathWorks, to install separately (see Help).<BR>' ...
+                         'Requires Matlab >= 2023a, not available in the compiled version.<BR>' ...
+                         'Additional tools: code analysis, execution of files and unit tests, list of toolboxes.<BR>' ...
+                         'If Matlab is busy, the assistant waits. Matlab remains shared until you close it.'];
+    sModes(2).Error   = '';
+    if bst_iscompiled()
+        sModes(2).Error = 'Not available in the compiled version of Brainstorm.';
+    elseif (bst_get('MatlabVersion') < 914)
+        sModes(2).Error = 'Requires Matlab 2023a or newer.';
+    end
+end
+
+
+%% ===== CONNECT =====
+function [sConnect, errMsg] = Connect(mode) %#ok<DEFNU>
+    sConnect = [];
+    errMsg = '';
+    Disconnect();
+    % Check if this option is available
+    sModes = GetConnectModes();
+    sMode = sModes(strcmp({sModes.Mode}, mode));
+    if isempty(sMode)
+        errMsg = ['Invalid mode: ' mode];
+    else
+        errMsg = sMode.Error;
+    end
+    if ~isempty(errMsg)
+        return;
+    end
+    sNew = struct('Mode', mode, 'Label', sMode.Label, 'Url', '', 'Key', '', 'Program', '');
+    switch (mode)
+        case 'brainstorm'
+            [sServer, errMsg] = bst_mcp('Start');
+            if ~isempty(errMsg)
+                return;
+            end
+            sNew.Url = sServer.Url;
+            sNew.Key = sServer.Key;
+        case 'matlab'
+            % Find program
+            sNew.Program = FindMatlabMcp();
+            if isempty(sNew.Program)
+                errMsg = 'The program "matlab-mcp-server" was not found.';
+                return;
+            end
+            % Share the current session: Matlab add-on installed by the server
+            if ~exist('shareMATLABSession', 'file')
+                errMsg = ['The Matlab add-on "MATLAB MCP Server Toolbox" is not installed.' 10 10 ...
+                          'Run this command in a system terminal, then restart Matlab:' 10 ...
+                          '"' sNew.Program '" --setup-matlab "--matlab-root=' matlabroot '"'];
+                return;
+            end
+            try
+                feval('shareMATLABSession');
+            catch
+                errMsg = ['Could not share the Matlab session:' 10 lasterr];
+                return;
+            end
+    end
+    sConnect = sNew;
+    setappdata(0, 'BstAssistantConnect', sConnect);
+end
+
+
+%% ===== DISCONNECT =====
+% Note: There is no function to stop sharing a session with the Matlab MCP Server
+function Disconnect()
+    bst_mcp('Stop');
+    if isappdata(0, 'BstAssistantConnect')
+        rmappdata(0, 'BstAssistantConnect');
+    end
+end
+
+
+%% ===== GET CONNECTION =====
+function sConnect = GetConnection() %#ok<DEFNU>
+    sConnect = getappdata(0, 'BstAssistantConnect');
+    if ~isempty(sConnect) && strcmp(sConnect.Mode, 'brainstorm') && isempty(bst_mcp('GetServer'))
+        sConnect = [];
+    end
+end
+
+
+%% ===== FIND MATLAB MCP SERVER =====
+function progPath = FindMatlabMcp()
+    % Selected previously by the user
+    progPath = bst_get('MatlabMcpExe');
+    if ~isempty(progPath)
+        return;
+    end
+    if ispc
+        progNames = {'matlab-mcp-server.exe', 'matlab-mcp-server-windows-x64.exe'};
+    elseif ismac
+        progNames = {'matlab-mcp-server', 'matlab-mcp-server-macos-arm64', 'matlab-mcp-server-macos-x64'};
+    else
+        progNames = {'matlab-mcp-server', 'matlab-mcp-server-linux-x64'};
+    end
+    SearchDirs = [GetSearchDirs(), {bst_fullfile(bst_get('UserDir'), 'Downloads')}];
+    for iProg = 1:length(progNames)
+        progPath = FindProgram(progNames{iProg}, SearchDirs, {''});
+        if ~isempty(progPath)
+            return;
+        end
+    end
+end
+
+
+%% ===== CONNECT CLI =====
+% The connection is passed only with the command line and the environment variables of the program:
+% the configuration files of the user are not modified
+function Cli = ConnectCli(Cli, sConnect) %#ok<DEFNU>
+    % The address and the key of the Brainstorm server change every time it is started
+    if strcmp(sConnect.Mode, 'brainstorm')
+        Cli.Env = {'BRAINSTORM_MCP_URL', sConnect.Url; ...
+                   'BRAINSTORM_MCP_KEY', sConnect.Key};
+    end
+    % Connect only to this Matlab session, never start another one
+    matlabArgs = {'--matlab-session-mode=existing', '--disable-telemetry=true'};
+    switch (Cli.Name)
+        case 'claude'
+            switch (sConnect.Mode)
+                case 'brainstorm'
+                    sServers.brainstorm = struct('type', 'http', 'url', '${BRAINSTORM_MCP_URL}', ...
+                        'headers', struct('Authorization', 'Bearer ${BRAINSTORM_MCP_KEY}'), 'timeout', 3600000);
+                case 'matlab'
+                    sServers.matlab = struct('type', 'stdio', 'command', sConnect.Program, 'args', {matlabArgs}, 'timeout', 3600000);
+            end
+            ConfigFile = bst_fullfile(bst_get('BrainstormUserDir'), 'assistant_mcp.json');
+            WriteText(ConfigFile, jsonencode(struct('mcpServers', sServers)));
+            mcpArgs = {'--mcp-config', ConfigFile};
+        case 'codex'
+            switch (sConnect.Mode)
+                case 'brainstorm'
+                    mcpArgs = {'-c', ['mcp_servers.brainstorm.url=' sConnect.Url], ...
+                               '-c', 'mcp_servers.brainstorm.bearer_token_env_var=BRAINSTORM_MCP_KEY', ...
+                               '-c', 'mcp_servers.brainstorm.tool_timeout_sec=3600'};
+                case 'matlab'
+                    mcpArgs = {'-c', ['mcp_servers.matlab.command=' sConnect.Program], ...
+                               '-c', ['mcp_servers.matlab.args=[''' matlabArgs{1} ''',''' matlabArgs{2} ''']'], ...
+                               '-c', 'mcp_servers.matlab.env_vars=[''WINDIR'',''DISPLAY'']', ...
+                               '-c', 'mcp_servers.matlab.tool_timeout_sec=3600'};
+            end
+    end
+    Cli.Args    = [mcpArgs, Cli.Args];
+    Cli.Command = GetCommand(Cli);
+end
+
+
+%% ===== TERMINAL LIBRARIES =====
+% These libraries are not distributed with Brainstorm: they are downloaded from their official repositories, after confirmation.
+% All these versions are compatible with Java 8. See the documentation: doc/assistant/embedded_terminal.md. Columns: {Download URL, SHA-256}
+function Libs = GetTerminalLibs()
+    urlJet   = 'https://packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/';
+    urlMaven = 'https://repo1.maven.org/maven2/';
+    Libs = {...
+        [urlJet,   'jediterm/jediterm-pty/2.45/jediterm-pty-2.45.jar'],              'b9a64333af08428d4a011887dc5899b330aa233c77cf1ff745740fce006a9da9'; ...
+        [urlMaven, 'org/jetbrains/pty4j/pty4j/0.12.10-jdk8/pty4j-0.12.10-jdk8.jar'], 'c511dbee25a4be4fcc1342461db26b23a31d94b800c758e06a517aeb27e0650b'; ...
+        [urlJet,   'pty4j/purejavacomm/0.0.11.1/purejavacomm-0.0.11.1.jar'],         '31c048a86057e07272429aa26e90713edbde96af9747362f27470d8e86a398a3'; ...
+        [urlMaven, 'net/java/dev/jna/jna/5.12.1/jna-5.12.1.jar'],                    '91a814ac4f40d60dee91d842e1a8ad874c62197984403d0e3c30d39e55cf53b3'; ...
+        [urlMaven, 'net/java/dev/jna/jna-platform/5.12.1/jna-platform-5.12.1.jar'],  '8ce969116cac95bd61b07a8d5e07174b352e63301473caac72c395e3c08488d2'; ...
+        [urlMaven, 'org/jetbrains/annotations/20.1.0/annotations-20.1.0.jar'],       'edc8e3ec9796a5f41c1ae44b2d318507ee6ac1212f121d93d33699b3d0aff638'; ...
+        [urlMaven, 'com/google/guava/guava/25.1-jre/guava-25.1-jre.jar'],            '6db0c3a244c397429c2e362ea2837c3622d5b68bb95105d37c21c36e5bc70abf'; ...
+        [urlMaven, 'ch/qos/reload4j/reload4j/1.2.25/reload4j-1.2.25.jar'],           'e71115175c4b080cf51dd72097165ea001ff9fafdc4f79d88049d0b1ecca979c'; ...
+        [urlMaven, 'org/slf4j/slf4j-api/1.7.36/slf4j-api-1.7.36.jar'],               'd3ef575e3e4979678dc01bf1dcce51021493b4d11fb7f1be8ad982877c16a1c0'; ...
+        [urlMaven, 'org/slf4j/slf4j-nop/1.7.36/slf4j-nop-1.7.36.jar'],               'c214958b07816cb4412b30c7bdbd4308ffdc6ba2a83767b8f3a9229cbd9274d6'};
+end
+
+% List of local files, and which ones are missing
+function [LibFiles, isMissing, LibDir] = GetTerminalFiles()
+    LibDir = bst_fullfile(bst_get('BrainstormUserDir'), 'assistant_terminal');
+    Libs = GetTerminalLibs();
+    LibFiles  = cell(1, size(Libs,1));
+    isMissing = false(1, size(Libs,1));
+    for i = 1:size(Libs,1)
+        iSlash = find(Libs{i,1} == '/', 1, 'last');
+        LibFiles{i}  = bst_fullfile(LibDir, Libs{i,1}(iSlash+1:end));
+        isMissing(i) = ~file_exist(LibFiles{i});
+    end
+end
+
+
+%% ===== IS TERMINAL SUPPORTED =====
+function [isOk, msg] = IsTerminalSupported()
+    isOk = 1;
+    msg = '';
+    % The script engine Nashorn was removed from Java 15
+    try
+        javaObject('jdk.nashorn.api.scripting.NashornScriptEngineFactory');
+    catch
+        isOk = 0;
+        msg = ['The embedded terminal requires the version of Java included in Matlab (Java 8).' 10 ...
+               'Current version: ' version('-java')];
+    end
+end
+
+
+%% ===== INSTALL TERMINAL =====
+function [isOk, msg] = InstallTerminal(isInteractive) %#ok<DEFNU>
+    % Parse inputs
+    if (nargin < 1) || isempty(isInteractive)
+        isInteractive = 1;
+    end
+    isOk = 1;
+    msg = '';
+    % Nothing to download
+    [LibFiles, isMissing, LibDir] = GetTerminalFiles();
+    if ~any(isMissing)
+        return;
+    end
+    % Ask for confirmation
+    if isInteractive
+        isOk = java_dialog('confirm', [...
+            'The embedded terminal requires third-party Java libraries (8 Mb):' 10 ...
+            ' - JediTerm (license LGPLv3 or Apache 2.0) and pty4j (license EPL 1.0), by JetBrains' 10 ...
+            ' - JNA, PureJavaComm, Guava, reload4j, SLF4J, JetBrains annotations' 10 10 ...
+            'They are not part of Brainstorm, and will be downloaded from:' 10 ...
+            'packages.jetbrains.team and repo1.maven.org' 10 10 ...
+            'Download them now?' 10 ...
+            '(otherwise, the assistant opens in a system terminal)' 10 10], 'Assistant');
+        if ~isOk
+            msg = 'Download of the embedded terminal cancelled.';
+            return;
+        end
+    end
+    % Create folder
+    if ~isdir(LibDir) && ~mkdir(LibDir)
+        isOk = 0;
+        msg = ['Cannot create folder: ' LibDir];
+        return;
+    end
+    % Download missing files
+    Libs = GetTerminalLibs();
+    isProgress = bst_progress('isVisible');
+    if ~isProgress
+        bst_progress('start', 'Assistant', 'Downloading terminal libraries...', 0, nnz(isMissing));
+    end
+    for i = find(isMissing)
+        msg = DownloadLib(Libs{i,1}, Libs{i,2}, LibFiles{i});
+        if ~isempty(msg)
+            isOk = 0;
+            msg = ['Could not download: ' Libs{i,1} 10 msg];
+            break;
+        end
+        if ~isProgress
+            bst_progress('inc', 1);
+        end
+    end
+    if ~isProgress
+        bst_progress('stop');
+    end
+end
+
+% Download to a temporary file, so that the final file exists only if it is valid
+function errMsg = DownloadLib(url, sha, LibFile)
+    tmpFile = [LibFile, '.tmp'];
+    errMsg = bst_websave(tmpFile, url);
+    if isempty(errMsg) && ~file_exist(tmpFile)
+        errMsg = 'File was not saved.';
+    elseif isempty(errMsg) && ~strcmpi(GetSha256(tmpFile), sha)
+        errMsg = 'This is not the expected file (invalid SHA-256).';
+    end
+    if isempty(errMsg) && ~movefile(tmpFile, LibFile)
+        errMsg = ['Cannot write file: ' LibFile];
+    end
+    if ~isempty(errMsg) && file_exist(tmpFile)
+        delete(tmpFile);
+    end
+end
+
+
+%% ===== CREATE ENGINE =====
+% Create a script engine, for controlling one terminal
+function [jEngine, msg] = CreateEngine() %#ok<DEFNU>
+    jEngine = [];
+    [isOk, msg] = IsTerminalSupported();
+    if ~isOk
+        return;
+    end
+    [LibFiles, isMissing] = GetTerminalFiles();
+    if any(isMissing)
+        msg = 'The libraries of the embedded terminal are not installed.';
+        return;
+    end
+    try
+        % Keep the same class loader during all the Matlab session: the native libraries are loaded only once
+        jLoader = getappdata(0, 'BstAssistantLoader');
+        if isempty(jLoader)
+            jUrls = javaArray('java.net.URL', length(LibFiles));
+            for i = 1:length(LibFiles)
+                jFile = java.io.File(LibFiles{i});
+                jUrls(i) = jFile.toURI().toURL();
+            end
+            % The parent is the class loader of the Java extensions: the old libraries included in Matlab are not visible
+            jSystemLoader = java.lang.ClassLoader.getSystemClassLoader();
+            jLoader = java.net.URLClassLoader(jUrls, jSystemLoader.getParent());
+            setappdata(0, 'BstAssistantLoader', jLoader);
+        end
+        jFactory = javaObject('jdk.nashorn.api.scripting.NashornScriptEngineFactory');
+        jEngine = jFactory.getScriptEngine(jLoader);
+        jEngine.eval(ReadText(bst_fullfile(bst_get('BrainstormHomeDir'), 'java', 'bst_terminal.js')));
+    catch
+        jEngine = [];
+        msg = ['Could not load the embedded terminal: ' 10 lasterr];
+    end
+end
+
+
+%% ===== OPEN SYSTEM TERMINAL =====
+% Run the program in a terminal window of the operating system, which is not controlled by Brainstorm
+function errMsg = OpenSystemTerminal(Cli, WorkDir) %#ok<DEFNU>
+    errMsg = '';
+    if ispc
+        % The environment of Matlab is transmitted to the program
+        for i = 1:size(Cli.Env, 1)
+            setenv(Cli.Env{i,1}, Cli.Env{i,2});
+        end
+        status = system(['start "Brainstorm assistant" /D "' WorkDir '" cmd.exe /k ""' Cli.Path '"' sprintf(' "%s"', Cli.Args{:}) '"']);
+        for i = 1:size(Cli.Env, 1)
+            setenv(Cli.Env{i,1}, '');
+        end
+    else
+        % Write a startup script
+        ScriptFile = bst_fullfile(bst_get('BrainstormUserDir'), 'assistant_start.command');
+        quotedCmd = cellfun(@QuoteShell, Cli.Command, 'UniformOutput', 0);
+        strEnv = '';
+        for i = 1:size(Cli.Env, 1)
+            strEnv = [strEnv, 'export ' Cli.Env{i,1} '=' QuoteShell(Cli.Env{i,2}) 10]; %#ok<AGROW>
+        end
+        % This script may contain the key of the server: readable only by the user
+        WriteText(ScriptFile, '');
+        system(['chmod 700 ' QuoteShell(ScriptFile)]);
+        WriteText(ScriptFile, ['#!/bin/bash' 10 strEnv ...
+            'export PATH=' QuoteShell(bst_fileparts(Cli.Path)) ':"$PATH"' 10 ...
+            'cd ' QuoteShell(WorkDir) ' || exit 1' 10 ...
+            'exec' sprintf(' %s', quotedCmd{:}) 10]);
+        qScript = QuoteShell(ScriptFile);
+        if ismac
+            status = system(['open -a Terminal ' qScript]);
+        else
+            % Start the first terminal available, without the libraries of Matlab
+            status = system(['unset LD_LIBRARY_PATH; ' ...
+                'if command -v gnome-terminal >/dev/null; then gnome-terminal -- ' qScript ' & exit 0; fi; ' ...
+                'for t in x-terminal-emulator konsole xfce4-terminal xterm; do ' ...
+                'if command -v $t >/dev/null; then $t -e ' qScript ' & exit 0; fi; done; exit 1']);
+        end
+    end
+    if (status ~= 0)
+        errMsg = ['Could not open a system terminal.' 10 'Open it manually, and run "' Cli.Name '" from folder: ' 10 WorkDir];
+    end
+end
+
+function str = QuoteShell(str)
+    str = ['''', strrep(str, '''', '''\'''''), ''''];
+end
+
+
+%% ===== FILE FUNCTIONS =====
+function str = ReadText(FileName)
+    fid = fopen(FileName, 'r', 'n', 'UTF-8');
+    if (fid < 0)
+        error(['Cannot open file: ' FileName]);
+    end
+    str = fread(fid, [1, Inf], '*char');
+    fclose(fid);
+    str = strrep(str, char([13 10]), char(10));
+end
+
+function WriteText(FileName, str)
+    fid = fopen(FileName, 'w', 'n', 'UTF-8');
+    if (fid < 0)
+        error(['Cannot write file: ' FileName]);
+    end
+    fwrite(fid, str, 'char');
+    fclose(fid);
+end
+
+function hash = GetSha256(FileName)
+    fid = fopen(FileName, 'r');
+    data = fread(fid, Inf, '*uint8');
+    fclose(fid);
+    jDigest = java.security.MessageDigest.getInstance('SHA-256');
+    jDigest.update(data);
+    hash = sprintf('%02x', typecast(jDigest.digest(), 'uint8'));
+end
