@@ -8,9 +8,12 @@ function varargout = bst_assistant(varargin)
 %                    bst_assistant('Disconnect')
 %        sConnect = bst_assistant('GetConnection')                         % Get the current option, or [] if not connected
 %             Cli = bst_assistant('ConnectCli', Cli, sConnect)             % Add the connection to the command line of the program
+%             Cli = bst_assistant('SetView', Cli, view, SessionId, isResume) % Set the command line for the 'chat' or 'terminal' view
+%        sSession = bst_assistant('FindSession', CliName, SessionId, minTime) % Find the file where the program saved a conversation
 %     [isOk, msg] = bst_assistant('IsTerminalSupported')                   % Check if the embedded terminal can be used
 %     [isOk, msg] = bst_assistant('InstallTerminal', isInteractive=1)      % Download the Java libraries of the embedded terminal
-%  [jEngine, msg] = bst_assistant('CreateEngine')                          % Load the embedded terminal (java/bst_terminal.js)
+%  [jEngine, msg] = bst_assistant('CreateEngine', view)                    % Load the chat (java/bst_chat.js) or the terminal (java/bst_terminal.js)
+%          errMsg = bst_assistant('SignIn', Cli, WorkDir)                  % Open the sign in procedure of the program in a system terminal
 %          errMsg = bst_assistant('OpenSystemTerminal', Cli, WorkDir)      % Run the program in a system terminal
 %
 % The interface is in panel_assistant.m
@@ -150,6 +153,120 @@ function Command = GetCommand(Cli)
     if ispc && ~strcmpi(ext, '.exe')
         Command = [{bst_fullfile(getenv('SystemRoot'), 'System32', 'cmd.exe'), '/c'}, Command];
     end
+end
+
+
+%% ===== SET VIEW =====
+% Set the arguments of the program: to call before ConnectCli
+%  - view      : 'chat'     = No terminal: the program exchanges JSON messages with java/bst_chat.js
+%                'terminal' = Interactive interface of the program
+%  - SessionId : Identifier of the conversation. For codex, new conversations do not have an identifier yet
+%  - isResume  : If 1, continue an existing conversation
+function Cli = SetView(Cli, view, SessionId, isResume) %#ok<DEFNU>
+    isChat = strcmp(view, 'chat');
+    switch (Cli.Name)
+        case 'claude'
+            if isChat
+                Cli.Args = [{'-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...
+                             '--include-partial-messages', '--permission-prompt-tool', 'stdio'}, Cli.Args];
+            end
+            if isResume
+                Cli.Args = [Cli.Args, {'--resume', SessionId}];
+            else
+                Cli.Args = [Cli.Args, {'--session-id', SessionId}];
+            end
+        case 'codex'
+            % In the chat: the sandbox, the approval policy and the conversation are set in the messages
+            if isChat
+                Cli.Args = {'app-server'};
+            elseif isResume
+                Cli.Args = [Cli.Args, {'resume', SessionId}];
+            end
+    end
+    Cli.Command = GetCommand(Cli);
+end
+
+
+%% ===== FIND SESSION =====
+% Find the file where the program saved the conversation, to continue it in another view
+% INPUTS:
+%    - SessionId : Identifier of the conversation, or '' if it is not known
+%    - minTime   : If not empty, the user may have opened another conversation in the terminal: get the last one modified after this time
+% OUTPUT: Structure {Id, File}, or [] if nothing was saved
+function sSession = FindSession(CliName, SessionId, minTime) %#ok<DEFNU>
+    sSession = [];
+    files = [];
+    switch (CliName)
+        case 'claude'
+            % <config>/projects/<folder>/<SessionId>.jsonl
+            ProjDir = bst_fullfile(GetConfigDir('CLAUDE_CONFIG_DIR', '.claude'), 'projects', regexprep(bst_get('UserAssistantDir'), '[^a-zA-Z0-9]', '-'));
+            files = dir(bst_fullfile(ProjDir, '*.jsonl'));
+            dirs  = repmat({ProjDir}, 1, length(files));
+        case 'codex'
+            % <config>/sessions/<year>/<month>/<day>/rollout-<date>-<SessionId>.jsonl: look in the folders of the last days
+            dirs = {};
+            DayDirs = cell(1,0);
+            for iDay = 0:7
+                DayDirs{end+1} = bst_fullfile(GetConfigDir('CODEX_HOME', '.codex'), 'sessions', datestr(now - iDay, 'yyyy'), datestr(now - iDay, 'mm'), datestr(now - iDay, 'dd')); %#ok<AGROW>
+                dayFiles = dir(bst_fullfile(DayDirs{end}, 'rollout-*.jsonl'));
+                files = [files; dayFiles(:)]; %#ok<AGROW>
+                dirs  = [dirs, repmat(DayDirs(end), 1, length(dayFiles))]; %#ok<AGROW>
+            end
+    end
+    if isempty(files)
+        return;
+    end
+    fileIds = regexp({files.name}, '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?=\.jsonl$)', 'match', 'once');
+    iFile = find(strcmp(fileIds, SessionId) & ~cellfun(@isempty, fileIds), 1);
+    if ~isempty(minTime)
+        % From the most recent to the oldest (the precision of the dates is one second)
+        [tmp, iSort] = sort([files.datenum], 'descend');
+        iSort([files(iSort).datenum] < minTime - 2/86400) = [];
+        for i = iSort
+            if ~isempty(fileIds{i}) && (strcmp(CliName, 'claude') || IsCodexWorkspace(bst_fullfile(dirs{i}, files(i).name)))
+                iFile = i;
+                break;
+            end
+        end
+    end
+    if ~isempty(iFile)
+        sSession = struct('Id', fileIds{iFile}, 'File', bst_fullfile(dirs{iFile}, files(iFile).name));
+    end
+end
+
+% Check that a codex conversation was started by the user in the workspace of the assistant: first line of the file
+function isOk = IsCodexWorkspace(FileName)
+    isOk = 0;
+    fid = fopen(FileName, 'r', 'n', 'UTF-8');
+    if (fid < 0)
+        return;
+    end
+    strLine = fgetl(fid);
+    fclose(fid);
+    try
+        sMeta = jsondecode(strLine);
+        isOk = strcmpi(file_win2unix(sMeta.payload.cwd), file_win2unix(bst_get('UserAssistantDir'))) && ischar(sMeta.payload.source);
+    catch
+        % Unknown format: ignore this file
+    end
+end
+
+function ConfigDir = GetConfigDir(envName, defDir)
+    ConfigDir = getenv(envName);
+    if isempty(ConfigDir)
+        ConfigDir = bst_fullfile(bst_get('UserDir'), defDir);
+    end
+end
+
+
+%% ===== SIGN IN =====
+function errMsg = SignIn(Cli, WorkDir) %#ok<DEFNU>
+    switch (Cli.Name)
+        case 'claude',  Cli.Args = {'auth', 'login'};
+        case 'codex',   Cli.Args = {'login'};
+    end
+    Cli.Command = GetCommand(Cli);
+    errMsg = OpenSystemTerminal(Cli, WorkDir);
 end
 
 
@@ -360,7 +477,7 @@ function [isOk, msg] = IsTerminalSupported()
         javaObject('jdk.nashorn.api.scripting.NashornScriptEngineFactory');
     catch
         isOk = 0;
-        msg = ['The embedded terminal requires the version of Java included in Matlab (Java 8).' 10 ...
+        msg = ['The chat and the embedded terminal require the version of Java included in Matlab (Java 8).' 10 ...
                'Current version: ' version('-java')];
     end
 end
@@ -441,38 +558,45 @@ end
 
 
 %% ===== CREATE ENGINE =====
-% Create a script engine, for controlling one terminal
-function [jEngine, msg] = CreateEngine() %#ok<DEFNU>
+% Create a script engine, for controlling one chat or one terminal
+function [jEngine, msg] = CreateEngine(view) %#ok<DEFNU>
     jEngine = [];
     [isOk, msg] = IsTerminalSupported();
     if ~isOk
         return;
     end
-    [LibFiles, isMissing] = GetTerminalFiles();
-    if any(isMissing)
-        msg = 'The libraries of the embedded terminal are not installed.';
-        return;
+    % The parent is the class loader of the Java extensions: the old libraries included in Matlab are not visible
+    jSystemLoader = java.lang.ClassLoader.getSystemClassLoader();
+    jLoader = jSystemLoader.getParent();
+    % The chat uses only the standard Java libraries
+    if strcmp(view, 'terminal')
+        [LibFiles, isMissing] = GetTerminalFiles();
+        if any(isMissing)
+            msg = 'The libraries of the embedded terminal are not installed.';
+            return;
+        end
     end
     try
-        % Keep the same class loader during all the Matlab session: the native libraries are loaded only once
-        jLoader = getappdata(0, 'BstAssistantLoader');
-        if isempty(jLoader)
-            jUrls = javaArray('java.net.URL', length(LibFiles));
-            for i = 1:length(LibFiles)
-                jFile = java.io.File(LibFiles{i});
-                jUrls(i) = jFile.toURI().toURL();
+        if strcmp(view, 'terminal')
+            % Keep the same class loader during all the Matlab session: the native libraries are loaded only once
+            jTermLoader = getappdata(0, 'BstAssistantLoader');
+            if isempty(jTermLoader)
+                jUrls = javaArray('java.net.URL', length(LibFiles));
+                for i = 1:length(LibFiles)
+                    jFile = java.io.File(LibFiles{i});
+                    jUrls(i) = jFile.toURI().toURL();
+                end
+                jTermLoader = java.net.URLClassLoader(jUrls, jLoader);
+                setappdata(0, 'BstAssistantLoader', jTermLoader);
             end
-            % The parent is the class loader of the Java extensions: the old libraries included in Matlab are not visible
-            jSystemLoader = java.lang.ClassLoader.getSystemClassLoader();
-            jLoader = java.net.URLClassLoader(jUrls, jSystemLoader.getParent());
-            setappdata(0, 'BstAssistantLoader', jLoader);
+            jLoader = jTermLoader;
         end
         jFactory = javaObject('jdk.nashorn.api.scripting.NashornScriptEngineFactory');
         jEngine = jFactory.getScriptEngine(jLoader);
-        jEngine.eval(ReadText(bst_fullfile(bst_get('BrainstormHomeDir'), 'java', 'bst_terminal.js')));
+        jEngine.eval(ReadText(bst_fullfile(bst_get('BrainstormHomeDir'), 'java', ['bst_' view '.js'])));
     catch
         jEngine = [];
-        msg = ['Could not load the embedded terminal: ' 10 lasterr];
+        msg = ['Could not load the ' view ': ' 10 lasterr];
     end
 end
 

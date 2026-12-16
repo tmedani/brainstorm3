@@ -1,0 +1,198 @@
+# Assistant tab: developer guide
+
+This page explains how the Assistant tab works and where to make changes. For how to *use* it, read [assistant_help.txt](assistant_help.txt) first. For the next steps, see the [development plan](development_plan.md).
+
+## Overview
+
+Brainstorm does not contain any AI. It starts a program installed by the user (`claude` or `codex`), displays it, and can give it access to the current Matlab session.
+
+There are two independent choices:
+
+```
+   1. DISPLAY: how the user talks to the program
+
+      Chat      bst_chat.js      <-- JSON messages (stdin/stdout) -->  claude -p ...  |  codex app-server
+      Terminal  bst_terminal.js  <-- pseudo-terminal ------------- -->  claude         |  codex
+
+   2. CONNECTION: how the program runs code in Brainstorm (optional)
+
+      claude / codex  -- HTTP on 127.0.0.1 -->  bst_mcp.m                       ("Brainstorm server")
+      claude / codex  -- stdin/stdout ------->  matlab-mcp-server --> Matlab    ("Matlab MCP Server")
+```
+
+The display does not know how the code is executed, and the servers do not know which display is used.
+
+## Files
+
+| File | Role |
+|---|---|
+| `toolbox/gui/panel_assistant.m` | The tab: toolbar, menus, start/stop, change of view |
+| `toolbox/core/bst_assistant.m` | Everything without interface: find the program, build its command line, find a conversation, connect, download the libraries |
+| `toolbox/core/bst_mcp.m` | The Brainstorm server (MCP over HTTP) |
+| `java/bst_chat.js` | The Chat: starts the program, reads its messages, draws the bubbles and the approval cards |
+| `java/bst_terminal.js` | The Terminal: controls JediTerm and pty4j |
+| `doc/assistant/AGENTS.md` | Instructions given to the AI: copied to the workspace every time the assistant starts |
+| `doc/assistant/assistant_help.txt` | User guide, displayed by the Help menus (plain text, ASCII only) |
+| `doc/assistant/development_plan.md` | Plan and future development, for the team |
+| `doc/assistant/embedded_terminal.md` | Libraries of the Terminal: list, licenses, distribution |
+
+Changes in the existing Brainstorm code are limited to:
+
+| File | Change |
+|---|---|
+| `bst_get.m` | `UserAssistantDir` (workspace folder), `MatlabMcpExe` (path of the MathWorks program) |
+| `bst_set.m` | `MatlabMcpExe` |
+| `gui_brainstorm.m` | `'Assistant'` in the list of tabs (`panelList`) |
+| `gui_hide.m` | Closing the tab calls `panel_assistant('Close')` |
+
+### Why JavaScript?
+
+The two `.js` files do not run in a browser. They are executed by **Nashorn**, the JavaScript engine included in Java 8, and use standard Java/Swing classes. Advantages: nothing to compile, no new `.jar` in Brainstorm, and the interface runs on the Java threads, so it stays available while Matlab is busy.
+
+Nashorn was removed from Java 15. `bst_assistant('IsTerminalSupported')` tests if it is available; otherwise, the assistant opens in a system terminal.
+
+## What happens when the user clicks on "Open the chat"
+
+1. `panel_assistant('Start', 'chat')`
+2. `bst_assistant('FindCli')` finds the program: `claude` first, then `codex`.
+3. `bst_assistant('CreateEngine', 'chat')` loads `java/bst_chat.js`.
+4. `bst_assistant('SetView', ...)` sets the arguments for this view; `ConnectCli` adds the MCP server, if the user connected it.
+5. `bst_assistant('GetWorkspace')` updates `AGENTS.md` in the workspace.
+6. `create()` returns a Swing panel, displayed in the tab. `launch()` starts the program.
+7. The program sends messages → `receiveLine()` → `receive()` of the backend → bubbles and cards.
+
+### Changing the view
+
+The program needs different arguments in each view, so it is restarted with the identifier of the conversation: `panel_assistant('Start', view, 1)`. `bst_assistant('FindSession')` finds the file saved by the program, and checks if the user opened another conversation in the terminal.
+
+| | Conversation files | Continue |
+|---|---|---|
+| `claude` | `~/.claude/projects/<folder>/<id>.jsonl` | `--resume <id>` |
+| `codex` | `~/.codex/sessions/<year>/<month>/<day>/rollout-*-<id>.jsonl` | message `thread/resume` (chat), `codex resume <id>` (terminal) |
+
+### What is distributed with Brainstorm
+
+| | In the package? | Reason |
+|---|---|---|
+| `bst_mcp.m` (Brainstorm server) | Yes, turned off by default | One Matlab file, without library or third-party license |
+| `bst_chat.js`, `bst_terminal.js` | Yes | Same |
+| Terminal libraries | No, downloaded after confirmation | License of pty4j: see [embedded_terminal.md](embedded_terminal.md) |
+| MathWorks server, `claude`, `codex` | No, installed by the user | Developed and distributed by others |
+
+The Brainstorm server should stay in the package: it runs inside the Matlab session, uses Brainstorm functions (`bst_progress`, `bst_get`), and functions cannot be added to the compiled version after its compilation. Distributing it as a plugin would require a separate installation, and would probably not work in the compiled version.
+
+**Before an official release:** `bst_mcp.m` lets a connected program execute any code with the rights of the user. The maintainers of Brainstorm should review this file, and test it in the compiled version.
+
+### Session state
+
+Saved with `setappdata(0, ...)`:
+
+| Name | Content |
+|---|---|
+| `BstAssistant` | Current assistant: `jEngine`, `jTerm` (displayed component), `jFrame` (separate window), `View`, `CliName`, `SessionId`, `StartTime` |
+| `BstAssistantConnect` | Current connection: `Mode`, `Label`, `Url`, `Key`, `Program` |
+| `BstMcpServer` | Brainstorm server: socket, timer, key, last result |
+| `BstAssistantLoader` | Java class loader of the terminal libraries: created once per Matlab session |
+
+## Messages exchanged by the chat
+
+One JSON object per line. Only the main messages are listed here.
+
+| | `claude` (`claudeBackend`) | `codex` (`codexBackend`) |
+|---|---|---|
+| Interface | `claude -p --input-format stream-json --output-format stream-json --permission-prompt-tool stdio` | `codex app-server` (JSON-RPC) |
+| Send a message | `user` | `turn/start` |
+| Text received | `stream_event`, then `assistant` | `item/agentMessage/delta`, then `item/completed` |
+| Approval | `control_request` (`can_use_tool`) → `control_response` (`allow` or `deny`) | `item/.../requestApproval` → `accept` or `decline`; MCP tools: `mcpServer/elicitation/request` |
+| Interrupt | `control_request` (`interrupt`) | `turn/interrupt` |
+| End of the answer | `result` | `turn/completed` |
+
+Documentation: [Claude Code](https://code.claude.com/docs), [Codex app-server](https://developers.openai.com/codex/app-server). To get the exact format for your version of Codex: `codex app-server generate-json-schema --out <folder>`.
+
+Tested with `claude` 2.1 and `codex` 0.178. **Codex describes its interface as experimental**: if the chat stops working after an update, start here.
+
+## Rules to keep when making changes
+
+**Security**
+- Approval is real: the program waits for the answer. Send "allow" only from a click on **Approve**, never by default, after a delay or because of an error.
+- The approval card always displays the complete code (`isFull` in `codeBox`). Do not shorten it.
+- Never connect automatically: the user accepts for each session.
+- The Brainstorm server can execute any code. Keep all its protections: address 127.0.0.1 only, random key, web pages refused (`Origin`), name of the host checked.
+- Pass the key with the environment variables, not on the command line, which is visible to other programs.
+- Do not modify the configuration files of the user (`~/.claude`, `~/.codex`).
+
+**Licenses and accounts**
+- Run the original program, with the account of the user. Do not read, save or ask for passwords or keys.
+- Read the terms of [Anthropic](https://code.claude.com/docs/en/legal-and-compliance) and [OpenAI](https://developers.openai.com/codex/app-server) before changing how the users sign in, or before an official release.
+
+**Code**
+- `bst_chat.js`: modify the interface only from the Swing thread (`onSwing`, or `SwingUtils.invokeLater`).
+- Nashorn supports ECMAScript 5 only: no `let`, `const`, `=>` or `` `templates` ``.
+- Matlab cannot use the Java objects of the terminal libraries: return only text or standard Swing components. Errors are returned as text: `'ERROR: ...'`.
+- `bst_mcp.m`: use only the functions available in the Matlab Runtime (compiled version), and never wait in the timer.
+
+## How to...
+
+| To change | Where |
+|---|---|
+| The instructions given to the AI | `doc/assistant/AGENTS.md` |
+| The colors of the chat | `COL`, at the top of `bst_chat.js` |
+| The starter buttons of the chat | `showWelcome()` in `bst_chat.js` |
+| The title and content of an approval card | `describeTool()` in `bst_chat.js` |
+| A chat button that calls Matlab | `callMatlab('name')` in `bst_chat.js`, and a `case 'name'` in `panel_assistant>ChatAction` |
+| The toolbar or the menus | `CreatePanel`, `ShowOptionsMenu`, `ShowConnectMenu` in `panel_assistant.m`. The default width of the tab is small: check that all the buttons are visible |
+| The arguments of `claude` and `codex` | `FindCli`, `SetView`, `ConnectCli` in `bst_assistant.m` |
+| The versions of the terminal libraries | `GetTerminalLibs` in `bst_assistant.m` (address and SHA-256), and `embedded_terminal.md` |
+
+### Add a tool to the Brainstorm server
+
+In `bst_mcp.m`:
+1. `GetTools`: add the name, the description and the input arguments. The description is what the AI reads to decide when to use the tool.
+2. `CallTool`: add a `case` that returns the text result. If the tool can modify something, call `GetBusyReason` first, as `run_code` does.
+
+Then add a title for its approval card in `describeTool()` (`bst_chat.js`), and explain the tool in `AGENTS.md`.
+
+### Add another assistant
+
+1. `bst_assistant.m`: add it in `FindCli`, `SetView`, `FindSession`, `ConnectCli` and `SignIn`.
+2. `panel_assistant.m`: add its name in `GetCliLabel`.
+3. `bst_chat.js`: write a function like `claudeBackend()`, with `start`, `send`, `interrupt`, `receive`, `request` and `history`, and select it in `launch()`.
+
+### Add another connection option
+
+In `bst_assistant.m`: `GetConnectModes` (label and tooltip of the menu), `Connect` and `ConnectCli`.
+
+## Debugging
+
+After changing a `.js` file: stop the assistant and start it again, no need to restart Matlab.
+
+```matlab
+% Text of the conversation displayed in the chat
+s = getappdata(0, 'BstAssistant');
+disp(char(s.jEngine.invokeFunction('getText', {})))
+
+% Command line used for the chat
+Cli = bst_assistant('SetView', bst_assistant('FindCli'), 'chat', char(java.util.UUID.randomUUID()), 0);
+disp(strjoin(Cli.Command, ' '))
+
+% Start the Brainstorm server alone, to test it with another MCP client
+sServer = bst_mcp('Start')
+bst_mcp('Stop')
+```
+
+- Errors while processing a message are written on the Java error output, with the prefix `BST> Assistant:`.
+- The code executed by the Brainstorm server is displayed in the Matlab command window.
+
+### What to check after a change
+
+Test with a copy of your data, with `claude` and with `codex`:
+
+1. **Approve:** nothing happens before the click, and the action is executed after.
+2. **Reject:** nothing is executed, and the assistant is informed.
+3. **Stop** during an answer, then send another message.
+4. Chat → Terminal → Chat: the conversation continues, with all the messages.
+5. Connect with each server, and execute `disp(bst_get('Version'))`.
+6. Send a message while Matlab is computing: the chat still answers.
+7. Close the tab: the program and the server are stopped.
+
+**Tested:** Windows 11, Matlab R2024a (`claude`, `codex`) and R2024b (`claude`). **Not tested yet:** macOS, Linux, other versions of Matlab, compiled version, real sign-in procedure from the chat.

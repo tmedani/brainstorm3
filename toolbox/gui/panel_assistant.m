@@ -1,14 +1,16 @@
 function varargout = panel_assistant(varargin)
-% PANEL_ASSISTANT: AI assistant (Claude Code or Codex) running in a terminal embedded in the Brainstorm window.
+% PANEL_ASSISTANT: AI assistant (Claude Code or Codex) running in the Brainstorm window, in a chat or in a terminal.
 %
 % USAGE:  bstPanel = panel_assistant('CreatePanel')
-%                    panel_assistant('Start')         % Start the assistant in the embedded terminal (or in a system terminal if not available)
+%                    panel_assistant('Start', view=[], isContinue=0)  % Start the assistant in the view 'chat' or 'terminal' (default: selected view)
+%                    panel_assistant('SetView', view) % Continue the conversation in the other view
+%                    panel_assistant('NewChat')       % Start a new conversation
 %                    panel_assistant('Stop')          % Stop the assistant
 %                    panel_assistant('StartSystem')   % Start the assistant in a system terminal
 %                    panel_assistant('Connect', mode, isInteractive=1)  % Let the assistant execute code in this session: '' (no), 'brainstorm', 'matlab'
 %                    panel_assistant('Close')         % Stop the assistant and disconnect it from Brainstorm
-%                    panel_assistant('PopOut')        % Move the terminal to a separate window
-%                    panel_assistant('PopIn')         % Move the terminal back to the Brainstorm window
+%                    panel_assistant('PopOut')        % Move the assistant to a separate window
+%                    panel_assistant('PopIn')         % Move the assistant back to the Brainstorm window
 
 % @=============================================================================
 % This function is part of the Brainstorm software:
@@ -50,45 +52,46 @@ function bstPanelNew = CreatePanel() %#ok<DEFNU>
         jToolbar = gui_component('Toolbar', jMenuBar);
         jToolbar.setPreferredSize(TB_DIM);
         jToolbar.setOpaque(0);
+        jGroupView = java_create('javax.swing.ButtonGroup');
+        jToggleChat = gui_component('ToolbarToggle', jToolbar, [], 'Chat', {jGroupView}, '<HTML><B>Chat</B>: messages, and buttons to approve or reject the actions.<BR>Nothing to download.', @(h,ev)bst_call(@SetView, 'chat'));
+        jToggleTerm = gui_component('ToolbarToggle', jToolbar, [], 'Terminal', {jGroupView}, '<HTML><B>Terminal</B>: original interface of the program, with all its commands.', @(h,ev)bst_call(@SetView, 'terminal'));
+        jToggleChat.setSelected(1);
+        jToolbar.addSeparator();
         jButtonStart  = gui_component('ToolbarButton', jToolbar, [], '', {IconLoader.ICON_RUN, TB_DIM}, 'Start the assistant', @(h,ev)bst_call(@Start));
         jButtonStop   = gui_component('ToolbarButton', jToolbar, [], '', {IconLoader.ICON_DELETE, TB_DIM}, 'Stop the assistant', @(h,ev)bst_call(@Stop));
+        jButtonNew    = gui_component('ToolbarButton', jToolbar, [], '', {IconLoader.ICON_PLUS, TB_DIM}, 'New conversation', @(h,ev)bst_call(@NewChat));
         jToolbar.addSeparator();
         jButtonConnect = gui_component('ToolbarButton', jToolbar, [], '', {IconLoader.ICON_CONNECTN, TB_DIM}, '<HTML><B>Connect to Brainstorm</B>:<BR>Select if and how the assistant can execute code in this session', @(h,ev)bst_call(@ShowConnectMenu));
-        jToolbar.addSeparator();
-        jButtonPop    = gui_component('ToolbarButton', jToolbar, [], '', {IconLoader.ICON_RESIZE, TB_DIM}, 'Open in a separate window', @(h,ev)bst_call(@TogglePopOut));
-        jButtonSystem = gui_component('ToolbarButton', jToolbar, [], '', {IconLoader.ICON_TERMINAL, TB_DIM}, 'Start in a system terminal', @(h,ev)bst_call(@StartSystem));
-        jButtonFolder = gui_component('ToolbarButton', jToolbar, [], '', {IconLoader.ICON_FOLDER_OPEN, TB_DIM}, 'Open the workspace folder', @(h,ev)bst_call(@OpenWorkspace));
+        jButtonMenu   = gui_component('ToolbarButton', jToolbar, [], '', {IconLoader.ICON_MENU, TB_DIM}, 'More options', @(h,ev)bst_call(@ShowOptionsMenu));
 
-    % ===== TERMINAL =====
+    % ===== CHAT OR TERMINAL =====
     jPanelTerm = gui_component('Panel');
     jPanelNew.add(jPanelTerm, BorderLayout.CENTER);
     % ===== STATUS =====
     jLabelStatus = gui_component('label', jPanelNew, BorderLayout.SOUTH, ' ');
-    % Button not displayed: clicked by the terminal when the process stops
-    jButtonExit = gui_component('Button', [], [], '', [], [], @(h,ev)bst_call(@UpdatePanel));
+    % Buttons not displayed: clicked by the chat or the terminal when the process stops, and by the chat to request an action
+    jButtonExit   = gui_component('Button', [], [], '', [], [], @(h,ev)bst_call(@UpdatePanel));
+    jButtonAction = gui_component('Button', [], [], '', [], [], @(h,ev)bst_call(@ChatAction, char(ev.getActionCommand())));
 
     % Create the BstPanel object that is returned by the function
     % => constructor BstPanel(jHandle, panelName, sControls)
     bstPanelNew = BstPanel(panelName, ...
                            jPanelNew, ...
-                           struct('jButtonStart',  jButtonStart, ...
+                           struct('jToggleChat',   jToggleChat, ...
+                                  'jToggleTerm',   jToggleTerm, ...
+                                  'jButtonStart',  jButtonStart, ...
                                   'jButtonStop',   jButtonStop, ...
+                                  'jButtonNew',    jButtonNew, ...
                                   'jButtonConnect', jButtonConnect, ...
-                                  'jButtonPop',    jButtonPop, ...
-                                  'jButtonSystem', jButtonSystem, ...
-                                  'jButtonFolder', jButtonFolder, ...
+                                  'jButtonMenu',   jButtonMenu, ...
                                   'jButtonExit',   jButtonExit, ...
+                                  'jButtonAction', jButtonAction, ...
                                   'jPanelTerm',    jPanelTerm, ...
                                   'jLabelStatus',  jLabelStatus));
     % Initial state
     jButtonStop.setEnabled(0);
-    jButtonPop.setEnabled(0);
-    ShowMessage(jPanelTerm, ['Runs <B>Claude Code</B> or <B>Codex</B>, if installed on this computer, in a dedicated folder.<BR><BR>' ...
-                             'Click on <B>RUN</B> to start.<BR><BR>' ...
-                             'By default, the assistant only writes scripts for you. To let it execute code in Brainstorm, ' ...
-                             'click on <B>Connect to Brainstorm</B> in the toolbar.<BR><BR>' ...
-                             '<I>Your messages and the files read by the assistant are sent to the provider of this tool: ' ...
-                             'check that this is allowed for your data.</I>']);
+    jButtonNew.setEnabled(0);
+    ShowStartPage(jPanelTerm);
 end
 
 
@@ -96,42 +99,115 @@ end
 %  === EXTERNAL CALLBACKS  =========================================================
 %  =================================================================================
 %% ===== START =====
-function Start()
+% INPUTS:
+%    - view       : 'chat', 'terminal', or [] for the view selected in the toolbar
+%    - isContinue : If 1, restart the program and continue the current conversation
+function Start(view, isContinue)
+    if (nargin < 2) || isempty(isContinue)
+        isContinue = 0;
+    end
     ctrl = bst_get('PanelControls', 'Assistant');
-    if isempty(ctrl) || IsRunning()
+    if isempty(ctrl) || (~isContinue && IsRunning())
         return;
     end
+    if (nargin < 1) || isempty(view)
+        if ctrl.jToggleTerm.isSelected()
+            view = 'terminal';
+        else
+            view = 'chat';
+        end
+    end
+    isChat = strcmp(view, 'chat');
+    sOld = getappdata(0, 'BstAssistant');
+    isContinue = isContinue && ~isempty(sOld);
+    % When restarting the program in the chat: keep the messages displayed
+    isKeepChat = isContinue && isChat && strcmp(sOld.View, 'chat');
     % Find program
     Cli = GetCli();
     if isempty(Cli)
+        UpdatePanel();
         return;
     end
-    % Close previous terminal
-    Stop();
-    % Load the embedded terminal
-    jEngine = [];
-    [isOk, msg] = bst_assistant('IsTerminalSupported');
-    if isOk
-        [isOk, msg] = bst_assistant('InstallTerminal', 1);
+    % Load the chat or the embedded terminal
+    if isKeepChat
+        jEngine = sOld.jEngine;
+    else
+        [jEngine, msg] = LoadEngine(view);
+        if isempty(jEngine)
+            disp(['BST> Assistant: ' strrep(msg, char(10), [10 'BST> '])]);
+            % If it is not available: use the system terminal, or stay in the current view
+            if ~isContinue
+                StartSystem();
+            end
+            UpdatePanel();
+            return;
+        end
     end
-    if isOk
-        [jEngine, msg] = bst_assistant('CreateEngine');
+    % Stop the program, then find the conversation to continue
+    sSession = [];
+    if isContinue
+        SessionId = sOld.SessionId;
+        minTime = sOld.StartTime;
+        if strcmp(sOld.View, 'chat')
+            sState = jsondecode(char(CallEngine(sOld.jEngine, 'getState', {})));
+            SessionId = sState.sessionId;
+            minTime = [];
+        end
+        if isKeepChat
+            CallEngine(jEngine, 'stop', {});
+        else
+            Stop();
+        end
+        if strcmp(sOld.CliName, Cli.Name)
+            sSession = bst_assistant('FindSession', Cli.Name, SessionId, minTime);
+        end
+    else
+        Stop();
     end
-    % If it is not available: use the system terminal
-    if isempty(jEngine)
-        disp(['BST> Assistant: ' strrep(msg, char(10), [10 'BST> '])]);
-        StartSystem();
-        return;
+    isResume = ~isempty(sSession);
+    if isResume
+        SessionId = sSession.Id;
+    elseif strcmp(Cli.Name, 'claude')
+        SessionId = char(java.util.UUID.randomUUID());
+    else
+        SessionId = '';
+    end
+    % Set command line, and connect to Brainstorm if it was allowed by the user
+    Cli = bst_assistant('SetView', Cli, view, SessionId, isResume);
+    sConnect = bst_assistant('GetConnection');
+    if ~isempty(sConnect)
+        Cli = bst_assistant('ConnectCli', Cli, sConnect);
     end
     WorkDir = bst_assistant('GetWorkspace');
     try
-        % Display terminal
-        jTerm = CallEngine(jEngine, 'create', {round(12 * bst_get('InterfaceScaling') / 100)});
-        setappdata(0, 'BstAssistant', struct('jEngine', jEngine, 'jTerm', jTerm, 'jFrame', [], 'CliName', Cli.Name));
-        ShowComponent(ctrl.jPanelTerm, jTerm);
+        % Display chat or terminal
+        if isKeepChat
+            sAssist = sOld;
+        else
+            jTerm = CallEngine(jEngine, 'create', {round(12 * bst_get('InterfaceScaling') / 100)});
+            sAssist = struct('jEngine', jEngine, 'jTerm', jTerm, 'jFrame', [], 'View', view);
+            ShowComponent(ctrl.jPanelTerm, jTerm);
+        end
+        sAssist.CliName   = Cli.Name;
+        sAssist.SessionId = SessionId;
+        sAssist.StartTime = now;
+        setappdata(0, 'BstAssistant', sAssist);
         % The process must start after the terminal is displayed, to get the correct size
         drawnow;
-        CallEngine(jEngine, 'launch', {strjoin(Cli.Command, char(10)), WorkDir, bst_fileparts(Cli.Path), strjoin(strcat(Cli.Env(:,1)', '=', Cli.Env(:,2)'), char(10)), ctrl.jButtonExit});
+        launchArgs = {strjoin(Cli.Command, char(10)), WorkDir, bst_fileparts(Cli.Path), strjoin(strcat(Cli.Env(:,1)', '=', Cli.Env(:,2)'), char(10)), ctrl.jButtonExit};
+        if isChat
+            bstVersion = bst_get('Version');
+            sConf = struct('cli', Cli.Name, 'label', GetCliLabel(Cli.Name), 'version', bstVersion.Version, 'sessionId', SessionId, ...
+                'isResume', isResume, 'isHistory', isResume && ~isKeepChat, 'historyFile', '', 'mcpServer', '');
+            if isResume
+                sConf.historyFile = sSession.File;
+            end
+            if ~isempty(sConnect)
+                sConf.mcpServer = sConnect.Mode;
+            end
+            launchArgs = [launchArgs, {ctrl.jButtonAction, jsonencode(sConf)}];
+        end
+        CallEngine(jEngine, 'launch', launchArgs);
     catch
         errMsg = lasterr;
         Stop();
@@ -139,6 +215,76 @@ function Start()
         return;
     end
     UpdatePanel();
+    % Keep the separate window
+    if isContinue && ~isKeepChat && ~isempty(sOld.jFrame)
+        PopOut();
+    end
+end
+
+function [jEngine, msg] = LoadEngine(view)
+    jEngine = [];
+    [isOk, msg] = bst_assistant('IsTerminalSupported');
+    if isOk && strcmp(view, 'terminal')
+        [isOk, msg] = bst_assistant('InstallTerminal', 1);
+    end
+    if isOk
+        [jEngine, msg] = bst_assistant('CreateEngine', view);
+    end
+end
+
+
+%% ===== SET VIEW =====
+% The chat and the terminal are two different interfaces of the program: it has to be restarted, and continues the same conversation
+function SetView(view)
+    sAssist = getappdata(0, 'BstAssistant');
+    if isempty(sAssist)
+        ctrl = bst_get('PanelControls', 'Assistant');
+        ctrl.jToggleChat.setSelected(strcmp(view, 'chat'));
+        ctrl.jToggleTerm.setSelected(strcmp(view, 'terminal'));
+        return;
+    elseif strcmp(sAssist.View, view)
+        return;
+    end
+    if IsBusy() && ~java_dialog('confirm', ['The assistant is working: switching to the other view will interrupt it.' 10 10 'Continue?' 10 10], 'Assistant')
+        UpdatePanel();
+        return;
+    end
+    Start(view, 1);
+end
+
+
+%% ===== NEW CONVERSATION =====
+function NewChat() %#ok<DEFNU>
+    sAssist = getappdata(0, 'BstAssistant');
+    if ~isempty(sAssist)
+        if IsBusy() && ~java_dialog('confirm', ['The assistant is working: starting a new conversation will interrupt it.' 10 10 'Continue?' 10 10], 'Assistant')
+            return;
+        end
+        Stop();
+        Start(sAssist.View);
+    else
+        Start();
+    end
+end
+
+
+%% ===== CHAT ACTION =====
+% Buttons of the chat that need Matlab
+function ChatAction(action) %#ok<DEFNU>
+    switch (action)
+        case 'connect'
+            Connect('brainstorm');
+        case 'restart'
+            Start('chat', 1);
+        case 'signin'
+            Cli = GetCli();
+            if ~isempty(Cli)
+                errMsg = bst_assistant('SignIn', Cli, bst_assistant('GetWorkspace'));
+                if ~isempty(errMsg)
+                    bst_error(errMsg, 'Assistant', 0);
+                end
+            end
+    end
 end
 
 
@@ -156,13 +302,16 @@ function Stop()
     % Stop process
     try
         CallEngine(sAssist.jEngine, 'stop', {});
+        if strcmp(sAssist.View, 'chat')
+            CallEngine(sAssist.jEngine, 'dispose', {});
+        end
     catch
         disp(['BST> Assistant: ' lasterr]);
     end
     % Update panel
     ctrl = bst_get('PanelControls', 'Assistant');
     if ~isempty(ctrl)
-        ShowMessage(ctrl.jPanelTerm, 'The assistant is stopped.');
+        ShowStartPage(ctrl.jPanelTerm);
         UpdatePanel();
     end
 end
@@ -174,6 +323,11 @@ function StartSystem()
     if isempty(Cli)
         return;
     end
+    % Connect to Brainstorm, if allowed by the user
+    sConnect = bst_assistant('GetConnection');
+    if ~isempty(sConnect)
+        Cli = bst_assistant('ConnectCli', Cli, sConnect);
+    end
     errMsg = bst_assistant('OpenSystemTerminal', Cli, bst_assistant('GetWorkspace'));
     if ~isempty(errMsg)
         bst_error(errMsg, 'Assistant', 0);
@@ -183,6 +337,33 @@ function StartSystem()
     if ~isempty(ctrl) && ~IsRunning()
         ctrl.jLabelStatus.setText(['  ' Cli.Name ': in system terminal']);
     end
+end
+
+
+%% ===== OPTIONS MENU =====
+function ShowOptionsMenu() %#ok<DEFNU>
+    import org.brainstorm.icon.*;
+    ctrl = bst_get('PanelControls', 'Assistant');
+    jPopup = java_create('javax.swing.JPopupMenu');
+    % Separate window
+    sAssist = getappdata(0, 'BstAssistant');
+    if ~isempty(sAssist) && ~isempty(sAssist.jFrame)
+        strPop = 'Move back to the Brainstorm window';
+    else
+        strPop = 'Open in a separate window';
+    end
+    jItem = gui_component('MenuItem', jPopup, [], strPop, IconLoader.ICON_RESIZE, [], @(h,ev)bst_call(@TogglePopOut));
+    jItem.setEnabled(~isempty(sAssist));
+    jPopup.addSeparator();
+    gui_component('MenuItem', jPopup, [], 'Start in a system terminal', IconLoader.ICON_TERMINAL, [], @(h,ev)bst_call(@StartSystem));
+    gui_component('MenuItem', jPopup, [], 'Open the workspace folder', IconLoader.ICON_FOLDER_OPEN, [], @(h,ev)bst_call(@OpenWorkspace));
+    jPopup.addSeparator();
+    gui_component('MenuItem', jPopup, [], 'Help: User guide', IconLoader.ICON_EDIT, [], @(h,ev)bst_call(@ShowHelp));
+    gui_brainstorm('ShowPopup', jPopup, ctrl.jButtonMenu, 0);
+end
+
+function ShowHelp()
+    view_text(bst_fullfile(bst_get('BrainstormDocDir'), 'assistant', 'assistant_help.txt'), 'Brainstorm assistant: User guide', 1);
 end
 
 
@@ -216,12 +397,8 @@ function ShowConnectMenu()
     end
     % Help
     jPopup.addSeparator();
-    gui_component('MenuItem', jPopup, [], 'Help: Which option to choose?', IconLoader.ICON_EDIT, [], @(h,ev)bst_call(@ShowConnectHelp));
+    gui_component('MenuItem', jPopup, [], 'Help: Which option to choose?', IconLoader.ICON_EDIT, [], @(h,ev)bst_call(@ShowHelp));
     gui_brainstorm('ShowPopup', jPopup, ctrl.jButtonConnect, 0);
-end
-
-function ShowConnectHelp()
-    view_text(bst_fullfile(bst_get('BrainstormDocDir'), 'assistant', 'connect_help.txt'), 'Connect the assistant to Brainstorm', 1);
 end
 
 % Change the connection mode: '' (not connected), 'brainstorm', 'matlab'
@@ -260,16 +437,13 @@ function Connect(mode, isInteractive)
         strMsg = [strMsg 'Matlab MCP Server: this Matlab session remains shared on this computer until you close Matlab.' 10 10];
     end
     if isRestart
-        strMsg = [strMsg 'The assistant will be restarted: the current conversation will be closed.' 10 10];
+        strMsg = [strMsg 'The assistant will be restarted, and will continue the current conversation.' 10 10];
     end
     if isInteractive && ~isempty(strMsg) && ~java_dialog('confirm', [strMsg 'Continue?' 10 10], 'Connect to Brainstorm')
         return;
     end
     % Apply changes
     errMsg = '';
-    if isRestart
-        Stop();
-    end
     if isempty(mode)
         bst_assistant('Disconnect');
     else
@@ -278,8 +452,10 @@ function Connect(mode, isInteractive)
     UpdatePanel();
     if ~isempty(errMsg)
         bst_error([errMsg 10 10 'See the menu "Help" of the button "Connect to Brainstorm".'], 'Assistant', 0);
-    elseif isRestart
-        Start();
+    end
+    if isRestart
+        sAssist = getappdata(0, 'BstAssistant');
+        Start(sAssist.View, 1);
     end
 end
 
@@ -298,8 +474,19 @@ function isRunning = IsRunning()
 end
 
 
+% The assistant is answering a message, or waiting for an approval. Not known for the terminal
+function isBusy = IsBusy()
+    isBusy = 0;
+    sAssist = getappdata(0, 'BstAssistant');
+    if ~isempty(sAssist) && strcmp(sAssist.View, 'chat') && IsRunning()
+        sState = jsondecode(char(CallEngine(sAssist.jEngine, 'getState', {})));
+        isBusy = sState.busy;
+    end
+end
+
+
 %% ===== UPDATE PANEL =====
-% Also called when the process stops: the terminal stays displayed, so that the last messages can be read
+% Also called when the process stops: the last messages stay displayed
 function UpdatePanel()
     ctrl = bst_get('PanelControls', 'Assistant');
     if isempty(ctrl)
@@ -309,7 +496,11 @@ function UpdatePanel()
     isRunning = IsRunning();
     ctrl.jButtonStart.setEnabled(~isRunning);
     ctrl.jButtonStop.setEnabled(isRunning);
-    ctrl.jButtonPop.setEnabled(~isempty(sAssist));
+    ctrl.jButtonNew.setEnabled(~isempty(sAssist));
+    if ~isempty(sAssist)
+        ctrl.jToggleChat.setSelected(strcmp(sAssist.View, 'chat'));
+        ctrl.jToggleTerm.setSelected(strcmp(sAssist.View, 'terminal'));
+    end
     % Status
     if isempty(sAssist)
         strStatus = '  ';
@@ -323,6 +514,10 @@ function UpdatePanel()
         strStatus = [strStatus '  [connected: ' sConnect.Label ']'];
     end
     ctrl.jLabelStatus.setText(strStatus);
+    % The chat proposes to connect to Brainstorm
+    if ~isempty(sAssist) && strcmp(sAssist.View, 'chat')
+        CallEngine(sAssist.jEngine, 'setConnection', {num2str(~isempty(sConnect))});
+    end
 end
 
 
@@ -389,17 +584,18 @@ function Cli = GetCli()
             ' - Claude Code: https://code.claude.com/docs' 10 ...
             ' - Codex: https://developers.openai.com/codex/cli' 10 10 ...
             'If it is already installed: add it to the system path and restart Matlab.'], 'Assistant', 0);
-        return;
     end
-    % Connect to Brainstorm, if allowed by the user
-    sConnect = bst_assistant('GetConnection');
-    if ~isempty(sConnect)
-        Cli = bst_assistant('ConnectCli', Cli, sConnect);
+end
+
+function label = GetCliLabel(CliName)
+    switch (CliName)
+        case 'claude',  label = 'Claude Code';
+        case 'codex',   label = 'Codex';
     end
 end
 
 %% ===== CALL ENGINE =====
-% Call a function of java/bst_terminal.js
+% Call a function of java/bst_chat.js or java/bst_terminal.js
 function res = CallEngine(jEngine, fcnName, args)
     jArgs = javaArray('java.lang.Object', length(args));
     for i = 1:length(args)
@@ -430,4 +626,22 @@ function ShowMessage(jContainer, msg)
     jLabel.setBorder(javax.swing.BorderFactory.createEmptyBorder(10,10,10,10));
     jLabel.setVerticalAlignment(javax.swing.SwingConstants.TOP);
     ShowComponent(jContainer, jLabel);
+end
+
+% Page displayed when the assistant is not running
+function ShowStartPage(jContainer)
+    jPanelStart = gui_component('Panel');
+    jPanelStart.setBorder(javax.swing.BorderFactory.createEmptyBorder(10,10,10,10));
+    jPanelButtons = java_create('javax.swing.JPanel', 'Ljava.awt.LayoutManager;', java.awt.GridLayout(2, 1, 0, 6));
+    gui_component('Button', jPanelButtons, [], '<HTML><CENTER><B>Open the chat</B><BR>Ask questions, approve actions with a button</CENTER>', [], [], @(h,ev)bst_call(@Start, 'chat'));
+    gui_component('Button', jPanelButtons, [], '<HTML><CENTER><B>Open the terminal</B><BR>Original interface, for advanced users</CENTER>', [], [], @(h,ev)bst_call(@Start, 'terminal'));
+    jPanelStart.add(jPanelButtons, java.awt.BorderLayout.NORTH);
+    jLabel = gui_component('label', [], [], ['<HTML><BR>Runs <B>Claude Code</B> or <B>Codex</B>, if installed on this computer, in a dedicated folder.<BR><BR>' ...
+        'By default, the assistant only writes scripts for you. To let it execute code in Brainstorm, ' ...
+        'click on <B>Connect to Brainstorm</B> in the toolbar.<BR><BR>' ...
+        '<I>Your messages and the files read by the assistant are sent to the provider of this tool: ' ...
+        'check that this is allowed for your data.</I>']);
+    jLabel.setVerticalAlignment(javax.swing.SwingConstants.TOP);
+    jPanelStart.add(jLabel, java.awt.BorderLayout.CENTER);
+    ShowComponent(jContainer, jPanelStart);
 end
