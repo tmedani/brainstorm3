@@ -72,8 +72,11 @@ if isStarted
     end
     bst_startup(BrainstormHomeDir, -1, BrainstormDbDir);
 end
-% Create test protocol
+% Create test protocol (an existing protocol with the same name is deleted only if it is in the test folder)
 ProtocolName = 'TestGmsh';
+if ~IsTestProtocol(ProtocolName, BrainstormDbDir)
+    error(['A protocol "' ProtocolName '" exists outside of the test folder: rename it before running the tests.']);
+end
 gui_brainstorm('DeleteProtocol', ProtocolName);
 gui_brainstorm('CreateProtocol', ProtocolName, 0, 0, BrainstormDbDir);
 if isStarted
@@ -104,6 +107,32 @@ end
 end
 
 
+%% ===== IS TEST PROTOCOL =====
+% Returns 1 if the protocol does not exist or if its folders are inside the test database folder
+function isTest = IsTestProtocol(ProtocolName, DbDir)
+    isTest = 1;
+    iProtocol = bst_get('Protocol', ProtocolName);
+    if isempty(iProtocol)
+        return;
+    end
+    sProtocol = GetProtocolInfo(iProtocol);
+    DbDir = file_win2unix(GetCanonicalPath(DbDir));
+    ProtDirs = {file_win2unix(sProtocol.SUBJECTS), file_win2unix(sProtocol.STUDIES)};
+    isTest = all(strncmpi(ProtDirs, [DbDir '/'], length(DbDir) + 1));
+end
+
+%% ===== GET PROTOCOL INFO =====
+function sProtocol = GetProtocolInfo(iProtocol)
+    global GlobalData;
+    sProtocol = GlobalData.DataBase.ProtocolInfo(iProtocol);
+end
+
+%% ===== FULL PATH =====
+function f = GetCanonicalPath(f)
+    jFile = java.io.File(f);
+    f = char(jFile.getCanonicalPath());
+end
+
 %% ===== RESTORE USER PREFERENCES =====
 function RestoreUserPreferences(UserDbFile, BackupDbFile)
     brainstorm stop;
@@ -116,7 +145,7 @@ end
 
 %% ===== TEST LIST =====
 function AllTests = GetTestList()
-    AllTests = {'install', 'run_spaces', 'run_error', 'startup_error', ...
+    AllTests = {'protocol_guard', 'install', 'run_spaces', 'run_error', 'startup_error', ...
                 'stl_roundtrip', 'check_surfaces', 'read_msh', 'orientation_quality', ...
                 'mesh_spheres', 'tissue_sizes', 'graded_refine', 'algorithms', 'reject_bad_input', ...
                 'missing_layer', 'export_msh', 'order2', ...
@@ -142,6 +171,19 @@ function test_install(ctx)
     % Brainstorm readme displayed after installation (requirements, usage)
     ReadmeFile = bst_plugin('GetReadmeFile', bst_plugin('GetSupported', 'gmsh'));
     assert(~isempty(strfind(ReadmeFile, 'gmsh_readme.txt')), ['Wrong readme file: ' ReadmeFile]);
+end
+
+%% ===== TEST: AN EXISTING PROTOCOL OUTSIDE OF THE TEST FOLDER IS NEVER DELETED =====
+function test_protocol_guard(ctx)
+    OtherDbDir = fullfile(ctx.TestDir, 'other_db');
+    if ~isfolder(OtherDbDir)
+        mkdir(OtherDbDir);
+    end
+    gui_brainstorm('CreateProtocol', 'TestGmshGuard', 0, 0, OtherDbDir);
+    cleanGuard = onCleanup(@() gui_brainstorm('DeleteProtocol', 'TestGmshGuard'));
+    assert(~IsTestProtocol('TestGmshGuard', fullfile(ctx.TestDir, 'brainstorm_db')), 'Protocol outside of the test folder considered as a test protocol.');
+    assert(IsTestProtocol('TestGmshGuard', OtherDbDir), 'Protocol inside the test folder not recognized.');
+    assert(IsTestProtocol('DoesNotExist', OtherDbDir), 'Missing protocol should be safe to create.');
 end
 
 %% ===== TEST: PATH WITH SPACES =====
