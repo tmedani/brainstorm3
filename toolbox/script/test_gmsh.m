@@ -62,13 +62,25 @@ if isfolder(BrainstormDbDir)
 end
 mkdir(BrainstormDbDir);
 % Start Brainstorm without GUI, if it is not already running
-if ~brainstorm('status')
+% The user preferences (brainstorm.mat: database folder, list of protocols) are restored at the end
+isStarted = ~brainstorm('status');
+if isStarted
+    UserDbFile = bst_fullfile(bst_get('BrainstormUserDir'), 'brainstorm.mat');
+    BackupDbFile = bst_fullfile(TestDir, 'brainstorm_user_backup.mat');
+    if file_exist(UserDbFile)
+        copyfile(UserDbFile, BackupDbFile, 'f');
+    end
     bst_startup(BrainstormHomeDir, -1, BrainstormDbDir);
 end
 % Create test protocol
 ProtocolName = 'TestGmsh';
 gui_brainstorm('DeleteProtocol', ProtocolName);
 gui_brainstorm('CreateProtocol', ProtocolName, 0, 0, BrainstormDbDir);
+if isStarted
+    cleanUser = onCleanup(@() RestoreUserPreferences(UserDbFile, BackupDbFile));
+else
+    cleanUser = onCleanup(@() gui_brainstorm('DeleteProtocol', ProtocolName));
+end
 
 %% ===== RUN TESTS =====
 ctx.TestDir = TestDir;
@@ -89,6 +101,16 @@ fprintf('\ntest_gmsh: %d passed, %d failed\n', nnz(~isFailed), nnz(isFailed));
 if any(isFailed)
     error('test_gmsh: %d test(s) failed: %s', nnz(isFailed), strjoin(TestNames(isFailed), ', '));
 end
+end
+
+
+%% ===== RESTORE USER PREFERENCES =====
+function RestoreUserPreferences(UserDbFile, BackupDbFile)
+    brainstorm stop;
+    if file_exist(BackupDbFile)
+        copyfile(BackupDbFile, UserDbFile, 'f');
+        delete(BackupDbFile);
+    end
 end
 
 
