@@ -187,6 +187,10 @@ function [FemFile, errMsg] = Compute(iSubject, SurfFiles, OPTIONS, isInteractive
         end
         [Surfs.Label] = deal(OPTIONS.TissueLabels{:});
     end
+    errMsg = CheckLabels({Surfs.Label});
+    if ~isempty(errMsg)
+        return;
+    end
     % Progress bar
     isProgress = bst_progress('isVisible');
     if ~isProgress
@@ -291,6 +295,13 @@ function [Surfs, errMsg] = LoadSurfaces(iSubject, SurfFiles)
     elseif ischar(SurfFiles)
         SurfFiles = {SurfFiles};
     end
+    % Subject that contains the anatomy of the target subject (default anatomy: subject #0)
+    sTargetSubject = bst_get('Subject', iSubject);
+    if (iSubject > 0) && sTargetSubject.UseDefaultAnat
+        iAnatSubject = 0;
+    else
+        iAnatSubject = iSubject;
+    end
     % Load surfaces and get tissue labels
     Surfs = repmat(struct('Vertices', [], 'Faces', [], 'Label', '', 'FileName', ''), 1, length(SurfFiles));
     vol = zeros(1, length(SurfFiles));
@@ -298,6 +309,9 @@ function [Surfs, errMsg] = LoadSurfaces(iSubject, SurfFiles)
         [sSubject, iSubj, iSurf] = bst_get('SurfaceFile', SurfFiles{i});
         if isempty(iSurf)
             errMsg = ['Surface not found in the database: ' SurfFiles{i}];
+            return;
+        elseif (iSubj ~= iAnatSubject)
+            errMsg = ['All the surfaces must belong to the same subject as the FEM mesh ("' sTargetSubject.Name '"): ' SurfFiles{i}];
             return;
         end
         if ~strcmpi(sSubject.Surface(iSurf).SurfaceType, 'Other')
@@ -383,6 +397,9 @@ end
 function NewFem = RefineFem(FemFile, OPTIONS)
     NewFem = [];
     isInteractive = (nargin < 2) || isempty(OPTIONS);
+    if bst_get('ReadOnly')
+        error('Refine with gmsh: the database is read-only.');
+    end
     % Get FEM file in the database
     [sSubject, iSubject, iSurface] = bst_get('SurfaceFile', FemFile);
     if isempty(iSurface)
@@ -497,6 +514,10 @@ function [node, elem, TissueLabels, Q, MshFile] = MeshSurfaces(Surfs, OPTIONS)
     OPTIONS = struct_copy_fields(OPTIONS, GetDefaultOptions(), 0);
     nLayers = length(Surfs);
     TissueLabels = {Surfs.Label};
+    errMsg = CheckLabels(TissueLabels);
+    if ~isempty(errMsg)
+        error(errMsg);
+    end
     LayerSizes = GetLayerSizes(TissueLabels, OPTIONS);
     % Check the input surfaces before calling gmsh
     [isOk, errMsg] = bst_gmsh('CheckSurfaces', Surfs);
@@ -648,6 +669,25 @@ function sHist = GetHistoryOptions(OPTIONS, SurfFiles)
     sHist.LayerSizes = num2str(OPTIONS.LayerSizes, '%g ');
     sHist.Surfaces = SurfFiles;
     sHist = rmfield(sHist, 'KeepTmp');
+end
+
+
+%% ===== CHECK LABELS =====
+% Tissue labels must be non-empty and unique (case and spaces ignored): used by fem_mergelayers and DUNEuro
+function errMsg = CheckLabels(TissueLabels)
+    errMsg = '';
+    Labels = lower(strtrim(TissueLabels));
+    for i = 1:length(Labels)
+        if isempty(Labels{i})
+            errMsg = sprintf('Tissue label of surface #%d is empty.', i);
+            return;
+        end
+        iSame = find(strcmp(Labels, Labels{i}));
+        if (length(iSame) > 1)
+            errMsg = sprintf('Tissue labels must be unique: "%s" is used for surfaces #%s. Rename one of them.', Labels{i}, num2str(iSame, '%d '));
+            return;
+        end
+    end
 end
 
 

@@ -165,8 +165,9 @@ function AllTests = GetTestList()
                 'mesh_spheres', 'tissue_sizes', 'graded_refine', 'algorithms', 'reject_bad_input', ...
                 'missing_layer', 'remesh_crossing', 'export_msh', 'order2', ...
                 'compute_db', 'process_pipeline', 'parse_tissue_sizes', ...
+                'mixed_subjects', 'duplicate_labels', ...
                 'remesh_surface', 'refine_fem', 'refine_reject_nonnested', ...
-                'refine_factor', 'refine_tissue_order', 'refine_reject_hexa', ...
+                'refine_factor', 'refine_tissue_order', 'refine_reject_hexa', 'refine_readonly', ...
                 'estimate_elements', 'tissue_labels_override', 'panel_smoke', ...
                 'remesh_head_surface', 'fem_mesh_method', 'real_head_vs_iso2mesh'};
 end
@@ -187,6 +188,31 @@ function test_install(ctx)
     % Brainstorm readme displayed after installation (requirements, usage)
     ReadmeFile = bst_plugin('GetReadmeFile', bst_plugin('GetSupported', 'gmsh'));
     assert(~isempty(strfind(ReadmeFile, 'gmsh_readme.txt')), ['Wrong readme file: ' ReadmeFile]);
+end
+
+%% ===== TEST: SURFACES FROM DIFFERENT SUBJECTS ARE REJECTED =====
+function test_mixed_subjects(ctx)
+    [iSubjectA, SurfFilesA] = CreateSphereSubject('MixedA');
+    [iSubjectB, SurfFilesB] = CreateSphereSubject('MixedB');
+    SurfFiles = {SurfFilesA{1}, SurfFilesB{2}, SurfFilesA{3}};
+    [Surfs, errMsg] = process_fem_mesh_gmsh('LoadSurfaces', iSubjectA, SurfFiles);
+    assert(~isempty(strfind(errMsg, 'same subject')), ['Surfaces from two subjects accepted: ' errMsg]);
+    [Surfs, errMsg] = process_fem_mesh_gmsh('LoadSurfaces', iSubjectB, SurfFilesA);
+    assert(~isempty(strfind(errMsg, 'same subject')), ['Surfaces of another subject accepted: ' errMsg]);
+    [Surfs, errMsg] = process_fem_mesh_gmsh('LoadSurfaces', iSubjectA, SurfFilesA);
+    assert(isempty(errMsg), ['Surfaces of one subject rejected: ' errMsg]);
+end
+
+%% ===== TEST: DUPLICATED TISSUE LABELS ARE REJECTED =====
+function test_duplicate_labels(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', ' Skull'});
+    AssertError(@() process_fem_mesh_gmsh('MeshSurfaces', Surfs, GetFastOptions()), 'skull');
+    AssertError(@() process_fem_mesh_gmsh('MeshSurfaces', Surfs, GetFastOptions()), 'unique');
+    [iSubject, SurfFiles] = CreateSphereSubject('DuplicateLabels');
+    OPTIONS = GetFastOptions();
+    OPTIONS.TissueLabels = {'brain', 'scalp', 'scalp'};
+    [FemFile, errMsg] = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles, OPTIONS, 0);
+    assert(isempty(FemFile) && ~isempty(strfind(errMsg, 'unique')), ['Duplicated labels accepted: ' errMsg]);
 end
 
 %% ===== TEST: ELEMENT SIZES PER TISSUE TYPED AS TEXT =====
@@ -629,6 +655,15 @@ function test_refine_tissue_order(ctx)
     r = sqrt(sum(c.^2, 2));
     [tmp, iMin] = min(r);
     assert(strcmp(NewMat.TissueLabels{NewMat.Tissue(iMin)}, 'brain'), 'Wrong tissue at the center of the refined mesh.');
+end
+
+%% ===== TEST: REFINE DOES NOT WRITE IN A READ-ONLY DATABASE =====
+function test_refine_readonly(ctx)
+    [iSubject, SurfFiles] = CreateSphereSubject('SpheresReadOnly');
+    FemFile = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles, GetFastOptions(), 0);
+    bst_set('ReadOnly', 1);
+    cleanRO = onCleanup(@() bst_set('ReadOnly', 0));
+    AssertError(@() process_fem_mesh_gmsh('RefineFem', FemFile, struct('RefineFactor', 1)), 'read-only');
 end
 
 %% ===== TEST: REFINE REJECTS HEXAHEDRAL MESHES =====
