@@ -574,6 +574,21 @@ function test_export_msh(ctx)
     assert(exist(MshFile, 'file') == 2, 'Exported .msh file not found.');
     [nodeMsh, elemMsh] = bst_gmsh('ReadMsh', MshFile);
     assert(size(elemMsh,1) == size(elem,1), 'Exported .msh does not contain the same elements.');
+    delete(MshFile);
+    % Meshing error: no temporary folder left, even if the export was requested
+    nTmpBefore = length(dir(bst_fullfile(bst_get('BrainstormTmpDir'), 'gmsh*')));
+    OPTIONS.Algorithm = 'unknown';
+    AssertError(@() process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS), 'Unknown 3D algorithm');
+    nTmpAfter = length(dir(bst_fullfile(bst_get('BrainstormTmpDir'), 'gmsh*')));
+    assert(nTmpAfter == nTmpBefore, 'Temporary folder left after a meshing error.');
+    % Refine with export: .msh saved next to the new FEM file
+    [iSubject, SurfFiles] = CreateSphereSubject('SpheresExport');
+    FemFile = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles, GetFastOptions(), 0);
+    NewFem = process_fem_mesh_gmsh('RefineFem', FemFile, struct('RefineFactor', 1, 'ExportMsh', 1));
+    [FemDir, FemBase] = bst_fileparts(file_fullpath(NewFem));
+    assert(exist(bst_fullfile(FemDir, [FemBase '.msh']), 'file') == 2, 'Refine with gmsh: .msh file not exported.');
+    nTmpEnd = length(dir(bst_fullfile(bst_get('BrainstormTmpDir'), 'gmsh*')));
+    assert(nTmpEnd == nTmpBefore, 'Temporary files left after Refine with gmsh.');
 end
 
 %% ===== TEST: SECOND-ORDER ELEMENTS =====

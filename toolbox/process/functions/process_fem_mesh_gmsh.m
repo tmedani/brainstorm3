@@ -20,7 +20,8 @@ function varargout = process_fem_mesh_gmsh( varargin )
 %    - elem         : [Nelem x 5] tetrahedra (positive volume) + tissue index (1 to number of surfaces)
 %    - TissueLabels : Labels of the tissues, inner to outer
 %    - Q            : Quality statistics (see bst_gmsh('MeshQuality'))
-%    - MshFile      : Path to the output .msh file (only kept if OPTIONS.ExportMsh or OPTIONS.KeepTmp)
+%    - MshFile      : Path to the output .msh file (only kept if OPTIONS.ExportMsh or OPTIONS.KeepTmp;
+%                     with ExportMsh, the file is outside of the temporary folder and must be deleted by the caller)
 
 % @=============================================================================
 % This function is part of the Brainstorm software:
@@ -225,10 +226,8 @@ function [FemFile, errMsg] = Compute(iSubject, SurfFiles, OPTIONS, isInteractive
     db_add_surface(iSubject, FemFullFile, FemMat.Comment);
     FemFile = file_short(FemFullFile);
     % Copy the .msh file next to the FEM file
-    if OPTIONS.ExportMsh && ~isempty(MshFile)
-        [FemDir, FemBase] = bst_fileparts(FemFullFile);
-        file_copy(MshFile, bst_fullfile(FemDir, [FemBase '.msh']));
-        file_delete(bst_fileparts(MshFile), 1, 1);
+    if OPTIONS.ExportMsh
+        SaveMsh(MshFile, FemFullFile);
     end
     % Close progress bar
     bst_progress('removeimage');
@@ -463,7 +462,7 @@ function NewFem = RefineFem(FemFile, OPTIONS)
     % Generate mesh
     bst_progress('start', 'Refine with gmsh', 'Refining FEM mesh (gmsh)...');
     bst_progress('setpluginlogo', 'gmsh');
-    [node, elem, TissueLabels] = MeshSurfaces(Surfs, OPTIONS);
+    [node, elem, TissueLabels, Q, MshFile] = MeshSurfaces(Surfs, OPTIONS);
     % Save new FEM file
     NewMat = db_template('femmat');
     NewMat.Comment      = sprintf('%s | refined gmsh', FemMat.Comment);
@@ -476,6 +475,9 @@ function NewFem = RefineFem(FemFile, OPTIONS)
     bst_save(NewFullFile, NewMat, 'v7');
     db_add_surface(iSubject, NewFullFile, NewMat.Comment);
     NewFem = file_short(NewFullFile);
+    if OPTIONS.ExportMsh
+        SaveMsh(MshFile, NewFullFile);
+    end
     bst_progress('removeimage');
     bst_progress('stop');
 end
@@ -534,7 +536,8 @@ function [node, elem, TissueLabels, Q, MshFile] = MeshSurfaces(Surfs, OPTIONS)
     if ~isfolder(TmpDir)
         mkdir(TmpDir);
     end
-    if ~OPTIONS.KeepTmp && ~OPTIONS.ExportMsh
+    % Deleted when the function exits, also after an error
+    if ~OPTIONS.KeepTmp
         cleanTmp = onCleanup(@() file_delete(TmpDir, 1, 1));
     end
 
@@ -618,6 +621,26 @@ function [node, elem, TissueLabels, Q, MshFile] = MeshSurfaces(Surfs, OPTIONS)
         if (Q.Tissue(t).MinGamma < 0.01)
             Q.Warnings{end+1} = sprintf('Tissue "%s" contains degenerated elements (minimum quality %.4f).', TissueLabels{Q.Tissue(t).Label}, Q.Tissue(t).MinGamma);
         end
+    end
+    % Exported .msh file: moved out of the temporary folder before it is deleted
+    if OPTIONS.ExportMsh && ~OPTIONS.KeepTmp
+        [TmpParent, TmpName] = bst_fileparts(TmpDir, 1);
+        ExportFile = bst_fullfile(TmpParent, [TmpName '.msh']);
+        file_move(MshFile, ExportFile);
+        MshFile = ExportFile;
+    end
+end
+
+
+%% ===== SAVE MSH =====
+% Copy the exported .msh file next to the FEM file, then delete it
+function SaveMsh(MshFile, FemFullFile)
+    [FemDir, FemBase] = bst_fileparts(FemFullFile);
+    DestFile = bst_fullfile(FemDir, [FemBase '.msh']);
+    if file_copy(MshFile, DestFile)
+        file_delete(MshFile, 1);
+    else
+        disp(['BST> Warning: The .msh file could not be copied to: ' DestFile 10 'BST> It was kept in: ' MshFile]);
     end
 end
 
