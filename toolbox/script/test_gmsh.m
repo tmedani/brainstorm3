@@ -149,7 +149,7 @@ function AllTests = GetTestList()
                 'stl_roundtrip', 'check_surfaces', 'read_msh', 'orientation_quality', ...
                 'mesh_spheres', 'tissue_sizes', 'graded_refine', 'algorithms', 'reject_bad_input', ...
                 'missing_layer', 'export_msh', 'order2', ...
-                'compute_db', 'process_pipeline', ...
+                'compute_db', 'process_pipeline', 'parse_tissue_sizes', ...
                 'remesh_surface', 'refine_fem', 'refine_reject_nonnested', ...
                 'estimate_elements', 'tissue_labels_override', 'panel_smoke', ...
                 'remesh_head_surface', 'fem_mesh_method', 'real_head_vs_iso2mesh'};
@@ -171,6 +171,19 @@ function test_install(ctx)
     % Brainstorm readme displayed after installation (requirements, usage)
     ReadmeFile = bst_plugin('GetReadmeFile', bst_plugin('GetSupported', 'gmsh'));
     assert(~isempty(strfind(ReadmeFile, 'gmsh_readme.txt')), ['Wrong readme file: ' ReadmeFile]);
+end
+
+%% ===== TEST: ELEMENT SIZES PER TISSUE TYPED AS TEXT =====
+function test_parse_tissue_sizes(ctx)
+    [S, errMsg] = process_fem_mesh_gmsh('ParseTissueSizes', 'brain=3.5, Skull = 2.5,scalp=4');
+    assert(isempty(errMsg) && isequal(S, struct('brain', 3.5, 'skull', 2.5, 'scalp', 4)), ['Valid sizes rejected: ' errMsg]);
+    [S, errMsg] = process_fem_mesh_gmsh('ParseTissueSizes', '');
+    assert(isempty(errMsg) && isempty(fieldnames(S)), 'Empty string should give no sizes.');
+    BadList = {'brain=1e-3, scalp=3', 'skull=-2', 'brain=0', 'brain=2..5', 'brain 2', 'brain=2; skull=3', 'brain=2, brain=3'};
+    for i = 1:length(BadList)
+        [S, errMsg] = process_fem_mesh_gmsh('ParseTissueSizes', BadList{i});
+        assert(~isempty(errMsg), ['Invalid sizes accepted: "' BadList{i} '"']);
+    end
 end
 
 %% ===== TEST: AN EXISTING PROTOCOL OUTSIDE OF THE TEST FOLDER IS NEVER DELETED =====

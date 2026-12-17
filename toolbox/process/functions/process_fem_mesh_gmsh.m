@@ -579,16 +579,31 @@ end
 
 %% ===== PARSE TISSUE SIZES =====
 % 'brain=2, skull=2.5, scalp=3' => structure of sizes
+% Format: "label=size, label=size, ..." with sizes in mm, between 0.1 and 50
 function [TissueSizes, errMsg] = ParseTissueSizes(str)
     TissueSizes = struct();
     errMsg = '';
-    tok = regexp(str, '([A-Za-z]\w*)\s*=\s*([\d\.]+)', 'tokens');
-    if isempty(tok) && ~isempty(strtrim(str))
-        errMsg = ['Invalid element sizes per tissue: "' str '" (expected format: brain=2, skull=2.5, scalp=3).'];
+    if isempty(strtrim(str))
         return;
     end
-    for i = 1:length(tok)
-        TissueSizes.(lower(tok{i}{1})) = str2double(tok{i}{2});
+    strFormat = ' (expected format: brain=3.5, skull=2.5, scalp=3.5; sizes in mm between 0.1 and 50).';
+    items = strsplit(str, ',');
+    for i = 1:length(items)
+        tok = regexp(items{i}, '^\s*([A-Za-z]\w*)\s*=\s*(\S+)\s*$', 'tokens', 'once');
+        if isempty(tok)
+            errMsg = ['Invalid element size per tissue: "' strtrim(items{i}) '"' strFormat];
+            return;
+        end
+        Label = lower(tok{1});
+        Size = str2double(tok{2});
+        if isnan(Size) || (Size < 0.1) || (Size > 50)
+            errMsg = ['Invalid element size for tissue "' Label '": "' tok{2} '"' strFormat];
+            return;
+        elseif isfield(TissueSizes, Label)
+            errMsg = ['Element size defined twice for tissue "' Label '".'];
+            return;
+        end
+        TissueSizes.(Label) = Size;
     end
 end
 
