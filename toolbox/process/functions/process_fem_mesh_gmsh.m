@@ -8,6 +8,8 @@ function varargout = process_fem_mesh_gmsh( varargin )
 %                                     NewFile = process_fem_mesh_gmsh('RemeshSurface', SurfFile, SizeMm=[ask], FeatureAngle=40)
 %                                      NewFem = process_fem_mesh_gmsh('RefineFem', FemFile, OPTIONS=[ask])
 %        [node, elem, TissueLabels, Q, MshFile] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS)
+%                                                process_fem_mesh_gmsh('ComputeInteractive', iSubject, SurfFiles=[default])
+%                                  LayerSizes = process_fem_mesh_gmsh('GetLayerSizes', TissueLabels, OPTIONS)
 %
 % INPUTS:
 %    - Surfs   : Array of structures with fields Vertices (meters), Faces, Label, sorted from inner to outer
@@ -177,6 +179,14 @@ function [FemFile, errMsg] = Compute(iSubject, SurfFiles, OPTIONS, isInteractive
     if ~isempty(errMsg)
         return;
     end
+    % Labels edited by the user
+    if ~isempty(OPTIONS.TissueLabels)
+        if (length(OPTIONS.TissueLabels) ~= length(Surfs))
+            errMsg = 'The number of tissue labels does not match the number of surfaces.';
+            return;
+        end
+        [Surfs.Label] = deal(OPTIONS.TissueLabels{:});
+    end
     % Progress bar
     isProgress = bst_progress('isVisible');
     if ~isProgress
@@ -221,6 +231,44 @@ function [FemFile, errMsg] = Compute(iSubject, SurfFiles, OPTIONS, isInteractive
     if ~isProgress
         bst_progress('stop');
     end
+end
+
+
+%% ===== COMPUTE: INTERACTIVE =====
+% Ask the options in the interactive window, generate the mesh and display it
+function ComputeInteractive(iSubject, SurfFiles) %#ok<DEFNU>
+    if (nargin < 2)
+        SurfFiles = [];
+    end
+    % Load surfaces
+    [Surfs, errMsg] = LoadSurfaces(iSubject, SurfFiles);
+    if ~isempty(errMsg)
+        bst_error(errMsg, 'Generate FEM mesh (gmsh)', 0);
+        return;
+    end
+    % Ask options
+    sInput.Surfs    = Surfs;
+    sInput.iSubject = iSubject;
+    sInput.OPTIONS  = GetDefaultOptions();
+    OPTIONS = gui_show_dialog('Generate FEM mesh (gmsh)', @panel_femgmsh, 1, [], sInput);
+    if isempty(OPTIONS)
+        return;
+    end
+    % Generate mesh
+    bst_progress('start', 'Generate FEM mesh', 'Generating FEM mesh (gmsh)...');
+    [FemFile, errMsg] = Compute(iSubject, {Surfs.FileName}, OPTIONS, 1);
+    bst_progress('stop');
+    if isempty(FemFile)
+        bst_error(errMsg, 'Generate FEM mesh (gmsh)', 0);
+        return;
+    elseif ~isempty(errMsg)
+        java_dialog('warning', errMsg, 'Generate FEM mesh (gmsh)');
+    end
+    % Display the mesh and its quality
+    view_surface_fem(FemFile, [], [], [], 'NewFigure');
+    FemMat = load(file_fullpath(FemFile), 'Vertices', 'Elements', 'Tissue', 'TissueLabels');
+    Q = bst_gmsh('MeshQuality', FemMat.Vertices, [FemMat.Elements, FemMat.Tissue]);
+    bst_gmsh('ShowQuality', Q, FemMat.TissueLabels);
 end
 
 
@@ -414,6 +462,8 @@ function OPTIONS = GetDefaultOptions()
         'OptimizePasses',  1, ...              % Number of optimization passes
         'Order',           1, ...              % Element order (2: second-order elements only in the exported .msh)
         'NumThreads',      feature('numcores'), ... % Number of threads
+        'TissueLabels',    {{}}, ...           % Compute: Labels replacing the default tissue labels (sorted inner to outer)
+        'LayerSizes',      [], ...             % Element size of each layer (mm), replaces TissueSizes if not empty
         'ExportMsh',       0, ...              % Keep a copy of the .msh file
         'KeepTmp',         0);                 % Keep the temporary folder (debugging)
 end
@@ -546,6 +596,12 @@ end
 %% ===== GET LAYER SIZES =====
 % Element size (mm) for each tissue label, from OPTIONS.TissueSizes or OPTIONS.GlobalSize
 function LayerSizes = GetLayerSizes(TissueLabels, OPTIONS)
+    % Sizes defined explicitly for each layer
+    if isfield(OPTIONS, 'LayerSizes') && (length(OPTIONS.LayerSizes) == length(TissueLabels))
+        LayerSizes = OPTIONS.LayerSizes(:)';
+        return;
+    end
+    % Sizes defined by tissue label
     LayerSizes = repmat(OPTIONS.GlobalSize, 1, length(TissueLabels));
     for i = 1:length(TissueLabels)
         if isvarname(TissueLabels{i}) && isfield(OPTIONS.TissueSizes, TissueLabels{i}) && ~isempty(OPTIONS.TissueSizes.(TissueLabels{i}))

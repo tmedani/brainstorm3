@@ -99,7 +99,8 @@ function AllTests = GetTestList()
                 'mesh_spheres', 'tissue_sizes', 'graded_refine', 'algorithms', 'reject_bad_input', ...
                 'missing_layer', 'export_msh', 'order2', ...
                 'compute_db', 'process_pipeline', ...
-                'remesh_surface', 'refine_fem', 'refine_reject_nonnested'};
+                'remesh_surface', 'refine_fem', 'refine_reject_nonnested', ...
+                'estimate_elements', 'tissue_labels_override', 'panel_smoke'};
 end
 
 
@@ -419,6 +420,52 @@ function test_refine_reject_nonnested(ctx)
     bst_save(FemFile, FemMat, 'v7');
     db_add_surface(iSubject, FemFile, FemMat.Comment);
     AssertError(@() process_fem_mesh_gmsh('RefineFem', FemFile, GetFastOptions()), 'nested-shell meshes only');
+end
+
+
+%% ==============================================================================================
+%  ===== TESTS: INTERACTIVE WINDOW ==============================================================
+%  ==============================================================================================
+
+%% ===== TEST: ESTIMATED NUMBER OF ELEMENTS =====
+function test_estimate_elements(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'});
+    OPTIONS = GetFastOptions();
+    OPTIONS.TissueSizes = struct('brain', 5, 'skull', 6, 'scalp', 7);
+    nEstim = panel_femgmsh('EstimateElements', Surfs, OPTIONS);
+    [node, elem] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+    err = abs(nEstim - size(elem,1)) / size(elem,1);
+    assert(err < 0.4, sprintf('Estimated %d elements, generated %d (%.0f%% error).', round(nEstim), size(elem,1), err*100));
+end
+
+%% ===== TEST: TISSUE LABELS EDITED IN THE WINDOW =====
+function test_tissue_labels_override(ctx)
+    [iSubject, SurfFiles] = CreateSphereSubject('SpheresLabels');
+    OPTIONS = GetFastOptions();
+    OPTIONS.TissueLabels = {'csf', 'bone', 'skin'};
+    FemFile = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles, OPTIONS, 0);
+    FemMat = load(file_fullpath(FemFile), 'TissueLabels');
+    assert(isequal(FemMat.TissueLabels, {'csf', 'bone', 'skin'}), 'Tissue labels from OPTIONS.TissueLabels not used.');
+end
+
+
+%% ===== TEST: INTERACTIVE WINDOW (NOT DISPLAYED) =====
+function test_panel_smoke(ctx)
+    [iSubject, SurfFiles] = CreateSphereSubject('SpheresPanel');
+    Surfs = process_fem_mesh_gmsh('LoadSurfaces', iSubject, SurfFiles);
+    sInput = struct('Surfs', Surfs, 'iSubject', iSubject, 'OPTIONS', process_fem_mesh_gmsh('GetDefaultOptions'));
+    bstPanel = panel_femgmsh('CreatePanel', sInput);
+    cleanMutex = onCleanup(@() bst_mutex('release', 'FemGmshOptions'));
+    ctrl = get(bstPanel, 'sControls');
+    % Edit the size of the first layer and read the options back
+    ctrl.jTextSize(1).setText('4.5');
+    OPTIONS = panel_femgmsh('GetOptions', ctrl);
+    assert(isequal(OPTIONS.TissueLabels, {'brain', 'skull', 'scalp'}), 'Wrong labels read from the window.');
+    assert(isequal(OPTIONS.LayerSizes, [4.5, 2.5, 3]), sprintf('Wrong sizes read from the window: %s', num2str(OPTIONS.LayerSizes)));
+    assert(strcmp(OPTIONS.Algorithm, 'delaunay') && (OPTIONS.Order == 1), 'Wrong default options in the window.');
+    % Invalid value is rejected
+    ctrl.jTextGlobal.setText('-1');
+    AssertError(@() panel_femgmsh('GetOptions', ctrl), 'default element size');
 end
 
 
