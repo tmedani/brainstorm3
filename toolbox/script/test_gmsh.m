@@ -94,7 +94,8 @@ end
 
 %% ===== TEST LIST =====
 function AllTests = GetTestList()
-    AllTests = {'install', 'run_spaces', 'run_error'};
+    AllTests = {'install', 'run_spaces', 'run_error', ...
+                'stl_roundtrip', 'check_surfaces', 'read_msh', 'orientation_quality'};
 end
 
 
@@ -139,8 +140,109 @@ end
 
 
 %% ==============================================================================================
+%  ===== TESTS: SURFACES, MSH READER, QUALITY ===================================================
+%  ==============================================================================================
+
+%% ===== TEST: STL ROUND TRIP =====
+function test_stl_roundtrip(ctx)
+    [Vertices, Faces] = bst_gmsh('Sphere', 0.08, 642);
+    % Coordinates are written in millimeters
+    StlFile = fullfile(ctx.TestDir, 'sphere.stl');
+    bst_gmsh('WriteStl', StlFile, Vertices, Faces);
+    StlVert = ReadStlVertices(StlFile);
+    assert(size(StlVert,1) == 3 * size(Faces,1), 'Wrong number of vertices in the STL file.');
+    d = min(sqrt(sum((permute(StlVert, [1 3 2]) - permute(Vertices * 1000, [3 1 2])) .^ 2, 3)), [], 2);
+    assert(max(d) < 1e-6 * 1000, 'STL coordinates are not the surface coordinates in millimeters.');
+    % Inward-oriented surface is written with outward normals
+    bst_gmsh('WriteStl', StlFile, Vertices, Faces(:, [1 3 2]));
+    StlVert = ReadStlVertices(StlFile);
+    assert(SignedVolume(StlVert) > 0, 'Inward-oriented surface was not flipped.');
+end
+
+%% ===== TEST: CHECK SURFACES =====
+function test_check_surfaces(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'});
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', Surfs);
+    assert(isOk, ['Nested spheres rejected: ' errMsg]);
+    % Wrong order
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', Surfs([2 1 3]));
+    assert(~isOk && ~isempty(strfind(errMsg, 'not inside')), 'Non-nested surfaces not detected.');
+    % Open surface
+    SurfsOpen = Surfs;
+    SurfsOpen(2).Faces(1,:) = [];
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', SurfsOpen);
+    assert(~isOk && ~isempty(strfind(errMsg, 'open')), 'Open surface not detected.');
+    % Unwelded vertices (each face has its own three vertices)
+    SurfsDup = Surfs;
+    SurfsDup(1).Vertices = Surfs(1).Vertices(Surfs(1).Faces', :);
+    SurfsDup(1).Faces = reshape(1:numel(Surfs(1).Faces), 3, [])';
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', SurfsDup);
+    assert(isOk, ['Surface with duplicated vertices rejected: ' errMsg]);
+end
+
+%% ===== TEST: READ MSH 4.1 =====
+function test_read_msh(ctx)
+    strMsh = strjoin({'$MeshFormat', '4.1 0 8', '$EndMeshFormat', ...
+        '$Nodes', '2 8 10 17', ...
+        '3 1 0 4', '10', '11', '12', '13', '0 0 0', '1 0 0', '0 1 0', '0 0 1', ...
+        '3 2 0 4', '14', '15', '16', '17', '1 1 1', '2 0 0', '0 2 0', '0 0 2', ...
+        '$EndNodes', ...
+        '$Elements', '3 4 1 4', ...
+        '0 1 15 1', '1 10', ...
+        '3 1 4 2', '2 10 11 12 13', '3 11 12 13 14', ...
+        '3 2 4 1', '4 11 15 16 17', ...
+        '$EndElements'}, char(10));
+    MshFile = WriteText(fullfile(ctx.TestDir, 'fixture.msh'), strMsh);
+    [node, elem] = bst_gmsh('ReadMsh', MshFile);
+    assert(isequal(size(node), [8 3]), 'Wrong number of nodes.');
+    assert(isequal(size(elem), [3 5]), 'Wrong size of element matrix.');
+    assert(isequal(elem(:,5)', [1 1 2]), 'Wrong entity tags.');
+    assert(isequal(elem(1,1:4), [1 2 3 4]) && isequal(elem(3,1:4), [2 6 7 8]), 'Node tags not remapped to indices.');
+    assert(abs(node(5,1) - 1e-3) < 1e-12, 'Coordinates not converted from millimeters to meters.');
+end
+
+%% ===== TEST: ORIENTATION AND QUALITY =====
+function test_orientation_quality(ctx)
+    node = [1 1 1; 1 -1 -1; -1 1 -1; -1 -1 1] * 0.01;
+    elem = [1 2 3 4 1; 1 2 4 3 1];
+    elem = bst_gmsh('FixOrientation', node, elem);
+    Q = bst_gmsh('MeshQuality', node, elem);
+    assert(all(Q.Volume > 0), 'Negative volumes after FixOrientation.');
+    assert(all(abs(Q.Gamma - 1) < 1e-9), 'Quality of a regular tetrahedron is not 1.');
+    assert(Q.Tissue(1).nElem == 2, 'Wrong number of elements per tissue.');
+end
+
+
+%% ==============================================================================================
 %  ===== HELPERS ================================================================================
 %  ==============================================================================================
+
+%% ===== NESTED SPHERES =====
+function Surfs = GetSphereSurfs(Radii, Labels, nVert)
+    if (nargin < 3) || isempty(nVert)
+        nVert = 642;
+    end
+    Surfs = repmat(struct('Vertices', [], 'Faces', [], 'Label', ''), 1, length(Radii));
+    for i = 1:length(Radii)
+        [Surfs(i).Vertices, Surfs(i).Faces] = bst_gmsh('Sphere', Radii(i), nVert);
+        Surfs(i).Label = Labels{i};
+    end
+end
+
+%% ===== READ ASCII STL VERTICES =====
+function Vert = ReadStlVertices(StlFile)
+    strStl = fileread(StlFile);
+    tok = regexp(strStl, 'vertex\s+(\S+)\s+(\S+)\s+(\S+)', 'tokens');
+    Vert = str2double(vertcat(tok{:}));
+end
+
+%% ===== SIGNED VOLUME OF A TRIANGLE SOUP =====
+function V = SignedVolume(Vert)
+    a = Vert(1:3:end,:);
+    b = Vert(2:3:end,:);
+    c = Vert(3:3:end,:);
+    V = sum(dot(a, cross(b, c, 2), 2)) / 6;
+end
 
 %% ===== WRITE TEXT FILE =====
 function FileName = WriteText(FileName, strText)
