@@ -95,7 +95,9 @@ end
 %% ===== TEST LIST =====
 function AllTests = GetTestList()
     AllTests = {'install', 'run_spaces', 'run_error', ...
-                'stl_roundtrip', 'check_surfaces', 'read_msh', 'orientation_quality'};
+                'stl_roundtrip', 'check_surfaces', 'read_msh', 'orientation_quality', ...
+                'mesh_spheres', 'tissue_sizes', 'graded_refine', 'algorithms', 'reject_bad_input', ...
+                'missing_layer', 'export_msh', 'order2'};
 end
 
 
@@ -214,6 +216,113 @@ end
 
 
 %% ==============================================================================================
+%  ===== TESTS: CORE MESHER =====================================================================
+%  ==============================================================================================
+
+%% ===== TEST: MESH NESTED SPHERES =====
+function test_mesh_spheres(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'}, 2562);
+    [node, elem, TissueLabels, Q] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, GetFastOptions());
+    assert(isequal(unique(elem(:,5))', 1:3), 'Labels are not 1..3.');
+    assert(isequal(TissueLabels, {'brain', 'skull', 'scalp'}), 'Wrong tissue labels.');
+    assert(all(Q.Volume > 0), 'Some tetrahedra have a negative volume.');
+    assert(isequal(unique(elem(:,1:4))', 1:size(node,1)), 'Some nodes are not used by any element.');
+    % Volumes of the layers compared with the volumes enclosed by the input surfaces
+    volSurf = arrayfun(@(s) EnclosedVolume(s.Vertices, s.Faces), Surfs);
+    volExpected = diff([0, volSurf]);
+    for t = 1:3
+        err = abs(Q.Tissue(t).TotalVolume - volExpected(t)) / volExpected(t);
+        assert(err < 0.02, sprintf('Volume of tissue %d differs by %.1f%% from the input surfaces.', t, err*100));
+    end
+end
+
+%% ===== TEST: SIZE PER TISSUE =====
+function test_tissue_sizes(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'});
+    OPTIONS = GetFastOptions();
+    OPTIONS.TissueSizes.brain = 4;
+    OPTIONS.TissueSizes.skull = 6;
+    OPTIONS.TissueSizes.scalp = 8;
+    [node, elem, TissueLabels, Q] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+    assert(Q.Tissue(1).MeanEdge < Q.Tissue(3).MeanEdge, 'Brain elements are not smaller than scalp elements.');
+    err = abs(Q.Tissue(1).MeanEdge * 1000 - 4) / 4;
+    assert(err < 0.35, sprintf('Mean edge in brain is %.2f mm (target 4 mm).', Q.Tissue(1).MeanEdge * 1000));
+end
+
+%% ===== TEST: GRADED REFINEMENT =====
+function test_graded_refine(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'});
+    OPTIONS = GetFastOptions();
+    [OPTIONS.RefineVertices, tmp] = bst_gmsh('Sphere', 0.05, 162);
+    OPTIONS.RefineMin     = 2;
+    OPTIONS.RefineDistMin = 2;
+    OPTIONS.RefineDistMax = 10;
+    [node, elem, TissueLabels, Q] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+    % Distance between element centroids and the refinement sphere
+    centroid = (node(elem(:,1),:) + node(elem(:,2),:) + node(elem(:,3),:) + node(elem(:,4),:)) ./ 4;
+    d = abs(sqrt(sum(centroid.^2, 2)) - 0.05);
+    edgeNear = mean(Q.MeanEdgeElem(d < 0.003));
+    edgeFar  = mean(Q.MeanEdgeElem(d > 0.015 & elem(:,5) == 1));
+    assert(edgeNear < 0.6 * edgeFar, sprintf('No refinement: edge near %.2f mm, far %.2f mm.', edgeNear*1000, edgeFar*1000));
+end
+
+%% ===== TEST: 3D ALGORITHMS =====
+function test_algorithms(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'});
+    OPTIONS = GetFastOptions();
+    for alg = {'delaunay', 'hxt', 'frontal'}
+        OPTIONS.Algorithm = alg{1};
+        [node, elem] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+        assert(isequal(unique(elem(:,5))', 1:3), ['Algorithm ' alg{1} ': labels are not 1..3.']);
+    end
+end
+
+%% ===== TEST: REJECT INVALID SURFACES =====
+function test_reject_bad_input(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'});
+    OPTIONS = GetFastOptions();
+    SurfsOpen = Surfs;
+    SurfsOpen(1).Faces(1,:) = [];
+    AssertError(@() process_fem_mesh_gmsh('MeshSurfaces', SurfsOpen, OPTIONS), 'open');
+    AssertError(@() process_fem_mesh_gmsh('MeshSurfaces', Surfs([2 1 3]), OPTIONS), 'not inside');
+end
+
+%% ===== TEST: LAYER TOO THIN =====
+function test_missing_layer(ctx)
+    Surfs = GetSphereSurfs([0.08, 0.0801, 0.09], {'brain', 'skull', 'scalp'});
+    OPTIONS = GetFastOptions();
+    OPTIONS.TissueSizes.skull = 5;
+    % gmsh can still mesh a very thin layer: the problem must be reported in the warnings
+    [node, elem, TissueLabels, Q] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+    assert(~isempty(Q.Warnings) && any(~cellfun(@isempty, strfind(Q.Warnings, 'skull'))), 'Thin skull layer not reported in the warnings.');
+end
+
+%% ===== TEST: EXPORT MSH =====
+function test_export_msh(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'});
+    OPTIONS = GetFastOptions();
+    OPTIONS.ExportMsh = 1;
+    [node, elem, TissueLabels, Q, MshFile] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+    assert(exist(MshFile, 'file') == 2, 'Exported .msh file not found.');
+    [nodeMsh, elemMsh] = bst_gmsh('ReadMsh', MshFile);
+    assert(size(elemMsh,1) == size(elem,1), 'Exported .msh does not contain the same elements.');
+end
+
+%% ===== TEST: SECOND-ORDER ELEMENTS =====
+function test_order2(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'});
+    OPTIONS = GetFastOptions();
+    OPTIONS.Order = 2;
+    OPTIONS.ExportMsh = 1;
+    [node, elem, TissueLabels, Q, MshFile] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+    assert(size(elem,2) == 5 && all(Q.Volume > 0), 'First-order mesh not returned for order 2.');
+    assert(isequal(unique(elem(:,1:4))', 1:size(node,1)), 'Second-order nodes kept in the first-order mesh.');
+    strMsh = fileread(MshFile);
+    assert(~isempty(regexp(strMsh, '(?m)^3 \d+ 11 \d+', 'once')), 'No 10-node tetrahedra in the exported .msh file.');
+end
+
+
+%% ==============================================================================================
 %  ===== HELPERS ================================================================================
 %  ==============================================================================================
 
@@ -227,6 +336,33 @@ function Surfs = GetSphereSurfs(Radii, Labels, nVert)
         [Surfs(i).Vertices, Surfs(i).Faces] = bst_gmsh('Sphere', Radii(i), nVert);
         Surfs(i).Label = Labels{i};
     end
+end
+
+%% ===== FAST MESHING OPTIONS =====
+% Coarse sizes to keep the tests short
+function OPTIONS = GetFastOptions()
+    OPTIONS = process_fem_mesh_gmsh('GetDefaultOptions');
+    OPTIONS.GlobalSize = 6;
+    for f = fieldnames(OPTIONS.TissueSizes)'
+        OPTIONS.TissueSizes.(f{1}) = 6;
+    end
+end
+
+%% ===== ENCLOSED VOLUME =====
+function vol = EnclosedVolume(Vertices, Faces)
+    vol = abs(sum(dot(Vertices(Faces(:,1),:), cross(Vertices(Faces(:,2),:), Vertices(Faces(:,3),:), 2), 2)) / 6);
+end
+
+%% ===== ASSERT ERROR =====
+% Check that a function raises an error whose message contains a given text
+function AssertError(fcn, strExpected)
+    try
+        fcn();
+    catch e
+        assert(~isempty(strfind(e.message, strExpected)), ['Unexpected error message: ' e.message]);
+        return;
+    end
+    error(['No error raised (expected: "' strExpected '").']);
 end
 
 %% ===== READ ASCII STL VERTICES =====
