@@ -116,7 +116,7 @@ end
 
 %% ===== TEST LIST =====
 function AllTests = GetTestList()
-    AllTests = {'install', 'run_spaces', 'run_error', ...
+    AllTests = {'install', 'run_spaces', 'run_error', 'startup_error', ...
                 'stl_roundtrip', 'check_surfaces', 'read_msh', 'orientation_quality', ...
                 'mesh_spheres', 'tissue_sizes', 'graded_refine', 'algorithms', 'reject_bad_input', ...
                 'missing_layer', 'export_msh', 'order2', ...
@@ -164,6 +164,27 @@ function test_run_error(ctx)
         assert(~isempty(strfind(e.message, GeoFile)), 'Error message does not contain the .geo file path.');
     end
     assert(isError, 'bst_gmsh(''Run'') did not raise an error on a gmsh failure.');
+end
+
+
+%% ===== TEST: GMSH CANNOT START (MISSING SYSTEM LIBRARIES) =====
+function test_startup_error(ctx)
+    % Linux: missing system library
+    msg = bst_gmsh('GetStartupError', 127, '/home/u/gmsh: error while loading shared libraries: libGLU.so.1: cannot open shared object file: No such file or directory');
+    assert(~isempty(strfind(msg, 'libGLU.so.1')), 'Linux: missing library not named.');
+    assert(~isempty(strfind(msg, 'apt install')) && ~isempty(strfind(msg, 'dnf install')), 'Linux: install commands missing.');
+    % Linux: libstdc++ too old
+    msg = bst_gmsh('GetStartupError', 1, '/home/u/gmsh: /usr/lib64/libstdc++.so.6: version `GLIBCXX_3.4.21'' not found');
+    assert(~isempty(strfind(msg, 'GLIBCXX_3.4.21')), 'Linux: missing symbol version not named.');
+    % macOS: library not loaded, or blocked by Gatekeeper
+    msg = bst_gmsh('GetStartupError', 134, 'dyld[123]: Library not loaded: @rpath/libgmsh.4.15.dylib');
+    assert(~isempty(strfind(msg, 'libgmsh.4.15.dylib')) && ~isempty(strfind(msg, 'xattr')), 'macOS: library or quarantine hint missing.');
+    % Windows: DLL not found (STATUS_DLL_NOT_FOUND = 0xC0000135)
+    msg = bst_gmsh('GetStartupError', -1073741515, '');
+    assert(~isempty(strfind(msg, 'gmsh-4.15.dll')) || ~isempty(strfind(msg, 'DLL')), 'Windows: DLL hint missing.');
+    % Normal gmsh errors are not startup errors
+    assert(isempty(bst_gmsh('GetStartupError', 1, 'Error   : Wrong topology of boundary mesh for parametrization')), 'gmsh error reported as a startup error.');
+    assert(isempty(bst_gmsh('GetStartupError', 0, '')), 'Success reported as a startup error.');
 end
 
 

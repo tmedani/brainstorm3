@@ -4,6 +4,7 @@ function varargout = bst_gmsh( varargin )
 % USAGE:              exe = bst_gmsh('GetExe')
 %                     ver = bst_gmsh('Version')
 %           [status, log] = bst_gmsh('Run', GeoFile, ExtraArgs='')
+%                  errMsg = bst_gmsh('GetStartupError', status, log)          % Explain why gmsh could not start ('' if it started)
 %                           bst_gmsh('WriteStl', StlFile, Vertices, Faces)      % Vertices in meters, written in mm
 %         [isOk, errMsg] = bst_gmsh('CheckSurfaces', Surfs)                    % Surfs(i): .Vertices, .Faces, .Label (inner to outer)
 %       [node,elem,tri] = bst_gmsh('ReadMsh', MshFile)                         % MSH 4.1 ASCII, node in meters
@@ -102,6 +103,11 @@ function [status, log] = Run(GeoFile, ExtraArgs)
     cd(GeoDir);
     % Execute gmsh
     [status, log] = ExecGmsh(['"' fBase fExt '" -nopopup -parse_and_exit ' ExtraArgs]);
+    % gmsh could not start (missing system libraries)
+    errStartup = GetStartupError(status, log);
+    if ~isempty(errStartup)
+        error(errStartup);
+    end
     % Check for errors: non-zero status, or lines reported as errors by gmsh
     errLines = regexp(log, '^Error[^\n]*', 'match', 'lineanchors');
     if (status ~= 0) || ~isempty(errLines)
@@ -117,22 +123,77 @@ end
 % Call the gmsh binary with the shared libraries in the system path
 function [status, log] = ExecGmsh(strArgs)
     [exe, LibDir] = GetExe();
-    % Add the library folder to the system search path for this call
+    % Library search path for this call
+    %  - Windows: the DLL is found through the PATH
+    %  - Linux: only the plugin library folder, to avoid loading the libraries of Matlab (e.g. an older libstdc++)
+    %  - macOS: the binary finds its library with its rpath (@executable_path/../lib)
     if ispc
         envVar = 'PATH';
-        sep = ';';
+        newEnv = [LibDir ';' getenv('PATH')];
     elseif ismac
         envVar = 'DYLD_LIBRARY_PATH';
-        sep = ':';
+        newEnv = [LibDir ':' getenv('DYLD_LIBRARY_PATH')];
     else
         envVar = 'LD_LIBRARY_PATH';
-        sep = ':';
+        newEnv = LibDir;
     end
     prevEnv = getenv(envVar);
     cleanEnv = onCleanup(@() setenv(envVar, prevEnv));
-    setenv(envVar, [LibDir sep prevEnv]);
+    setenv(envVar, newEnv);
     % Execute command line (stderr redirected to stdout)
     [status, log] = system(['"' exe '" ' strArgs ' 2>&1']);
+end
+
+
+%% ===== STARTUP ERRORS =====
+% Explain why the gmsh binary could not start; returns '' if gmsh started
+function errMsg = GetStartupError(status, log)
+    errMsg = '';
+    if (status == 0)
+        return;
+    end
+    strHelp = [10 10 'See the gmsh plugin requirements: doc/plugins/gmsh_readme.txt'];
+    % Linux: missing shared library
+    libName = regexp(log, 'error while loading shared libraries: ([^:\s]+)', 'tokens', 'once');
+    if ~isempty(libName)
+        errMsg = ['gmsh could not start: the system library "' libName{1} '" is missing.' 10 10 ...
+                  'Install the libraries required by gmsh, then try again:' 10 ...
+                  '  Ubuntu/Debian:      sudo apt install libglu1-mesa libxft2 libgomp1 libxcursor1 libxinerama1 libfontconfig1' 10 ...
+                  '  Fedora/RHEL/Rocky:  sudo dnf install mesa-libGLU libXft libgomp libXcursor libXinerama fontconfig' strHelp];
+        return;
+    end
+    % Linux: system C/C++ libraries too old
+    verName = regexp(log, 'version `((GLIBC|GLIBCXX|CXXABI)_[\d\.]+)''? not found', 'tokens', 'once');
+    if ~isempty(verName)
+        errMsg = ['gmsh could not start: the system C/C++ libraries are too old (' verName{1} ' not found).' 10 ...
+                  'gmsh requires glibc >= 2.23 and libstdc++ from GCC >= 5 (e.g. Ubuntu >= 16.04, RHEL/Rocky >= 8).' strHelp];
+        return;
+    end
+    % macOS: library not loaded, or binary blocked
+    libName = regexp(log, 'Library not loaded: (\S+)', 'tokens', 'once');
+    if ~isempty(libName) || ~isempty(strfind(log, 'cannot be opened because')) || ~isempty(strfind(log, 'killed'))
+        if isempty(libName)
+            libName = {'gmsh'};
+        end
+        errMsg = ['gmsh could not start: "' libName{1} '" could not be loaded.' 10 10 ...
+                  'If macOS blocked the downloaded files, remove the quarantine flag, then try again:' 10 ...
+                  '  xattr -dr com.apple.quarantine "' bst_fullfile(bst_get('UserPluginsDir'), 'gmsh') '"' 10 ...
+                  'Otherwise, reinstall the plugin: bst_plugin(''Install'', ''gmsh'', 1)' strHelp];
+        return;
+    end
+    % Windows: DLL not found (STATUS_DLL_NOT_FOUND = 0xC0000135) or not a valid image
+    if ispc || (status == -1073741515)
+        if any(status == [-1073741515, -1073741701, 3221225781, 3221225595])
+            errMsg = ['gmsh could not start: the DLL gmsh-4.15.dll could not be loaded.' 10 ...
+                      'Reinstall the plugin: bst_plugin(''Install'', ''gmsh'', 1)' strHelp];
+        end
+        return;
+    end
+    % Unix: binary not found or not executable
+    if any(status == [126, 127])
+        errMsg = ['gmsh could not start (status ' num2str(status) '): the binary is missing or not executable.' 10 ...
+                  'Reinstall the plugin: bst_plugin(''Install'', ''gmsh'', 1)' 10 10 'gmsh output:' 10 strtrim(log) strHelp];
+    end
 end
 
 
