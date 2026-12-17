@@ -357,7 +357,10 @@ function NewFile = RemeshSurface(SurfFile, SizeMm, FeatureAngle)
     cleanTmp = onCleanup(@() file_delete(TmpDir, 1, 1));
     StlFile = bst_fullfile(TmpDir, 'surf.stl');
     bst_gmsh('WriteStl', StlFile, sSurf.Vertices, sSurf.Faces);
-    [Vertices, Faces] = RemeshStl(StlFile, SizeMm, FeatureAngle);
+    [Vertices, Faces, strWarning] = RemeshStl(StlFile, SizeMm, FeatureAngle);
+    if ~isempty(strWarning)
+        disp(['BST> gmsh: ' strrep(strWarning, '"surf"', ['"' sSurf.Comment '"'])]);
+    end
     % New surface structure
     sNew = db_template('surfacemat');
     sNew.Vertices = Vertices;
@@ -491,14 +494,22 @@ function [node, elem, TissueLabels, Q, MshFile] = MeshSurfaces(Surfs, OPTIONS)
     end
 
     % ===== WRITE SURFACES =====
+    RemeshWarnings = {};
     for i = 1:nLayers
         StlFile = bst_fullfile(TmpDir, sprintf('surf%d.stl', i));
         bst_gmsh('WriteStl', StlFile, Surfs(i).Vertices, Surfs(i).Faces);
         % Remesh the surface: interface between layers i and i+1 uses the smallest of the two sizes
         if OPTIONS.Remesh
             SurfSize = min(LayerSizes(i:min(i+1, nLayers)));
-            [Vertices, Faces] = RemeshStl(StlFile, SurfSize, OPTIONS.FeatureAngle);
-            bst_gmsh('WriteStl', StlFile, Vertices, Faces);
+            try
+                [Vertices, Faces, strWarning] = RemeshStl(StlFile, SurfSize, OPTIONS.FeatureAngle);
+                bst_gmsh('WriteStl', StlFile, Vertices, Faces);
+            catch e
+                strWarning = sprintf('Surface "%s" could not be remeshed with gmsh: the original surface was used.', Surfs(i).Label);
+            end
+            if ~isempty(strWarning)
+                RemeshWarnings{end+1} = strrep(strWarning, sprintf('"surf%d"', i), ['"' Surfs(i).Label '"']);
+            end
         end
     end
 
@@ -539,7 +550,7 @@ function [node, elem, TissueLabels, Q, MshFile] = MeshSurfaces(Surfs, OPTIONS)
     % Quality statistics
     Q = bst_gmsh('MeshQuality', node, elem);
     % Warnings: layers thinner than half of their element size, degenerated elements
-    Q.Warnings = {};
+    Q.Warnings = RemeshWarnings;
     Thickness = GetLayerThickness(Surfs);
     for i = 2:nLayers
         if (Thickness(i) < 0.5 * LayerSizes(i))
@@ -613,21 +624,35 @@ end
 
 %% ===== REMESH STL =====
 % Remesh a closed STL surface with gmsh at a given element size (mm), preserving sharp features
-function [Vertices, Faces] = RemeshStl(StlFile, SizeMm, FeatureAngle)
+% If gmsh cannot parametrize the patches delimited by the sharp edges (frequent on smooth BEM surfaces),
+% the surface is remeshed again without preserving the sharp edges, and strWarning explains it.
+function [Vertices, Faces, strWarning] = RemeshStl(StlFile, SizeMm, FeatureAngle)
+    strWarning = '';
     [StlDir, StlBase] = bst_fileparts(StlFile);
     GeoFile = bst_fullfile(StlDir, [StlBase '_remesh.geo']);
     MshFile = bst_fullfile(StlDir, [StlBase '_remesh.msh']);
-    WriteText(GeoFile, {...
-        'Mesh.MshFileVersion = 4.1;', ...
-        sprintf('Merge "%s.stl";', StlBase), ...
-        sprintf('ClassifySurfaces{%g*Pi/180, 1, 1, Pi};', FeatureAngle), ...
-        'CreateGeometry;', ...
-        sprintf('Mesh.MeshSizeMin = %g;', 0.8 * SizeMm), ...
-        sprintf('Mesh.MeshSizeMax = %g;', SizeMm), ...
-        'Mesh.MeshSizeFromCurvature = 0;', ...
-        'Mesh 2;', ...
-        sprintf('Save "%s_remesh.msh";', StlBase)});
-    bst_gmsh('Run', GeoFile, '');
+    AngleList = unique([FeatureAngle, 180], 'stable');
+    for iAngle = 1:length(AngleList)
+        WriteText(GeoFile, {...
+            'Mesh.MshFileVersion = 4.1;', ...
+            sprintf('Merge "%s.stl";', StlBase), ...
+            sprintf('ClassifySurfaces{%g*Pi/180, 1, 1, Pi};', AngleList(iAngle)), ...
+            'CreateGeometry;', ...
+            sprintf('Mesh.MeshSizeMin = %g;', 0.8 * SizeMm), ...
+            sprintf('Mesh.MeshSizeMax = %g;', SizeMm), ...
+            'Mesh.MeshSizeFromCurvature = 0;', ...
+            'Mesh 2;', ...
+            sprintf('Save "%s_remesh.msh";', StlBase)});
+        try
+            bst_gmsh('Run', GeoFile, '');
+            break;
+        catch e
+            if (iAngle == length(AngleList))
+                rethrow(e);
+            end
+            strWarning = sprintf('Surface "%s" could not be remeshed preserving edges sharper than %g degrees: sharp edges were not preserved.', StlBase, FeatureAngle);
+        end
+    end
     [node, elem, tri] = bst_gmsh('ReadMsh', MshFile);
     % Keep only the nodes used by the triangles
     iUsed = unique(tri(:,1:3));

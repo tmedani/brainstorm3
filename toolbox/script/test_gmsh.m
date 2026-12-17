@@ -122,7 +122,8 @@ function AllTests = GetTestList()
                 'missing_layer', 'export_msh', 'order2', ...
                 'compute_db', 'process_pipeline', ...
                 'remesh_surface', 'refine_fem', 'refine_reject_nonnested', ...
-                'estimate_elements', 'tissue_labels_override', 'panel_smoke'};
+                'estimate_elements', 'tissue_labels_override', 'panel_smoke', ...
+                'remesh_head_surface'};
 end
 
 
@@ -492,6 +493,25 @@ end
 
 
 %% ==============================================================================================
+%  ===== TESTS: INTEGRATION WITH BRAINSTORM =====================================================
+%  ==============================================================================================
+
+%% ===== TEST: REMESH A REAL HEAD SURFACE =====
+% Smooth BEM surfaces can be split into patches that gmsh cannot parametrize (ICBM152 outer skull, 40 degrees)
+function test_remesh_head_surface(ctx)
+    iSubject = CreateHeadSubject('HeadRemesh');
+    sSubject = bst_get('Subject', iSubject);
+    sSurf = in_tess_bst(sSubject.Surface(sSubject.iOuterSkull).FileName);
+    StlFile = bst_fullfile(ctx.TestDir, 'outerskull.stl');
+    bst_gmsh('WriteStl', StlFile, sSurf.Vertices, sSurf.Faces);
+    [Vertices, Faces, strWarning] = process_fem_mesh_gmsh('RemeshStl', StlFile, 2.5, 40);
+    assert(size(Faces,1) > 1000, 'Remeshed outer skull has too few faces.');
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', struct('Vertices', Vertices, 'Faces', Faces, 'Label', 'skull'));
+    assert(isOk, ['Remeshed outer skull is not closed: ' errMsg]);
+    fprintf('      Remesh warning: "%s"\n', strWarning);
+end
+
+%% ==============================================================================================
 %  ===== HELPERS ================================================================================
 %  ==============================================================================================
 
@@ -525,6 +545,22 @@ function [iSubject, SurfFiles] = CreateSphereSubject(SubjectName)
         db_add_surface(iSubject, FileName, sSurf.Comment, Types{i});
         SurfFiles{i} = file_short(FileName);
     end
+end
+
+%% ===== SUBJECT WITH ICBM152 ANATOMY AND BEM SURFACES =====
+function iSubject = CreateHeadSubject(SubjectName)
+    [sSubject, iSubject] = db_add_subject(SubjectName, [], 0, 0);
+    sTemplates = bst_get('AnatomyDefaults');
+    db_set_template(iSubject, sTemplates(strcmpi({sTemplates.Name}, 'ICBM152')), 0);
+    bst_process('CallProcess', 'process_generate_bem', [], [], ...
+        'subjectname', SubjectName, ...
+        'nscalp',      1922, ...
+        'nouter',      1922, ...
+        'ninner',      1922, ...
+        'thickness',   4, ...
+        'method',      'brainstorm');
+    sSubject = bst_get('Subject', iSubject);
+    assert(~isempty(sSubject.iInnerSkull) && ~isempty(sSubject.iOuterSkull) && ~isempty(sSubject.iScalp), 'BEM surfaces not created.');
 end
 
 %% ===== TWO ADJACENT CUBES =====
