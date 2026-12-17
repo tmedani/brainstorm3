@@ -605,6 +605,7 @@ function test_order2(ctx)
     assert(size(elem,2) == 5 && all(Q.Volume > 0), 'First-order mesh not returned for order 2.');
     assert(isequal(unique(elem(:,1:4))', 1:size(node,1)), 'Second-order nodes kept in the first-order mesh.');
     strMsh = fileread(MshFile);
+    delete(MshFile);
     assert(~isempty(regexp(strMsh, '(?m)^3 \d+ 11 \d+', 'once')), 'No 10-node tetrahedra in the exported .msh file.');
 end
 
