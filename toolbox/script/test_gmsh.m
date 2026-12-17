@@ -97,7 +97,8 @@ function AllTests = GetTestList()
     AllTests = {'install', 'run_spaces', 'run_error', ...
                 'stl_roundtrip', 'check_surfaces', 'read_msh', 'orientation_quality', ...
                 'mesh_spheres', 'tissue_sizes', 'graded_refine', 'algorithms', 'reject_bad_input', ...
-                'missing_layer', 'export_msh', 'order2'};
+                'missing_layer', 'export_msh', 'order2', ...
+                'compute_db', 'process_pipeline'};
 end
 
 
@@ -323,6 +324,44 @@ end
 
 
 %% ==============================================================================================
+%  ===== TESTS: DATABASE AND PIPELINE ===========================================================
+%  ==============================================================================================
+
+%% ===== TEST: COMPUTE AND SAVE IN DATABASE =====
+function test_compute_db(ctx)
+    [iSubject, SurfFiles] = CreateSphereSubject('Spheres');
+    OPTIONS = GetFastOptions();
+    % Surfaces given in random order: scalp, inner skull, outer skull
+    [FemFile, errMsg] = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles([3 1 2]), OPTIONS, 0);
+    assert(isempty(errMsg), ['Compute failed: ' errMsg]);
+    assert(exist(file_fullpath(FemFile), 'file') == 2, 'FEM file not saved.');
+    FemMat = load(file_fullpath(FemFile));
+    assert(isequal(FemMat.TissueLabels, {'brain', 'skull', 'scalp'}), ['Wrong tissue labels: ' strjoin(FemMat.TissueLabels, ', ')]);
+    assert(~isempty(regexp(FemMat.Comment, '^FEM \d+V \(gmsh, 3 layers\)$', 'once')), ['Wrong comment: ' FemMat.Comment]);
+    assert(~isempty(regexp(FemFile, 'tess_fem_gmsh_\d+V', 'once')), ['Wrong file name: ' FemFile]);
+    assert(~isempty(FemMat.History), 'No history in the FEM file.');
+    assert(isequal(size(FemMat.Elements, 2), 4) && (length(FemMat.Tissue) == size(FemMat.Elements, 1)), 'Wrong FEM structure.');
+    % File registered in the database
+    sSubject = bst_get('Subject', iSubject);
+    assert(any(strcmp(file_win2unix(FemFile), cellfun(@file_win2unix, {sSubject.Surface.FileName}, 'UniformOutput', 0))), 'FEM file not registered in the subject.');
+end
+
+%% ===== TEST: PIPELINE PROCESS =====
+function test_process_pipeline(ctx)
+    [iSubject, SurfFiles] = CreateSphereSubject('SpheresPipe');
+    sSubject = bst_get('Subject', iSubject);
+    nSurfBefore = length(sSubject.Surface);
+    bst_process('CallProcess', 'process_fem_mesh_gmsh', [], [], ...
+        'subjectname', 'SpheresPipe', ...
+        'globalsize',  6, ...
+        'tissuesizes', 'brain=6, skull=6, scalp=6');
+    sSubject = bst_get('Subject', iSubject);
+    assert(length(sSubject.Surface) == nSurfBefore + 1, 'The process did not add a FEM mesh to the subject.');
+    assert(~isempty(strfind(sSubject.Surface(end).Comment, 'gmsh')), 'The new surface is not the gmsh FEM mesh.');
+end
+
+
+%% ==============================================================================================
 %  ===== HELPERS ================================================================================
 %  ==============================================================================================
 
@@ -335,6 +374,26 @@ function Surfs = GetSphereSurfs(Radii, Labels, nVert)
     for i = 1:length(Radii)
         [Surfs(i).Vertices, Surfs(i).Faces] = bst_gmsh('Sphere', Radii(i), nVert);
         Surfs(i).Label = Labels{i};
+    end
+end
+
+%% ===== SUBJECT WITH SPHERE SURFACES =====
+% Create a subject with three nested spheres saved as inner skull, outer skull and scalp
+function [iSubject, SurfFiles] = CreateSphereSubject(SubjectName)
+    [sSubject, iSubject] = db_add_subject(SubjectName, [], 0, 0);
+    SubjDir = bst_fileparts(file_fullpath(sSubject.FileName));
+    Radii = [0.07, 0.08, 0.09];
+    Types = {'InnerSkull', 'OuterSkull', 'Scalp'};
+    Names = {'bem_innerskull', 'bem_outerskull', 'bem_head'};
+    SurfFiles = cell(1, 3);
+    for i = 1:3
+        sSurf = db_template('surfacemat');
+        [sSurf.Vertices, sSurf.Faces] = bst_gmsh('Sphere', Radii(i), 642);
+        sSurf.Comment = Names{i};
+        FileName = bst_fullfile(SubjDir, ['tess_' Names{i} '.mat']);
+        bst_save(FileName, sSurf, 'v7');
+        db_add_surface(iSubject, FileName, sSurf.Comment, Types{i});
+        SurfFiles{i} = file_short(FileName);
     end
 end
 

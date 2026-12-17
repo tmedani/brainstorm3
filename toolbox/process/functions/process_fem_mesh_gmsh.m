@@ -1,7 +1,10 @@
 function varargout = process_fem_mesh_gmsh( varargin )
 % PROCESS_FEM_MESH_GMSH: Generate a tetrahedral FEM mesh from nested surfaces with gmsh.
 %
-% USAGE:                             OPTIONS = process_fem_mesh_gmsh('GetDefaultOptions')
+% USAGE:                         OutputFiles = process_fem_mesh_gmsh('Run', sProcess, sInputs)
+%                                     OPTIONS = process_fem_mesh_gmsh('GetDefaultOptions')
+%                           [FemFile, errMsg] = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles=[default], OPTIONS=[], isInteractive=0)
+%                             [Surfs, errMsg] = process_fem_mesh_gmsh('LoadSurfaces', iSubject, SurfFiles=[default])
 %        [node, elem, TissueLabels, Q, MshFile] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS)
 %
 % INPUTS:
@@ -52,6 +55,220 @@ function sProcess = GetDescription() %#ok<DEFNU>
     sProcess.OutputTypes = {'import'};
     sProcess.nInputs     = 1;
     sProcess.nMinFiles   = 0;
+    OPTIONS = GetDefaultOptions();
+    % Subject name
+    sProcess.options.subjectname.Comment = 'Subject name:';
+    sProcess.options.subjectname.Type    = 'subjectname';
+    sProcess.options.subjectname.Value   = '';
+    % Info
+    sProcess.options.info.Comment = ['Mesh the default inner skull, outer skull and scalp surfaces of the subject.<BR>' ...
+                                     'To mesh other surfaces, right-click on them > Generate FEM mesh (gmsh).<BR><BR>'];
+    sProcess.options.info.Type    = 'label';
+    % Element sizes
+    sProcess.options.globalsize.Comment = 'Default element size: ';
+    sProcess.options.globalsize.Type    = 'value';
+    sProcess.options.globalsize.Value   = {OPTIONS.GlobalSize, 'mm', 2};
+    sProcess.options.tissuesizes.Comment = 'Element size per tissue (mm): ';
+    sProcess.options.tissuesizes.Type    = 'text';
+    sProcess.options.tissuesizes.Value   = FormatTissueSizes(OPTIONS.TissueSizes);
+    % Surface remeshing
+    sProcess.options.remesh.Comment = 'Remesh the input surfaces';
+    sProcess.options.remesh.Type    = 'checkbox';
+    sProcess.options.remesh.Value   = OPTIONS.Remesh;
+    sProcess.options.featureangle.Comment = 'Remesh: preserve edges sharper than: ';
+    sProcess.options.featureangle.Type    = 'value';
+    sProcess.options.featureangle.Value   = {OPTIONS.FeatureAngle, 'degrees', 0};
+    % Algorithm
+    sProcess.options.algorithm.Comment = {'Delaunay', 'HXT (parallel)', 'Frontal', '3D algorithm: '; 'delaunay', 'hxt', 'frontal', ''};
+    sProcess.options.algorithm.Type    = 'radio_linelabel';
+    sProcess.options.algorithm.Value   = OPTIONS.Algorithm;
+    % Optimization
+    sProcess.options.optimize.Comment = 'Optimize the elements (gmsh)';
+    sProcess.options.optimize.Type    = 'checkbox';
+    sProcess.options.optimize.Value   = OPTIONS.Optimize;
+    sProcess.options.optimizenetgen.Comment = 'Optimize the elements (Netgen)';
+    sProcess.options.optimizenetgen.Type    = 'checkbox';
+    sProcess.options.optimizenetgen.Value   = OPTIONS.OptimizeNetgen;
+    sProcess.options.optimizepasses.Comment = 'Optimization passes: ';
+    sProcess.options.optimizepasses.Type    = 'value';
+    sProcess.options.optimizepasses.Value   = {OPTIONS.OptimizePasses, '', 0};
+    % Threads
+    sProcess.options.nthreads.Comment = 'Number of threads: ';
+    sProcess.options.nthreads.Type    = 'value';
+    sProcess.options.nthreads.Value   = {OPTIONS.NumThreads, '', 0};
+    % Export
+    sProcess.options.exportmsh.Comment = 'Save a copy of the mesh in gmsh format (.msh)';
+    sProcess.options.exportmsh.Type    = 'checkbox';
+    sProcess.options.exportmsh.Value   = OPTIONS.ExportMsh;
+end
+
+
+%% ===== FORMAT COMMENT =====
+function Comment = FormatComment(sProcess) %#ok<DEFNU>
+    Comment = sProcess.Comment;
+end
+
+
+%% ===== RUN =====
+function OutputFiles = Run(sProcess, sInputs) %#ok<DEFNU>
+    OutputFiles = {};
+    % Get subject
+    SubjectName = file_standardize(sProcess.options.subjectname.Value);
+    if isempty(SubjectName)
+        bst_report('Error', sProcess, [], 'Subject name is empty.');
+        return;
+    end
+    [sSubject, iSubject] = bst_get('Subject', SubjectName);
+    if isempty(iSubject)
+        bst_report('Error', sProcess, [], ['Subject "' SubjectName '" does not exist.']);
+        return;
+    end
+    % Options
+    OPTIONS = GetDefaultOptions();
+    OPTIONS.GlobalSize = sProcess.options.globalsize.Value{1};
+    [OPTIONS.TissueSizes, errMsg] = ParseTissueSizes(sProcess.options.tissuesizes.Value);
+    if ~isempty(errMsg) || isempty(OPTIONS.GlobalSize) || (OPTIONS.GlobalSize <= 0)
+        bst_report('Error', sProcess, [], ['Invalid element sizes. ' errMsg]);
+        return;
+    end
+    OPTIONS.Remesh         = sProcess.options.remesh.Value;
+    OPTIONS.FeatureAngle   = sProcess.options.featureangle.Value{1};
+    OPTIONS.Algorithm      = sProcess.options.algorithm.Value;
+    OPTIONS.Optimize       = sProcess.options.optimize.Value;
+    OPTIONS.OptimizeNetgen = sProcess.options.optimizenetgen.Value;
+    OPTIONS.OptimizePasses = max(1, round(sProcess.options.optimizepasses.Value{1}));
+    OPTIONS.NumThreads     = max(1, round(sProcess.options.nthreads.Value{1}));
+    OPTIONS.ExportMsh      = sProcess.options.exportmsh.Value;
+    % Compute mesh
+    [FemFile, errMsg] = Compute(iSubject, [], OPTIONS, 0);
+    if isempty(FemFile)
+        bst_report('Error', sProcess, [], errMsg);
+        return;
+    elseif ~isempty(errMsg)
+        bst_report('Warning', sProcess, [], errMsg);
+    end
+    % Return the input file (the FEM mesh is an anatomy file)
+    OutputFiles = {'import'};
+end
+
+
+%% ===== COMPUTE =====
+% Mesh surfaces of a subject and save the FEM mesh in the database
+% OUTPUTS: FemFile = relative path to the new FEM file ([] if an error occurred)
+%          errMsg  = error message, or warnings if FemFile is not empty
+function [FemFile, errMsg] = Compute(iSubject, SurfFiles, OPTIONS, isInteractive)
+    FemFile = [];
+    % Parse inputs
+    if (nargin < 4) || isempty(isInteractive)
+        isInteractive = 0;
+    end
+    if (nargin < 3) || isempty(OPTIONS)
+        OPTIONS = GetDefaultOptions();
+    else
+        OPTIONS = struct_copy_fields(OPTIONS, GetDefaultOptions(), 0);
+    end
+    if (nargin < 2)
+        SurfFiles = [];
+    end
+    % Load surfaces
+    [Surfs, errMsg] = LoadSurfaces(iSubject, SurfFiles);
+    if ~isempty(errMsg)
+        return;
+    end
+    % Progress bar
+    isProgress = bst_progress('isVisible');
+    if ~isProgress
+        bst_progress('start', 'Generate FEM mesh', 'Generating FEM mesh (gmsh)...');
+    end
+    bst_progress('text', 'Generating FEM mesh (gmsh)...');
+    bst_progress('setpluginlogo', 'gmsh');
+    % Generate mesh
+    try
+        [node, elem, TissueLabels, Q, MshFile] = MeshSurfaces(Surfs, OPTIONS);
+    catch e
+        errMsg = e.message;
+        bst_progress('removeimage');
+        if ~isProgress
+            bst_progress('stop');
+        end
+        return;
+    end
+    errMsg = strjoin(Q.Warnings, char(10));
+    % Output structure
+    FemMat = db_template('femmat');
+    FemMat.Comment      = sprintf('FEM %dV (gmsh, %d layers)', size(node,1), length(TissueLabels));
+    FemMat.Vertices     = node;
+    FemMat.Elements     = elem(:,1:4);
+    FemMat.Tissue       = elem(:,5);
+    FemMat.TissueLabels = TissueLabels;
+    FemMat = bst_history('add', FemMat, 'process_fem_mesh_gmsh', GetHistoryOptions(OPTIONS, {Surfs.FileName}));
+    % Save in the anatomy folder of the subject
+    sSubject = bst_get('Subject', iSubject);
+    FemFullFile = file_unique(bst_fullfile(bst_fileparts(file_fullpath(sSubject.FileName)), sprintf('tess_fem_gmsh_%dV.mat', size(node,1))));
+    bst_save(FemFullFile, FemMat, 'v7');
+    db_add_surface(iSubject, FemFullFile, FemMat.Comment);
+    FemFile = file_short(FemFullFile);
+    % Copy the .msh file next to the FEM file
+    if OPTIONS.ExportMsh && ~isempty(MshFile)
+        [FemDir, FemBase] = bst_fileparts(FemFullFile);
+        file_copy(MshFile, bst_fullfile(FemDir, [FemBase '.msh']));
+        file_delete(bst_fileparts(MshFile), 1, 1);
+    end
+    % Close progress bar
+    bst_progress('removeimage');
+    if ~isProgress
+        bst_progress('stop');
+    end
+end
+
+
+%% ===== LOAD SURFACES =====
+% Load the surfaces of a subject, with their tissue labels, sorted from inner to outer
+function [Surfs, errMsg] = LoadSurfaces(iSubject, SurfFiles)
+    Surfs = [];
+    errMsg = '';
+    % Default surfaces of the subject
+    if (nargin < 2) || isempty(SurfFiles)
+        sSubject = bst_get('Subject', iSubject);
+        if isempty(sSubject.iScalp) || isempty(sSubject.iOuterSkull) || isempty(sSubject.iInnerSkull)
+            errMsg = ['Method "gmsh" requires three surfaces: head, inner skull and outer skull.' 10 ...
+                      'Create them with process "Generate BEM surfaces" first.'];
+            return;
+        end
+        SurfFiles = {sSubject.Surface(sSubject.iInnerSkull).FileName, ...
+                     sSubject.Surface(sSubject.iOuterSkull).FileName, ...
+                     sSubject.Surface(sSubject.iScalp).FileName};
+    elseif ischar(SurfFiles)
+        SurfFiles = {SurfFiles};
+    end
+    % Load surfaces and get tissue labels
+    Surfs = repmat(struct('Vertices', [], 'Faces', [], 'Label', '', 'FileName', ''), 1, length(SurfFiles));
+    vol = zeros(1, length(SurfFiles));
+    for i = 1:length(SurfFiles)
+        [sSubject, iSubj, iSurf] = bst_get('SurfaceFile', SurfFiles{i});
+        if isempty(iSurf)
+            errMsg = ['Surface not found in the database: ' SurfFiles{i}];
+            return;
+        end
+        if ~strcmpi(sSubject.Surface(iSurf).SurfaceType, 'Other')
+            Surfs(i).Label = process_fem_mesh('GetFemLabel', sSubject.Surface(iSurf).SurfaceType);
+        else
+            Surfs(i).Label = process_fem_mesh('GetFemLabel', sSubject.Surface(iSurf).Comment);
+        end
+        sSurf = in_tess_bst(SurfFiles{i});
+        Surfs(i).Vertices = sSurf.Vertices;
+        Surfs(i).Faces    = sSurf.Faces;
+        Surfs(i).FileName = file_short(SurfFiles{i});
+        vol(i) = abs(sum(dot(sSurf.Vertices(sSurf.Faces(:,1),:), cross(sSurf.Vertices(sSurf.Faces(:,2),:), sSurf.Vertices(sSurf.Faces(:,3),:), 2), 2)) / 6);
+    end
+    % Sort from inner to outer: by enclosed volume
+    [vol, iSort] = sort(vol);
+    Surfs = Surfs(iSort);
+    % If there is a CSF layer but nothing inside: rename into BRAIN (same as iso2mesh methods)
+    Labels = {Surfs.Label};
+    if ismember('csf', Labels) && ~ismember('white', Labels) && ~ismember('gray', Labels)
+        Surfs(strcmpi(Labels, 'csf')).Label = 'brain';
+    end
 end
 
 
@@ -167,6 +384,41 @@ end
 %% ===============================================================================================
 %  ===== HELPER FUNCTIONS ========================================================================
 %  ===============================================================================================
+
+%% ===== FORMAT TISSUE SIZES =====
+% Structure of sizes => 'brain=2, skull=2.5, scalp=3'
+function str = FormatTissueSizes(TissueSizes)
+    names = fieldnames(TissueSizes);
+    str = strjoin(cellfun(@(n) sprintf('%s=%g', n, TissueSizes.(n)), names, 'UniformOutput', 0), ', ');
+end
+
+
+%% ===== PARSE TISSUE SIZES =====
+% 'brain=2, skull=2.5, scalp=3' => structure of sizes
+function [TissueSizes, errMsg] = ParseTissueSizes(str)
+    TissueSizes = struct();
+    errMsg = '';
+    tok = regexp(str, '([A-Za-z]\w*)\s*=\s*([\d\.]+)', 'tokens');
+    if isempty(tok) && ~isempty(strtrim(str))
+        errMsg = ['Invalid element sizes per tissue: "' str '" (expected format: brain=2, skull=2.5, scalp=3).'];
+        return;
+    end
+    for i = 1:length(tok)
+        TissueSizes.(lower(tok{i}{1})) = str2double(tok{i}{2});
+    end
+end
+
+
+%% ===== GET HISTORY OPTIONS =====
+% Options as a flat structure that can be printed in the history of the file
+function sHist = GetHistoryOptions(OPTIONS, SurfFiles)
+    sHist = OPTIONS;
+    sHist.TissueSizes = FormatTissueSizes(OPTIONS.TissueSizes);
+    sHist.RefineVertices = size(OPTIONS.RefineVertices, 1);
+    sHist.Surfaces = SurfFiles;
+    sHist = rmfield(sHist, 'KeepTmp');
+end
+
 
 %% ===== GET LAYER SIZES =====
 % Element size (mm) for each tissue label, from OPTIONS.TissueSizes or OPTIONS.GlobalSize
