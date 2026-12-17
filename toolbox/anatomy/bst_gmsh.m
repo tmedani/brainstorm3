@@ -172,6 +172,10 @@ function [isOk, errMsg] = CheckSurfaces(Surfs)
     for i = 1:length(Surfs)
         % Merge duplicated vertices
         [Vertices, Faces] = WeldVertices(Surfs(i).Vertices, Surfs(i).Faces);
+        % Orient the faces outwards (required by inpolyhedron)
+        if (GetEnclosedVolume(Vertices, Faces) < 0)
+            Faces = Faces(:, [1 3 2]);
+        end
         Surfs(i).Vertices = Vertices;
         Surfs(i).Faces = Faces;
         % Closed surface: each edge must be shared by exactly two faces
@@ -185,6 +189,9 @@ function [isOk, errMsg] = CheckSurfaces(Surfs)
     % Nesting: all the vertices of surface i must be inside surface i+1
     for i = 1:length(Surfs)-1
         isInside = inpolyhedron(Surfs(i+1).Faces, Surfs(i+1).Vertices, Surfs(i).Vertices);
+        % Vertices shared by the two surfaces (touching tissues) are not strictly inside
+        [tmp, dist] = bst_nearest(Surfs(i+1).Vertices, Surfs(i).Vertices, 1, 0);
+        isInside(dist < 1e-9) = 0;
         if ~all(isInside)
             errMsg = sprintf('Surface "%s" is not inside surface "%s" (%d vertices outside).', ...
                              Surfs(i).Label, Surfs(i+1).Label, nnz(~isInside));

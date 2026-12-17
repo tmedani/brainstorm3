@@ -98,7 +98,8 @@ function AllTests = GetTestList()
                 'stl_roundtrip', 'check_surfaces', 'read_msh', 'orientation_quality', ...
                 'mesh_spheres', 'tissue_sizes', 'graded_refine', 'algorithms', 'reject_bad_input', ...
                 'missing_layer', 'export_msh', 'order2', ...
-                'compute_db', 'process_pipeline'};
+                'compute_db', 'process_pipeline', ...
+                'remesh_surface', 'refine_fem', 'refine_reject_nonnested'};
 end
 
 
@@ -175,6 +176,13 @@ function test_check_surfaces(ctx)
     SurfsOpen(2).Faces(1,:) = [];
     [isOk, errMsg] = bst_gmsh('CheckSurfaces', SurfsOpen);
     assert(~isOk && ~isempty(strfind(errMsg, 'open')), 'Open surface not detected.');
+    % Inward-oriented surfaces
+    SurfsInward = Surfs;
+    for i = 1:3
+        SurfsInward(i).Faces = Surfs(i).Faces(:, [1 3 2]);
+    end
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', SurfsInward);
+    assert(isOk, ['Inward-oriented nested spheres rejected: ' errMsg]);
     % Unwelded vertices (each face has its own three vertices)
     SurfsDup = Surfs;
     SurfsDup(1).Vertices = Surfs(1).Vertices(Surfs(1).Faces', :);
@@ -362,6 +370,59 @@ end
 
 
 %% ==============================================================================================
+%  ===== TESTS: SURFACE REMESH AND FEM REFINE ===================================================
+%  ==============================================================================================
+
+%% ===== TEST: REMESH SURFACE =====
+function test_remesh_surface(ctx)
+    [iSubject, SurfFiles] = CreateSphereSubject('SpheresRemesh');
+    NewFile = process_fem_mesh_gmsh('RemeshSurface', SurfFiles{3}, 2, 40);
+    [sSubject, iSubj, iSurf] = bst_get('SurfaceFile', NewFile);
+    assert(~isempty(iSurf), 'Remeshed surface not registered in the database.');
+    assert(strcmpi(sSubject.Surface(iSurf).SurfaceType, 'Scalp'), 'Surface type not preserved.');
+    sSurf = in_tess_bst(NewFile);
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', struct('Vertices', sSurf.Vertices, 'Faces', sSurf.Faces, 'Label', 'scalp'));
+    assert(isOk, ['Remeshed surface is not closed: ' errMsg]);
+    edges = sort([sSurf.Faces(:,[1 2]); sSurf.Faces(:,[2 3]); sSurf.Faces(:,[3 1])], 2);
+    meanEdge = mean(sqrt(sum((sSurf.Vertices(edges(:,1),:) - sSurf.Vertices(edges(:,2),:)).^2, 2))) * 1000;
+    assert(abs(meanEdge - 2) / 2 < 0.3, sprintf('Mean edge of the remeshed surface is %.2f mm (target 2 mm).', meanEdge));
+end
+
+%% ===== TEST: REFINE FEM MESH =====
+function test_refine_fem(ctx)
+    [iSubject, SurfFiles] = CreateSphereSubject('SpheresRefine');
+    OPTIONS = GetFastOptions();
+    OPTIONS.TissueSizes.scalp = 8;
+    FemFile = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles, OPTIONS, 0);
+    FemMat = load(file_fullpath(FemFile));
+    % Refine with smaller elements
+    OPTIONS.GlobalSize = 4;
+    OPTIONS.TissueSizes = struct('brain', 4, 'skull', 4, 'scalp', 4);
+    NewFem = process_fem_mesh_gmsh('RefineFem', FemFile, OPTIONS);
+    NewMat = load(file_fullpath(NewFem));
+    assert(size(NewMat.Elements, 1) > size(FemMat.Elements, 1), 'The refined mesh does not have more elements.');
+    assert(isequal(NewMat.TissueLabels, FemMat.TissueLabels), 'Tissue labels changed.');
+    assert(isequal(unique(NewMat.Tissue)', 1:3), 'Wrong tissue indices in the refined mesh.');
+end
+
+%% ===== TEST: REFINE REJECTS NON-NESTED MESHES =====
+function test_refine_reject_nonnested(ctx)
+    % Two adjacent cubes (side by side, not nested)
+    [sSubject, iSubject] = db_add_subject('Cubes', [], 0, 0);
+    FemMat = db_template('femmat');
+    [FemMat.Vertices, elem] = GetTwoCubesMesh(0.05);
+    FemMat.Elements     = elem(:,1:4);
+    FemMat.Tissue       = elem(:,5);
+    FemMat.TissueLabels = {'brain', 'skull'};
+    FemMat.Comment      = 'FEM cubes';
+    FemFile = bst_fullfile(bst_fileparts(file_fullpath(sSubject.FileName)), 'tess_fem_cubes.mat');
+    bst_save(FemFile, FemMat, 'v7');
+    db_add_surface(iSubject, FemFile, FemMat.Comment);
+    AssertError(@() process_fem_mesh_gmsh('RefineFem', FemFile, GetFastOptions()), 'nested-shell meshes only');
+end
+
+
+%% ==============================================================================================
 %  ===== HELPERS ================================================================================
 %  ==============================================================================================
 
@@ -395,6 +456,29 @@ function [iSubject, SurfFiles] = CreateSphereSubject(SubjectName)
         db_add_surface(iSubject, FileName, sSurf.Comment, Types{i});
         SurfFiles{i} = file_short(FileName);
     end
+end
+
+%% ===== TWO ADJACENT CUBES =====
+% Tetrahedral mesh of two cubes of side L sharing a face: cube 1 = tissue 1, cube 2 = tissue 2
+function [node, elem] = GetTwoCubesMesh(L)
+    [x, y, z] = ndgrid(0:2, 0:1, 0:1);
+    node = [x(:), y(:), z(:)];
+    findNode = @(p) find(all(abs(bst_bsxfun(@minus, node, p)) < 1e-9, 2));
+    elem = zeros(0, 5);
+    P = perms(1:3);
+    for iCube = 1:2
+        for iPerm = 1:size(P,1)
+            v = [iCube - 1, 0, 0];
+            tet = findNode(v);
+            for k = 1:3
+                v(P(iPerm,k)) = v(P(iPerm,k)) + 1;
+                tet(end+1) = findNode(v);
+            end
+            elem(end+1,:) = [tet, iCube];
+        end
+    end
+    node = node .* L;
+    elem = bst_gmsh('FixOrientation', node, elem);
 end
 
 %% ===== FAST MESHING OPTIONS =====

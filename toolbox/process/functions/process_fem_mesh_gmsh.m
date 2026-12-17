@@ -5,6 +5,8 @@ function varargout = process_fem_mesh_gmsh( varargin )
 %                                     OPTIONS = process_fem_mesh_gmsh('GetDefaultOptions')
 %                           [FemFile, errMsg] = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles=[default], OPTIONS=[], isInteractive=0)
 %                             [Surfs, errMsg] = process_fem_mesh_gmsh('LoadSurfaces', iSubject, SurfFiles=[default])
+%                                     NewFile = process_fem_mesh_gmsh('RemeshSurface', SurfFile, SizeMm=[ask], FeatureAngle=40)
+%                                      NewFem = process_fem_mesh_gmsh('RefineFem', FemFile, OPTIONS=[ask])
 %        [node, elem, TissueLabels, Q, MshFile] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS)
 %
 % INPUTS:
@@ -272,6 +274,127 @@ function [Surfs, errMsg] = LoadSurfaces(iSubject, SurfFiles)
 end
 
 
+%% ===== REMESH SURFACE =====
+% Remesh one surface of the database with gmsh, save it as a new surface of the same type
+function NewFile = RemeshSurface(SurfFile, SizeMm, FeatureAngle)
+    NewFile = [];
+    % Ask options
+    if (nargin < 2) || isempty(SizeMm)
+        res = java_dialog('input', {'Element size (mm):', 'Preserve edges sharper than (degrees):'}, 'Remesh with gmsh', [], {'3', '40'});
+        if isempty(res)
+            return;
+        end
+        SizeMm = str2double(res{1});
+        FeatureAngle = str2double(res{2});
+        if isnan(SizeMm) || (SizeMm <= 0) || isnan(FeatureAngle)
+            bst_error('Invalid values.', 'Remesh with gmsh', 0);
+            return;
+        end
+    elseif (nargin < 3) || isempty(FeatureAngle)
+        FeatureAngle = 40;
+    end
+    % Get surface in the database
+    [sSubject, iSubject, iSurface] = bst_get('SurfaceFile', SurfFile);
+    if isempty(iSurface)
+        error(['Surface not found in the database: ' SurfFile]);
+    end
+    bst_progress('start', 'Remesh with gmsh', 'Remeshing surface (gmsh)...');
+    bst_progress('setpluginlogo', 'gmsh');
+    % Remesh in a temporary folder
+    sSurf = in_tess_bst(SurfFile);
+    TmpDir = bst_get('BrainstormTmpDir', 0, sprintf('gmsh%06d', randi(999999)));
+    if ~isfolder(TmpDir)
+        mkdir(TmpDir);
+    end
+    cleanTmp = onCleanup(@() file_delete(TmpDir, 1, 1));
+    StlFile = bst_fullfile(TmpDir, 'surf.stl');
+    bst_gmsh('WriteStl', StlFile, sSurf.Vertices, sSurf.Faces);
+    [Vertices, Faces] = RemeshStl(StlFile, SizeMm, FeatureAngle);
+    % New surface structure
+    sNew = db_template('surfacemat');
+    sNew.Vertices = Vertices;
+    sNew.Faces    = Faces;
+    sNew.Comment  = sprintf('%s | gmsh %dV', sSurf.Comment, size(Vertices,1));
+    sNew = bst_history('add', sNew, 'remesh', sprintf('gmsh: size=%g mm, feature angle=%g degrees, from %s', SizeMm, FeatureAngle, file_short(SurfFile)));
+    % Save and register in the database
+    [fPath, fBase] = bst_fileparts(file_fullpath(SurfFile));
+    NewFullFile = file_unique(bst_fullfile(fPath, sprintf('%s_gmsh%dV.mat', fBase, size(Vertices,1))));
+    bst_save(NewFullFile, sNew, 'v7');
+    db_add_surface(iSubject, NewFullFile, sNew.Comment, sSubject.Surface(iSurface).SurfaceType);
+    NewFile = file_short(NewFullFile);
+    bst_progress('removeimage');
+    bst_progress('stop');
+end
+
+
+%% ===== REFINE FEM MESH =====
+% Re-mesh an existing FEM mesh (nested-shell meshes only) with smaller elements
+function NewFem = RefineFem(FemFile, OPTIONS)
+    NewFem = [];
+    isInteractive = (nargin < 2) || isempty(OPTIONS);
+    % Get FEM file in the database
+    [sSubject, iSubject, iSurface] = bst_get('SurfaceFile', FemFile);
+    if isempty(iSurface)
+        error(['FEM mesh not found in the database: ' FemFile]);
+    end
+    FemMat = load(file_fullpath(FemFile));
+    % Ask options: factor applied to the default sizes
+    if isInteractive
+        res = java_dialog('input', 'Factor applied to the default element sizes (0.5 = elements twice smaller):', 'Refine with gmsh', [], '0.5');
+        if isempty(res)
+            return;
+        end
+        factor = str2double(res);
+        if isnan(factor) || (factor <= 0)
+            bst_error('Invalid factor.', 'Refine with gmsh', 0);
+            return;
+        end
+        OPTIONS = GetDefaultOptions();
+        OPTIONS.GlobalSize = OPTIONS.GlobalSize * factor;
+        for f = fieldnames(OPTIONS.TissueSizes)'
+            OPTIONS.TissueSizes.(f{1}) = OPTIONS.TissueSizes.(f{1}) * factor;
+        end
+    end
+    % Outer boundary of each tissue (union of tissues 1..t)
+    nTissue = length(FemMat.TissueLabels);
+    Surfs = repmat(struct('Vertices', [], 'Faces', [], 'Label', ''), 1, nTissue);
+    for t = 1:nTissue
+        [Surfs(t).Vertices, Surfs(t).Faces] = GetBoundarySurface(FemMat.Vertices, FemMat.Elements(FemMat.Tissue <= t, :));
+        Surfs(t).Label = FemMat.TissueLabels{t};
+    end
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', Surfs);
+    if ~isOk
+        error(['Refine with gmsh supports nested-shell meshes only (tissues must be strictly nested).' 10 errMsg]);
+    end
+    % Conductivity tensors are lost
+    if isfield(FemMat, 'Tensors') && ~isempty(FemMat.Tensors)
+        strWarning = 'The conductivity tensors of the input mesh are not copied to the refined mesh: compute them again.';
+        disp(['BST> Warning: ' strWarning]);
+        if isInteractive
+            java_dialog('warning', strWarning, 'Refine with gmsh');
+        end
+    end
+    % Generate mesh
+    bst_progress('start', 'Refine with gmsh', 'Refining FEM mesh (gmsh)...');
+    bst_progress('setpluginlogo', 'gmsh');
+    [node, elem, TissueLabels] = MeshSurfaces(Surfs, OPTIONS);
+    % Save new FEM file
+    NewMat = db_template('femmat');
+    NewMat.Comment      = sprintf('%s | refined gmsh', FemMat.Comment);
+    NewMat.Vertices     = node;
+    NewMat.Elements     = elem(:,1:4);
+    NewMat.Tissue       = elem(:,5);
+    NewMat.TissueLabels = TissueLabels;
+    NewMat = bst_history('add', NewMat, 'process_fem_mesh_gmsh', GetHistoryOptions(struct_copy_fields(OPTIONS, GetDefaultOptions(), 0), {file_short(FemFile)}));
+    NewFullFile = file_unique(bst_fullfile(bst_fileparts(file_fullpath(FemFile)), sprintf('tess_fem_gmsh_%dV.mat', size(node,1))));
+    bst_save(NewFullFile, NewMat, 'v7');
+    db_add_surface(iSubject, NewFullFile, NewMat.Comment);
+    NewFem = file_short(NewFullFile);
+    bst_progress('removeimage');
+    bst_progress('stop');
+end
+
+
 %% ===== DEFAULT OPTIONS =====
 function OPTIONS = GetDefaultOptions()
     OPTIONS = struct(...
@@ -523,6 +646,28 @@ function WriteMeshGeo(GeoFile, nLayers, LayerSizes, RefinePoints, OPTIONS)
     end
     geo{end+1} = 'Save "mesh.msh";';
     WriteText(GeoFile, geo);
+end
+
+
+%% ===== BOUNDARY SURFACE =====
+% Faces of a set of tetrahedra that belong to only one tetrahedron, oriented outwards
+function [Vertices, Faces] = GetBoundarySurface(node, elem)
+    allFaces = [elem(:,[1 2 3]); elem(:,[1 2 4]); elem(:,[1 3 4]); elem(:,[2 3 4])];
+    oppNode  = [elem(:,4); elem(:,3); elem(:,2); elem(:,1)];
+    [uFaces, iFirst, iFace] = unique(sort(allFaces, 2), 'rows');
+    iBoundary = iFirst(accumarray(iFace, 1) == 1);
+    Faces = allFaces(iBoundary, :);
+    % Orient each face away from the opposite node of its tetrahedron
+    a = node(Faces(:,1),:);
+    n = cross(node(Faces(:,2),:) - a, node(Faces(:,3),:) - a, 2);
+    iFlip = (dot(n, node(oppNode(iBoundary),:) - a, 2) > 0);
+    Faces(iFlip, :) = Faces(iFlip, [1 3 2]);
+    % Keep only the vertices used by the boundary
+    iUsed = unique(Faces(:));
+    newIndex = zeros(size(node,1), 1);
+    newIndex(iUsed) = 1:length(iUsed);
+    Vertices = node(iUsed, :);
+    Faces = newIndex(Faces);
 end
 
 
