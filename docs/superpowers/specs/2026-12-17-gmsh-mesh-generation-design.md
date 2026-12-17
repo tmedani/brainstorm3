@@ -164,7 +164,7 @@ edits to `process_fem_mesh.m`".
 5. **Sizing**: global size (mm), per-tissue size, optional graded refinement
    (Distance + Threshold fields) from a chosen surface (e.g. cortex, or any
    `Other` surface such as SEEG contacts) with min size, max size, distance range.
-6. **3D algorithm**: Delaunay (default), HXT, Frontal (Netgen-style).
+6. **3D algorithm**: HXT (default: on the ICBM152 head it was the fastest and produced no flat elements), Delaunay, Frontal (Netgen-style).
 7. **Optimisation**: `Mesh.Optimize`, `Mesh.OptimizeNetgen`, number of passes,
    quality threshold.
 8. **Order**: first order (default) or second order (exported as an extra
@@ -186,10 +186,10 @@ edits to `process_fem_mesh.m`".
 | Option | Default | iso2mesh equivalent |
 |---|---|---|
 | Global element size (mm) | 3 | MaxVol (indirect) |
-| Per-tissue size (mm) | brain 2, csf 2, skull 2.5, scalp 3 | — |
+| Per-tissue size (mm) | brain 3.5, csf 2.5, skull 2.5, scalp 3.5 | — |
 | Graded refinement from surface | off; min 1 mm, max = global, 2–20 mm | — |
 | Remesh input surfaces | on, feature angle 40° | — |
-| 3D algorithm | Delaunay | TetGen only |
+| 3D algorithm | HXT | TetGen only |
 | Optimise (gmsh / Netgen) | on / off, 1 pass | — |
 | Element order | 1 | — |
 | Threads | number of cores | — |
@@ -208,7 +208,7 @@ Opened from "Generate FEM mesh (gmsh)..." with the selected surfaces.
 │                                         [↑] [↓]        │
 │ Global size (mm) [3.0]   Remesh surfaces [x] angle [40] │
 │ Refine near [cortex_15000V ▾] [ ] min [1] dist [2–20]   │
-│ Algorithm [Delaunay ▾]  Optimise [x] Netgen [ ] passes 1│
+│ Algorithm [HXT ▾]       Optimise [x] Netgen [ ] passes 1│
 │ Order [1 ▾]  Threads [8]  Export .msh [ ]               │
 │ Estimated elements: ~420k                               │
 │            [Preview surfaces]  [Generate]  [Cancel]     │

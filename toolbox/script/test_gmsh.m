@@ -276,6 +276,8 @@ function test_tissue_sizes(ctx)
     OPTIONS.TissueSizes.brain = 4;
     OPTIONS.TissueSizes.skull = 6;
     OPTIONS.TissueSizes.scalp = 8;
+    % Delaunay follows the requested sizes most closely
+    OPTIONS.Algorithm = 'delaunay';
     [node, elem, TissueLabels, Q] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
     assert(Q.Tissue(1).MeanEdge < Q.Tissue(3).MeanEdge, 'Brain elements are not smaller than scalp elements.');
     err = abs(Q.Tissue(1).MeanEdge * 1000 - 4) / 4;
@@ -290,13 +292,19 @@ function test_graded_refine(ctx)
     OPTIONS.RefineMin     = 2;
     OPTIONS.RefineDistMin = 2;
     OPTIONS.RefineDistMax = 10;
-    [node, elem, TissueLabels, Q] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
-    % Distance between element centroids and the refinement sphere
-    centroid = (node(elem(:,1),:) + node(elem(:,2),:) + node(elem(:,3),:) + node(elem(:,4),:)) ./ 4;
-    d = abs(sqrt(sum(centroid.^2, 2)) - 0.05);
-    edgeNear = mean(Q.MeanEdgeElem(d < 0.003));
-    edgeFar  = mean(Q.MeanEdgeElem(d > 0.015 & elem(:,5) == 1));
-    assert(edgeNear < 0.6 * edgeFar, sprintf('No refinement: edge near %.2f mm, far %.2f mm.', edgeNear*1000, edgeFar*1000));
+    % Delaunay: strong refinement; HXT (default): weaker, but in the right direction
+    AlgList = {'delaunay', 'hxt'};
+    MaxRatio = [0.6, 0.85];
+    for iAlg = 1:length(AlgList)
+        OPTIONS.Algorithm = AlgList{iAlg};
+        [node, elem, TissueLabels, Q] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+        % Distance between element centroids and the refinement sphere
+        centroid = (node(elem(:,1),:) + node(elem(:,2),:) + node(elem(:,3),:) + node(elem(:,4),:)) ./ 4;
+        d = abs(sqrt(sum(centroid.^2, 2)) - 0.05);
+        edgeNear = mean(Q.MeanEdgeElem(d < 0.003));
+        edgeFar  = mean(Q.MeanEdgeElem(d > 0.015 & elem(:,5) == 1));
+        assert(edgeNear < MaxRatio(iAlg) * edgeFar, sprintf('No refinement (%s): edge near %.2f mm, far %.2f mm.', AlgList{iAlg}, edgeNear*1000, edgeFar*1000));
+    end
 end
 
 %% ===== TEST: 3D ALGORITHMS =====
@@ -484,8 +492,8 @@ function test_panel_smoke(ctx)
     ctrl.jTextSize(1).setText('4.5');
     OPTIONS = panel_femgmsh('GetOptions', ctrl);
     assert(isequal(OPTIONS.TissueLabels, {'brain', 'skull', 'scalp'}), 'Wrong labels read from the window.');
-    assert(isequal(OPTIONS.LayerSizes, [4.5, 2.5, 3]), sprintf('Wrong sizes read from the window: %s', num2str(OPTIONS.LayerSizes)));
-    assert(strcmp(OPTIONS.Algorithm, 'delaunay') && (OPTIONS.Order == 1), 'Wrong default options in the window.');
+    assert(isequal(OPTIONS.LayerSizes, [4.5, 2.5, 3.5]), sprintf('Wrong sizes read from the window: %s', num2str(OPTIONS.LayerSizes)));
+    assert(strcmp(OPTIONS.Algorithm, 'hxt') && (OPTIONS.Order == 1), 'Wrong default options in the window.');
     % Invalid value is rejected
     ctrl.jTextGlobal.setText('-1');
     AssertError(@() panel_femgmsh('GetOptions', ctrl), 'default element size');

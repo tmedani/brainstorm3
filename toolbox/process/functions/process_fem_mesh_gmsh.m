@@ -449,8 +449,8 @@ end
 %% ===== DEFAULT OPTIONS =====
 function OPTIONS = GetDefaultOptions()
     OPTIONS = struct(...
-        'GlobalSize',      3, ...              % Default element size (mm)
-        'TissueSizes',     struct('white', 2, 'gray', 2, 'brain', 2, 'csf', 2, 'skull', 2.5, 'scalp', 3), ... % Element size per tissue label (mm)
+        'GlobalSize',      3.5, ...            % Default element size (mm)
+        'TissueSizes',     struct('white', 3, 'gray', 3, 'brain', 3.5, 'csf', 2.5, 'skull', 2.5, 'scalp', 3.5), ... % Element size per tissue label (mm)
         'Remesh',          1, ...              % Remesh the input surfaces with gmsh before the volume meshing
         'FeatureAngle',    40, ...             % Remesh: Angle (degrees) above which edges are preserved
         'RefineSurfFile',  '', ...             % Graded refinement: surface file (vertices used as refinement points)
@@ -459,7 +459,7 @@ function OPTIONS = GetDefaultOptions()
         'RefineMax',       [], ...             % Graded refinement: element size far from the points (mm), empty = GlobalSize
         'RefineDistMin',   2, ...              % Graded refinement: distance below which the size is RefineMin (mm)
         'RefineDistMax',   20, ...             % Graded refinement: distance above which the size is RefineMax (mm)
-        'Algorithm',       'delaunay', ...     % 3D algorithm: {'delaunay', 'hxt', 'frontal'}
+        'Algorithm',       'hxt', ...          % 3D algorithm: {'hxt', 'delaunay', 'frontal'} (HXT: fastest, fewest flat elements on real heads)
         'Optimize',        1, ...              % Optimize the tetrahedra with gmsh
         'OptimizeNetgen',  0, ...              % Optimize the tetrahedra with Netgen
         'OptimizePasses',  1, ...              % Number of optimization passes

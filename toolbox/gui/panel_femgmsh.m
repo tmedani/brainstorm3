@@ -99,7 +99,8 @@ function [bstPanelNew, panelName] = CreatePanel(sInput)  %#ok<DEFNU>
         gui_component('label', jPanelVol, '', 'Default element size (mm): ', [], [], [], []);
         jTextGlobal = gui_component('texttime', jPanelVol, 'tab', num2str(OPTIONS.GlobalSize), [], [], [], []);
         gui_component('label', jPanelVol, 'br', '3D algorithm: ', [], [], [], []);
-        jComboAlg = gui_component('combobox', jPanelVol, 'tab', [], {{'Delaunay', 'HXT (parallel)', 'Frontal'}}, [], [], []);
+        jComboAlg = gui_component('combobox', jPanelVol, 'tab', [], {{'Delaunay', 'HXT (parallel)', 'Frontal'}}, ...
+            '<HTML><B>HXT</B>: fastest, fewest flat elements (default)<BR><B>Delaunay</B>: follows the requested sizes and the graded refinement most closely', [], []);
         jComboAlg.setSelectedIndex(find(strcmpi(OPTIONS.Algorithm, {'delaunay', 'hxt', 'frontal'})) - 1);
         jCheckOptim  = gui_component('checkbox', jPanelVol, 'br', 'Optimize (gmsh)', [], '', [], []);
         jCheckOptim.setSelected(OPTIONS.Optimize);
