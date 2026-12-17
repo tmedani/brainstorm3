@@ -258,7 +258,7 @@ function [isOk, errMsg] = CheckSurfaces(Surfs)
                              Surfs(i).Label, Surfs(i+1).Label, nnz(~isInside));
             return;
         end
-        % Intersections: edges of one surface crossing the faces of the other
+        % Intersections: edges of one surface crossing or touching the faces of the other
         nCross = CountCrossings(Surfs(i).Vertices, Surfs(i).Faces, Surfs(i+1).Vertices, Surfs(i+1).Faces) + ...
                  CountCrossings(Surfs(i+1).Vertices, Surfs(i+1).Faces, Surfs(i).Vertices, Surfs(i).Faces);
         if (nCross > 0)
@@ -272,7 +272,7 @@ end
 
 
 %% ===== COUNT CROSSINGS =====
-% Number of edges of surface A that cross a face of surface B (contacts at shared vertices are ignored)
+% Number of edges of surface A that cross or touch a face of surface B (including its edges and vertices)
 % Only the edges close to surface B are tested: distance to a face center < half edge + largest face radius
 function nCross = CountCrossings(VA, FA, VB, FB)
     tol = 1e-6;
@@ -300,7 +300,7 @@ function nCross = CountCrossings(VA, FA, VB, FB)
             continue;
         end
         ie = iEdge(ie);
-        % Segment-triangle intersection (Moller-Trumbore), strictly inside the segment and the triangle
+        % Segment-triangle intersection (Moller-Trumbore), including the ends of the segment and the borders of the triangle
         V0 = VB(FB(jf,1),:);
         e1 = VB(FB(jf,2),:) - V0;
         e2 = VB(FB(jf,3),:) - V0;
@@ -314,7 +314,7 @@ function nCross = CountCrossings(VA, FA, VB, FB)
         q = cross(sv, e1, 2);
         v = f .* dot(dir, q, 2);
         t = f .* dot(e2, q, 2);
-        isHit = isValid & (u > tol) & (v > tol) & (u + v < 1 - tol) & (t > tol) & (t < 1 - tol);
+        isHit = isValid & (u >= -tol) & (v >= -tol) & (u + v <= 1 + tol) & (t >= -tol) & (t <= 1 + tol);
         nCross = nCross + length(unique(ie(isHit)));
     end
 end

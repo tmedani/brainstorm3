@@ -321,11 +321,33 @@ function test_check_crossing(ctx)
     Surfs = struct('Vertices', {Vin, Vout}, 'Faces', {Fin, Fout}, 'Label', {'brain', 'scalp'});
     [isOk, errMsg] = bst_gmsh('CheckSurfaces', Surfs);
     assert(~isOk && ~isempty(strfind(errMsg, 'intersect')), ['Intersecting surfaces accepted: ' errMsg]);
-    % Touching surfaces (shared vertices) are not intersecting
+    % Surfaces sharing a vertex are not strictly nested
     Surfs = GetSphereSurfs([0.07, 0.08], {'brain', 'scalp'});
     Surfs(2).Vertices(1,:) = Surfs(1).Vertices(1,:);
     [isOk, errMsg] = bst_gmsh('CheckSurfaces', Surfs);
-    assert(isempty(strfind(errMsg, 'intersect')), ['Touching surfaces reported as intersecting: ' errMsg]);
+    assert(~isOk && ~isempty(strfind(errMsg, 'not inside')), ['Surfaces sharing a vertex accepted: ' errMsg]);
+    % Vertex of the outer surface touching the inside of a face of the inner surface
+    [Vout, Fout] = bst_gmsh('Sphere', 0.09, 642);
+    dir = Vout(1,:) / norm(Vout(1,:));
+    for iFace = 1:size(Fin, 1)
+        V0 = Vin(Fin(iFace,1),:);
+        e1 = Vin(Fin(iFace,2),:) - V0;
+        e2 = Vin(Fin(iFace,3),:) - V0;
+        h = cross(dir, e2);
+        f = 1 / dot(e1, h);
+        u = f * dot(-V0, h);
+        q = cross(-V0, e1);
+        v = f * dot(dir, q);
+        t = f * dot(e2, q);
+        if (u > 0.1) && (v > 0.1) && (u + v < 0.9) && (t > 0)
+            Vout(1,:) = t * dir;
+            break;
+        end
+    end
+    assert(abs(norm(Vout(1,:)) - 0.07) < 0.002, 'Test setup: no inner face found on the ray.');
+    Surfs = struct('Vertices', {Vin, Vout}, 'Faces', {Fin, Fout}, 'Label', {'brain', 'scalp'});
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', Surfs);
+    assert(~isOk && ~isempty(strfind(errMsg, 'intersect')), ['Touching surfaces accepted: ' errMsg]);
 end
 
 
