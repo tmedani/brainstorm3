@@ -2010,8 +2010,13 @@ function [isOk, errMsg, PlugDesc] = Install(PlugName, isInteractive, minVersion,
                 else
                     curdir = pwd;
                     cd(PlugPath);
-                    system(['tar -xf ' pkgFile]);
+                    [status, result] = system(['tar -xf "' pkgFile '"']);
                     cd(curdir);
+                    if (status ~= 0)
+                        errMsg = ['Impossible to extract ' PlugName ':' 10 result];
+                        bst_progress('removeimage');
+                        return;
+                    end
                 end
         end
         file_delete(pkgFile, 1, 3);
