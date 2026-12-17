@@ -514,21 +514,33 @@ function [node, elem, TissueLabels, Q, MshFile] = MeshSurfaces(Surfs, OPTIONS)
 
     % ===== WRITE SURFACES =====
     RemeshWarnings = {};
+    RemeshSurfs = Surfs;
+    StlFiles = cell(1, nLayers);
     for i = 1:nLayers
-        StlFile = bst_fullfile(TmpDir, sprintf('surf%d.stl', i));
-        bst_gmsh('WriteStl', StlFile, Surfs(i).Vertices, Surfs(i).Faces);
+        StlFiles{i} = bst_fullfile(TmpDir, sprintf('surf%d.stl', i));
+        bst_gmsh('WriteStl', StlFiles{i}, Surfs(i).Vertices, Surfs(i).Faces);
         % Remesh the surface: interface between layers i and i+1 uses the smallest of the two sizes
         if OPTIONS.Remesh
             SurfSize = min(LayerSizes(i:min(i+1, nLayers)));
             try
-                [Vertices, Faces, strWarning] = RemeshStl(StlFile, SurfSize, OPTIONS.FeatureAngle);
-                bst_gmsh('WriteStl', StlFile, Vertices, Faces);
+                [RemeshSurfs(i).Vertices, RemeshSurfs(i).Faces, strWarning] = RemeshStl(StlFiles{i}, SurfSize, OPTIONS.FeatureAngle);
             catch e
-                strWarning = sprintf('Surface "%s" could not be remeshed with gmsh: the original surface was used.', Surfs(i).Label);
+                strWarning = sprintf('Surface "%s" could not be remeshed with gmsh, the original surface was used: %s', Surfs(i).Label, strtok(e.message, char(10)));
             end
             if ~isempty(strWarning)
                 RemeshWarnings{end+1} = strrep(strWarning, sprintf('"surf%d"', i), ['"' Surfs(i).Label '"']);
             end
+        end
+    end
+    % Surfaces remeshed independently can intersect where the layers are thin: use the original surfaces
+    if OPTIONS.Remesh
+        [isOk, errMsg] = bst_gmsh('CheckSurfaces', RemeshSurfs);
+        if isOk
+            for i = 1:nLayers
+                bst_gmsh('WriteStl', StlFiles{i}, RemeshSurfs(i).Vertices, RemeshSurfs(i).Faces);
+            end
+        else
+            RemeshWarnings{end+1} = ['The remeshed surfaces intersect, the original surfaces were used: ' errMsg];
         end
     end
 

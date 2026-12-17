@@ -146,9 +146,9 @@ end
 %% ===== TEST LIST =====
 function AllTests = GetTestList()
     AllTests = {'protocol_guard', 'install', 'run_spaces', 'run_error', 'startup_error', ...
-                'stl_roundtrip', 'check_surfaces', 'read_msh', 'orientation_quality', ...
+                'stl_roundtrip', 'check_surfaces', 'check_crossing', 'read_msh', 'orientation_quality', ...
                 'mesh_spheres', 'tissue_sizes', 'graded_refine', 'algorithms', 'reject_bad_input', ...
-                'missing_layer', 'export_msh', 'order2', ...
+                'missing_layer', 'remesh_crossing', 'export_msh', 'order2', ...
                 'compute_db', 'process_pipeline', 'parse_tissue_sizes', ...
                 'remesh_surface', 'refine_fem', 'refine_reject_nonnested', ...
                 'refine_factor', 'refine_tissue_order', 'refine_reject_hexa', ...
@@ -244,6 +244,26 @@ function test_startup_error(ctx)
     % Normal gmsh errors are not startup errors
     assert(isempty(bst_gmsh('GetStartupError', 1, 'Error   : Wrong topology of boundary mesh for parametrization')), 'gmsh error reported as a startup error.');
     assert(isempty(bst_gmsh('GetStartupError', 0, '')), 'Success reported as a startup error.');
+end
+
+
+%% ===== TEST: INTERSECTING SURFACES WITH ALL THEIR VERTICES ON THE CORRECT SIDE =====
+function test_check_crossing(ctx)
+    % Inner sphere, rotated so that none of its vertices is on the radial line of the spike
+    [Vin, Fin] = bst_gmsh('Sphere', 0.07, 162);
+    a = 0.3;
+    Vin = Vin * [cos(a) -sin(a) 0; sin(a) cos(a) 0; 0 0 1];
+    % Outer sphere with one vertex pulled inwards through the inner sphere
+    [Vout, Fout] = bst_gmsh('Sphere', 0.09, 642);
+    Vout(1,:) = Vout(1,:) / norm(Vout(1,:)) * 0.05;
+    Surfs = struct('Vertices', {Vin, Vout}, 'Faces', {Fin, Fout}, 'Label', {'brain', 'scalp'});
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', Surfs);
+    assert(~isOk && ~isempty(strfind(errMsg, 'intersect')), ['Intersecting surfaces accepted: ' errMsg]);
+    % Touching surfaces (shared vertices) are not intersecting
+    Surfs = GetSphereSurfs([0.07, 0.08], {'brain', 'scalp'});
+    Surfs(2).Vertices(1,:) = Surfs(1).Vertices(1,:);
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', Surfs);
+    assert(isempty(strfind(errMsg, 'intersect')), ['Touching surfaces reported as intersecting: ' errMsg]);
 end
 
 
@@ -416,6 +436,23 @@ function test_missing_layer(ctx)
     % gmsh can still mesh a very thin layer: the problem must be reported in the warnings
     [node, elem, TissueLabels, Q] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
     assert(~isempty(Q.Warnings) && any(~cellfun(@isempty, strfind(Q.Warnings, 'skull'))), 'Thin skull layer not reported in the warnings.');
+end
+
+%% ===== TEST: REMESHED SURFACES THAT INTERSECT ARE REPLACED WITH THE ORIGINAL SURFACES =====
+function test_remesh_crossing(ctx)
+    % Two very close interfaces (0.15 mm) with different vertex positions, remeshed independently with large elements
+    Surfs = GetSphereSurfs([0.08, 0.08015, 0.09], {'brain', 'skull', 'scalp'});
+    [Surfs(1).Vertices, Surfs(1).Faces] = bst_gmsh('Sphere', 0.08, 2562);
+    [Surfs(2).Vertices, Surfs(2).Faces] = bst_gmsh('Sphere', 0.08015, 2562);
+    a = 0.3;
+    Surfs(1).Vertices = Surfs(1).Vertices * [cos(a) -sin(a) 0; sin(a) cos(a) 0; 0 0 1];
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', Surfs);
+    assert(isOk, ['Input surfaces should be valid: ' errMsg]);
+    OPTIONS = GetFastOptions();
+    OPTIONS.LayerSizes = [12, 12, 12];
+    [node, elem, TissueLabels, Q] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+    assert(isequal(unique(elem(:,5))', 1:3), 'Missing tissues.');
+    assert(any(~cellfun(@isempty, strfind(Q.Warnings, 'intersect'))), ['No warning about intersecting remeshed surfaces: ' strjoin(Q.Warnings, ' | ')]);
 end
 
 %% ===== TEST: EXPORT MSH =====
