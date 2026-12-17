@@ -72,8 +72,10 @@ Interactive (right-click in the database explorer):
       number of elements.
   - Generate FEM mesh > method "Gmsh": opens the same window.
   - Any surface > Remesh with gmsh...: regular surface at a given element size.
-  - FEM mesh > Refine with gmsh...: re-mesh with smaller elements
-    (nested-shell meshes only; DTI conductivity tensors are not kept).
+  - FEM mesh > Refine with gmsh...: re-mesh with a factor applied to the
+    current element size of each tissue (0.5 = elements twice smaller).
+    Tetrahedral, nested-shell meshes only, in any tissue order; DTI
+    conductivity tensors are not kept.
 
 Script (process "Generate FEM mesh (gmsh)"):
   bst_process('CallProcess', 'process_fem_mesh_gmsh', [], [], ...
@@ -83,11 +85,14 @@ Script (process "Generate FEM mesh (gmsh)"):
       'remesh',      1, ...                                % Remesh the input surfaces
       'algorithm',   'hxt', ...                            % 'hxt', 'delaunay' or 'frontal'
       'exportmsh',   0);                                   % Also save the .msh file
-Or the existing process "Generate FEM mesh" with 'method', 'gmsh'.
+Or the existing process "Generate FEM mesh" with 'method', 'gmsh' (this
+process requires a T1 MRI in the subject, as for the other methods).
 
 Inputs: closed, nested surfaces (each surface strictly inside the next one),
 e.g. the output of "Generate BEM surfaces". Intersecting surfaces are
 rejected with an explicit message: use iso2mesh-2026 or brain2mesh for them.
+If the remeshed surfaces intersect (very thin layers), the original surfaces
+are used and a warning is displayed.
 
 
 DEFAULT OPTIONS AND CHOICES
