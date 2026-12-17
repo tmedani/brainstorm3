@@ -389,9 +389,12 @@ function NewFem = RefineFem(FemFile, OPTIONS)
         error(['FEM mesh not found in the database: ' FemFile]);
     end
     FemMat = load(file_fullpath(FemFile));
-    % Ask options: factor applied to the default sizes
+    if (size(FemMat.Elements, 2) ~= 4)
+        error('Refine with gmsh supports tetrahedral meshes only.');
+    end
+    % Ask options: factor applied to the current element size of each tissue
     if isInteractive
-        res = java_dialog('input', 'Factor applied to the default element sizes (0.5 = elements twice smaller):', 'Refine with gmsh', [], '0.5');
+        res = java_dialog('input', 'Factor applied to the current element size of each tissue (0.5 = elements twice smaller):', 'Refine with gmsh', [], '0.5');
         if isempty(res)
             return;
         end
@@ -400,18 +403,33 @@ function NewFem = RefineFem(FemFile, OPTIONS)
             bst_error('Invalid factor.', 'Refine with gmsh', 0);
             return;
         end
-        OPTIONS = GetDefaultOptions();
-        OPTIONS.GlobalSize = OPTIONS.GlobalSize * factor;
-        for f = fieldnames(OPTIONS.TissueSizes)'
-            OPTIONS.TissueSizes.(f{1}) = OPTIONS.TissueSizes.(f{1}) * factor;
+        OPTIONS = struct('RefineFactor', factor);
+    end
+    OPTIONS = struct_copy_fields(OPTIONS, GetDefaultOptions(), 0);
+    % Order the tissues from inner to outer: maximum distance of their nodes to the center of the mesh
+    nTissue = length(FemMat.TissueLabels);
+    Center = mean(FemMat.Vertices, 1);
+    rMax = zeros(1, nTissue);
+    for t = 1:nTissue
+        iNodes = unique(FemMat.Elements(FemMat.Tissue == t, :));
+        if ~isempty(iNodes)
+            rMax(t) = max(sqrt(sum(bsxfun(@minus, FemMat.Vertices(iNodes,:), Center).^2, 2)));
         end
     end
-    % Outer boundary of each tissue (union of tissues 1..t)
-    nTissue = length(FemMat.TissueLabels);
+    [tmp, iOrder] = sort(rMax);
+    % Outer boundary of each tissue (union of the tissue and all the tissues inside it)
     Surfs = repmat(struct('Vertices', [], 'Faces', [], 'Label', ''), 1, nTissue);
-    for t = 1:nTissue
-        [Surfs(t).Vertices, Surfs(t).Faces] = GetBoundarySurface(FemMat.Vertices, FemMat.Elements(FemMat.Tissue <= t, :));
-        Surfs(t).Label = FemMat.TissueLabels{t};
+    for k = 1:nTissue
+        [Surfs(k).Vertices, Surfs(k).Faces] = GetBoundarySurface(FemMat.Vertices, FemMat.Elements(ismember(FemMat.Tissue, iOrder(1:k)), :));
+        Surfs(k).Label = FemMat.TissueLabels{iOrder(k)};
+    end
+    % Element sizes: factor applied to the current mean edge length of each tissue
+    % (the mean edge length of the gmsh meshes is about 1.3 times the requested size)
+    if ~isempty(OPTIONS.RefineFactor)
+        Q = bst_gmsh('MeshQuality', FemMat.Vertices, [FemMat.Elements, FemMat.Tissue]);
+        MeanEdge = zeros(1, nTissue) + mean([Q.Tissue.MeanEdge]);
+        MeanEdge([Q.Tissue.Label]) = [Q.Tissue.MeanEdge];
+        OPTIONS.LayerSizes = MeanEdge(iOrder) .* 1000 .* OPTIONS.RefineFactor ./ 1.3;
     end
     [isOk, errMsg] = bst_gmsh('CheckSurfaces', Surfs);
     if ~isOk
@@ -436,7 +454,7 @@ function NewFem = RefineFem(FemFile, OPTIONS)
     NewMat.Elements     = elem(:,1:4);
     NewMat.Tissue       = elem(:,5);
     NewMat.TissueLabels = TissueLabels;
-    NewMat = bst_history('add', NewMat, 'process_fem_mesh_gmsh', GetHistoryOptions(struct_copy_fields(OPTIONS, GetDefaultOptions(), 0), {file_short(FemFile)}));
+    NewMat = bst_history('add', NewMat, 'process_fem_mesh_gmsh', GetHistoryOptions(OPTIONS, {file_short(FemFile)}));
     NewFullFile = file_unique(bst_fullfile(bst_fileparts(file_fullpath(FemFile)), sprintf('tess_fem_gmsh_%dV.mat', size(node,1))));
     bst_save(NewFullFile, NewMat, 'v7');
     db_add_surface(iSubject, NewFullFile, NewMat.Comment);
@@ -467,6 +485,7 @@ function OPTIONS = GetDefaultOptions()
         'NumThreads',      feature('numcores'), ... % Number of threads
         'TissueLabels',    {{}}, ...           % Compute: Labels replacing the default tissue labels (sorted inner to outer)
         'LayerSizes',      [], ...             % Element size of each layer (mm), replaces TissueSizes if not empty
+        'RefineFactor',    [], ...             % RefineFem: factor applied to the current mean edge length of each tissue
         'ExportMsh',       0, ...              % Keep a copy of the .msh file
         'KeepTmp',         0);                 % Keep the temporary folder (debugging)
 end
@@ -614,6 +633,7 @@ function sHist = GetHistoryOptions(OPTIONS, SurfFiles)
     sHist = OPTIONS;
     sHist.TissueSizes = FormatTissueSizes(OPTIONS.TissueSizes);
     sHist.RefineVertices = size(OPTIONS.RefineVertices, 1);
+    sHist.LayerSizes = num2str(OPTIONS.LayerSizes, '%g ');
     sHist.Surfaces = SurfFiles;
     sHist = rmfield(sHist, 'KeepTmp');
 end

@@ -151,6 +151,7 @@ function AllTests = GetTestList()
                 'missing_layer', 'export_msh', 'order2', ...
                 'compute_db', 'process_pipeline', 'parse_tissue_sizes', ...
                 'remesh_surface', 'refine_fem', 'refine_reject_nonnested', ...
+                'refine_factor', 'refine_tissue_order', 'refine_reject_hexa', ...
                 'estimate_elements', 'tissue_labels_override', 'panel_smoke', ...
                 'remesh_head_surface', 'fem_mesh_method', 'real_head_vs_iso2mesh'};
 end
@@ -514,6 +515,56 @@ function test_refine_fem(ctx)
     assert(size(NewMat.Elements, 1) > size(FemMat.Elements, 1), 'The refined mesh does not have more elements.');
     assert(isequal(NewMat.TissueLabels, FemMat.TissueLabels), 'Tissue labels changed.');
     assert(isequal(unique(NewMat.Tissue)', 1:3), 'Wrong tissue indices in the refined mesh.');
+end
+
+%% ===== TEST: REFINE BY A FACTOR OF THE CURRENT ELEMENT SIZE =====
+function test_refine_factor(ctx)
+    [iSubject, SurfFiles] = CreateSphereSubject('SpheresRefineFactor');
+    FemFile = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles, GetFastOptions(), 0);
+    FemMat = load(file_fullpath(FemFile));
+    NewFem = process_fem_mesh_gmsh('RefineFem', FemFile, struct('RefineFactor', 0.6));
+    NewMat = load(file_fullpath(NewFem));
+    Q0 = bst_gmsh('MeshQuality', FemMat.Vertices, [FemMat.Elements, FemMat.Tissue]);
+    Q1 = bst_gmsh('MeshQuality', NewMat.Vertices, [NewMat.Elements, NewMat.Tissue]);
+    for t = 1:3
+        ratio = Q1.Tissue(t).MeanEdge / Q0.Tissue(t).MeanEdge;
+        assert((ratio > 0.4) && (ratio < 0.8), sprintf('Tissue %d: edge ratio %.2f (expected about 0.6).', t, ratio));
+    end
+end
+
+%% ===== TEST: REFINE A MESH WITH TISSUES NUMBERED FROM OUTSIDE TO INSIDE =====
+function test_refine_tissue_order(ctx)
+    [iSubject, SurfFiles] = CreateSphereSubject('SpheresRefineOrder');
+    FemFile = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles, GetFastOptions(), 0);
+    % Reverse the tissue numbering: 1=scalp, 2=skull, 3=brain
+    FemMat = load(file_fullpath(FemFile));
+    FemMat.Tissue = 4 - FemMat.Tissue;
+    FemMat.TissueLabels = FemMat.TissueLabels(end:-1:1);
+    FemMat.Comment = 'FEM reversed';
+    RevFile = bst_fullfile(bst_fileparts(file_fullpath(FemFile)), 'tess_fem_reversed.mat');
+    bst_save(RevFile, FemMat, 'v7');
+    db_add_surface(iSubject, RevFile, FemMat.Comment);
+    NewFem = process_fem_mesh_gmsh('RefineFem', file_short(RevFile), struct('RefineFactor', 1));
+    NewMat = load(file_fullpath(NewFem));
+    assert(isequal(sort(NewMat.TissueLabels), sort(FemMat.TissueLabels)), 'Tissue labels changed.');
+    % The innermost tissue (closest to the center) must be the brain
+    c = (NewMat.Vertices(NewMat.Elements(:,1),:) + NewMat.Vertices(NewMat.Elements(:,2),:) + NewMat.Vertices(NewMat.Elements(:,3),:) + NewMat.Vertices(NewMat.Elements(:,4),:)) / 4;
+    r = sqrt(sum(c.^2, 2));
+    [tmp, iMin] = min(r);
+    assert(strcmp(NewMat.TissueLabels{NewMat.Tissue(iMin)}, 'brain'), 'Wrong tissue at the center of the refined mesh.');
+end
+
+%% ===== TEST: REFINE REJECTS HEXAHEDRAL MESHES =====
+function test_refine_reject_hexa(ctx)
+    [iSubject, SurfFiles] = CreateSphereSubject('SpheresRefineHexa');
+    FemFile = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles, GetFastOptions(), 0);
+    FemMat = load(file_fullpath(FemFile));
+    FemMat.Elements = [FemMat.Elements, FemMat.Elements];
+    FemMat.Comment = 'FEM hexa';
+    HexFile = bst_fullfile(bst_fileparts(file_fullpath(FemFile)), 'tess_fem_hexa.mat');
+    bst_save(HexFile, FemMat, 'v7');
+    db_add_surface(iSubject, HexFile, FemMat.Comment);
+    AssertError(@() process_fem_mesh_gmsh('RefineFem', file_short(HexFile), struct('RefineFactor', 1)), 'tetrahedral');
 end
 
 %% ===== TEST: REFINE REJECTS NON-NESTED MESHES =====
