@@ -345,6 +345,10 @@ function test_orientation_quality(ctx)
     assert(all(Q.Volume > 0), 'Negative volumes after FixOrientation.');
     assert(all(abs(Q.Gamma - 1) < 1e-9), 'Quality of a regular tetrahedron is not 1.');
     assert(Q.Tissue(1).nElem == 2, 'Wrong number of elements per tissue.');
+    % Flat element (four coplanar nodes): cannot be fixed, must be rejected
+    node(5,:) = (node(1,:) + node(2,:) + node(3,:)) / 3;
+    elem(3,:) = [1 2 3 5 1];
+    AssertError(@() bst_gmsh('FixOrientation', node, elem), 'null volume');
 end
 
 

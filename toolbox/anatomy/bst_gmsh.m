@@ -385,8 +385,14 @@ end
 
 %% ===== FIX ORIENTATION =====
 % Swap two nodes of the tetrahedra with a negative volume
+% Tetrahedra with a null volume (flat elements) cannot be fixed: error
 function elem = FixOrientation(node, elem)
-    iNeg = find(GetTetraVolume(node, elem) < 0);
+    vol = GetTetraVolume(node, elem);
+    nFlat = nnz(abs(vol) <= 1e-9 * median(abs(vol)));
+    if (nFlat > 0)
+        error('The mesh contains %d tetrahedra with a null volume (flat elements): try a smaller element size or another 3D algorithm.', nFlat);
+    end
+    iNeg = find(vol < 0);
     elem(iNeg, [3 4]) = elem(iNeg, [4 3]);
 end
 
