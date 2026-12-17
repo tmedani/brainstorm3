@@ -4,7 +4,8 @@ function test_gmsh(TestDir, TestNames)
 % USAGE:  test_gmsh(TestDir, TestNames='all')
 %
 % INPUTS:
-%    - TestDir   : Folder where the test database is created (deleted and re-created)
+%    - TestDir   : Folder where the test database is created, in sub-folder "brainstorm_db_test_gmsh"
+%                  (deleted and re-created at each run, only if it was created by test_gmsh)
 %    - TestNames : Name or cell array of names of tests to run (without the "test_" prefix), or 'all'
 %
 % EXAMPLE (headless):
@@ -56,11 +57,7 @@ if ~isfolder(TestDir)
     mkdir(TestDir);
 end
 BrainstormHomeDir = fileparts(fileparts(fileparts(which(mfilename))));
-BrainstormDbDir = fullfile(TestDir, 'brainstorm_db');
-if isfolder(BrainstormDbDir)
-    rmdir(BrainstormDbDir, 's');
-end
-mkdir(BrainstormDbDir);
+BrainstormDbDir = PrepareDbDir(TestDir);
 % Start Brainstorm without GUI, if it is not already running
 % The user preferences (brainstorm.mat: database folder, list of protocols) are restored at the end
 isStarted = ~brainstorm('status');
@@ -107,6 +104,24 @@ end
 end
 
 
+%% ===== PREPARE DATABASE FOLDER =====
+% Creates an empty folder TestDir/brainstorm_db_test_gmsh for the test database
+% An existing folder is deleted only if it contains the marker file created by this function
+function DbDir = PrepareDbDir(TestDir)
+    DbDir = fullfile(TestDir, 'brainstorm_db_test_gmsh');
+    MarkerFile = fullfile(DbDir, 'test_gmsh_database.txt');
+    if isfolder(DbDir)
+        if ~exist(MarkerFile, 'file')
+            error(['Folder not created by test_gmsh, it is not deleted: ' DbDir 10 'Select another test folder.']);
+        end
+        rmdir(DbDir, 's');
+    end
+    mkdir(DbDir);
+    fid = fopen(MarkerFile, 'w');
+    fprintf(fid, 'Temporary database created by test_gmsh.m: deleted at the next run.\n');
+    fclose(fid);
+end
+
 %% ===== IS TEST PROTOCOL =====
 % Returns 1 if the protocol does not exist or if its folders are inside the test database folder
 function isTest = IsTestProtocol(ProtocolName, DbDir)
@@ -145,7 +160,7 @@ end
 
 %% ===== TEST LIST =====
 function AllTests = GetTestList()
-    AllTests = {'protocol_guard', 'install', 'run_spaces', 'run_error', 'startup_error', ...
+    AllTests = {'db_guard', 'protocol_guard', 'install', 'run_spaces', 'run_error', 'startup_error', ...
                 'stl_roundtrip', 'check_surfaces', 'check_crossing', 'read_msh', 'orientation_quality', ...
                 'mesh_spheres', 'tissue_sizes', 'graded_refine', 'algorithms', 'reject_bad_input', ...
                 'missing_layer', 'remesh_crossing', 'export_msh', 'order2', ...
@@ -187,6 +202,27 @@ function test_parse_tissue_sizes(ctx)
     end
 end
 
+%% ===== TEST: A DATABASE FOLDER NOT CREATED BY THE TESTS IS NEVER DELETED =====
+function test_db_guard(ctx)
+    GuardDir = fullfile(ctx.TestDir, 'db_guard');
+    if isfolder(GuardDir)
+        rmdir(GuardDir, 's');
+    end
+    % Existing folder with user data: error, data kept
+    UserFile = fullfile(GuardDir, 'brainstorm_db_test_gmsh', 'Protocol01', 'data.mat');
+    mkdir(fileparts(UserFile));
+    fid = fopen(UserFile, 'w'); fclose(fid);
+    AssertError(@() PrepareDbDir(GuardDir), 'not created by test_gmsh');
+    assert(exist(UserFile, 'file') == 2, 'User data deleted.');
+    % Folder created by the tests: emptied and re-created
+    rmdir(GuardDir, 's');
+    DbDir = PrepareDbDir(GuardDir);
+    fid = fopen(fullfile(DbDir, 'old.mat'), 'w'); fclose(fid);
+    DbDir = PrepareDbDir(GuardDir);
+    assert(isfolder(DbDir) && ~exist(fullfile(DbDir, 'old.mat'), 'file'), 'Test database folder not re-created.');
+    rmdir(GuardDir, 's');
+end
+
 %% ===== TEST: AN EXISTING PROTOCOL OUTSIDE OF THE TEST FOLDER IS NEVER DELETED =====
 function test_protocol_guard(ctx)
     OtherDbDir = fullfile(ctx.TestDir, 'other_db');
@@ -195,7 +231,7 @@ function test_protocol_guard(ctx)
     end
     gui_brainstorm('CreateProtocol', 'TestGmshGuard', 0, 0, OtherDbDir);
     cleanGuard = onCleanup(@() gui_brainstorm('DeleteProtocol', 'TestGmshGuard'));
-    assert(~IsTestProtocol('TestGmshGuard', fullfile(ctx.TestDir, 'brainstorm_db')), 'Protocol outside of the test folder considered as a test protocol.');
+    assert(~IsTestProtocol('TestGmshGuard', fullfile(ctx.TestDir, 'brainstorm_db_test_gmsh')), 'Protocol outside of the test folder considered as a test protocol.');
     assert(IsTestProtocol('TestGmshGuard', OtherDbDir), 'Protocol inside the test folder not recognized.');
     assert(IsTestProtocol('DoesNotExist', OtherDbDir), 'Missing protocol should be safe to create.');
 end

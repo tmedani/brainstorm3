@@ -112,5 +112,8 @@ DEFAULT OPTIONS AND CHOICES
 TESTS
 -----
   test_gmsh('C:/tmp/test_gmsh', 'all')
-Creates a temporary database in the given folder. Your Brainstorm preferences
-(database folder, list of protocols) are restored at the end.
+Creates a temporary database in the sub-folder "brainstorm_db_test_gmsh" of the
+given folder. This sub-folder is deleted at the next run only if it was created
+by test_gmsh; the tests stop if a protocol named "TestGmsh" exists elsewhere.
+Your Brainstorm preferences (database folder, list of protocols) are restored
+at the end.
