@@ -183,10 +183,14 @@ function test_install(ctx)
     assert(isOk, ['Plugin installation failed: ' errMsg]);
     exe = bst_gmsh('GetExe');
     assert(exist(exe, 'file') == 2, ['gmsh executable not found: ' exe]);
+    PlugDesc = bst_plugin('GetSupported', 'gmsh');
     ver = bst_gmsh('Version');
-    assert(~isempty(regexp(ver, '^\d+\.\d+\.\d+', 'once')), ['Unexpected gmsh version: ' ver]);
+    assert(strcmp(strtrim(ver), PlugDesc.Version), ['Installed gmsh version ' ver ' instead of ' PlugDesc.Version '.']);
+    % Native binaries: downloaded by the compiled version too (not bundled), test file found in the plugin folders
+    assert(PlugDesc.CompiledStatus == 1, 'gmsh must be downloaded at runtime by the compiled Brainstorm (CompiledStatus=1).');
+    assert(~isempty(strfind(which(PlugDesc.TestFile), [filesep 'plugins' filesep 'gmsh' filesep])), ['Test file not found in the plugin: ' PlugDesc.TestFile]);
     % Brainstorm readme displayed after installation (requirements, usage)
-    ReadmeFile = bst_plugin('GetReadmeFile', bst_plugin('GetSupported', 'gmsh'));
+    ReadmeFile = bst_plugin('GetReadmeFile', PlugDesc);
     assert(~isempty(strfind(ReadmeFile, 'gmsh_readme.txt')), ['Wrong readme file: ' ReadmeFile]);
 end
 

@@ -178,21 +178,21 @@ function errMsg = GetStartupError(status, log)
         errMsg = ['gmsh could not start: "' libName{1} '" could not be loaded.' 10 10 ...
                   'If macOS blocked the downloaded files, remove the quarantine flag, then try again:' 10 ...
                   '  xattr -dr com.apple.quarantine "' bst_fullfile(bst_get('UserPluginsDir'), 'gmsh') '"' 10 ...
-                  'Otherwise, reinstall the plugin: bst_plugin(''Install'', ''gmsh'', 1)' strHelp];
+                  'Otherwise, reinstall the plugin: bst_plugin(''Uninstall'', ''gmsh''); bst_plugin(''Install'', ''gmsh'', 1)' strHelp];
         return;
     end
     % Windows: DLL not found (STATUS_DLL_NOT_FOUND = 0xC0000135) or not a valid image
     if ispc || (status == -1073741515)
         if any(status == [-1073741515, -1073741701, 3221225781, 3221225595])
             errMsg = ['gmsh could not start: the DLL gmsh-4.15.dll could not be loaded.' 10 ...
-                      'Reinstall the plugin: bst_plugin(''Install'', ''gmsh'', 1)' strHelp];
+                      'Reinstall the plugin: bst_plugin(''Uninstall'', ''gmsh''); bst_plugin(''Install'', ''gmsh'', 1)' strHelp];
         end
         return;
     end
     % Unix: binary not found or not executable
     if any(status == [126, 127])
         errMsg = ['gmsh could not start (status ' num2str(status) '): the binary is missing or not executable.' 10 ...
-                  'Reinstall the plugin: bst_plugin(''Install'', ''gmsh'', 1)' 10 10 'gmsh output:' 10 strtrim(log) strHelp];
+                  'Reinstall the plugin: bst_plugin(''Uninstall'', ''gmsh''); bst_plugin(''Install'', ''gmsh'', 1)' 10 10 'gmsh output:' 10 strtrim(log) strHelp];
     end
 end
 

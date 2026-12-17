@@ -185,14 +185,21 @@ function PlugDesc = GetSupported(SelPlug, UserDefVerbose)
     PlugDesc(end).Category       = 'Anatomy';
     PlugDesc(end).AutoUpdate     = 0;
     switch(OsType)
-        case 'linux64',  PlugDesc(end).URLzip = ['https://gmsh.info/bin/Linux/gmsh-'  PlugDesc(end).Version '-Linux64-sdk.tgz'];
-        case 'mac64',    PlugDesc(end).URLzip = ['https://gmsh.info/bin/MacOSX/gmsh-' PlugDesc(end).Version '-MacOSX-sdk.tgz'];
-        case 'mac64arm', PlugDesc(end).URLzip = ['https://gmsh.info/bin/MacOSX/gmsh-' PlugDesc(end).Version '-MacOSARM-sdk.tgz'];
-        case 'win64',    PlugDesc(end).URLzip = ['https://gmsh.info/bin/Windows/gmsh-' PlugDesc(end).Version '-Windows64-sdk.zip'];
+        case 'linux64'
+            PlugDesc(end).URLzip   = ['https://gmsh.info/bin/Linux/gmsh-' PlugDesc(end).Version '-Linux64-sdk.tgz'];
+            PlugDesc(end).TestFile = ['libgmsh.so.' PlugDesc(end).Version];
+        case 'mac64'
+            PlugDesc(end).URLzip   = ['https://gmsh.info/bin/MacOSX/gmsh-' PlugDesc(end).Version '-MacOSX-sdk.tgz'];
+            PlugDesc(end).TestFile = ['libgmsh.' PlugDesc(end).Version '.dylib'];
+        case 'mac64arm'
+            PlugDesc(end).URLzip   = ['https://gmsh.info/bin/MacOSX/gmsh-' PlugDesc(end).Version '-MacOSARM-sdk.tgz'];
+            PlugDesc(end).TestFile = ['libgmsh.' PlugDesc(end).Version '.dylib'];
+        case 'win64'
+            PlugDesc(end).URLzip   = ['https://gmsh.info/bin/Windows/gmsh-' PlugDesc(end).Version '-Windows64-sdk.zip'];
+            PlugDesc(end).TestFile = 'gmsh.exe';
     end
     PlugDesc(end).URLinfo        = 'https://gmsh.info';
-    PlugDesc(end).TestFile       = 'gmsh.py';
-    PlugDesc(end).CompiledStatus = 2;
+    PlugDesc(end).CompiledStatus = 1;
     PlugDesc(end).LoadFolders    = {'bin', 'lib'};
 
     % === ANATOMY: ISO2MESH ===
