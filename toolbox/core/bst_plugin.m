@@ -192,7 +192,6 @@ function PlugDesc = GetSupported(SelPlug, UserDefVerbose)
     end
     PlugDesc(end).URLinfo        = 'https://gmsh.info';
     PlugDesc(end).TestFile       = 'gmsh.py';
-    PlugDesc(end).ReadmeFile     = 'README.txt';
     PlugDesc(end).CompiledStatus = 2;
     PlugDesc(end).LoadFolders    = {'bin', 'lib'};
 

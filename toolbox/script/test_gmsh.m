@@ -139,6 +139,9 @@ function test_install(ctx)
     assert(exist(exe, 'file') == 2, ['gmsh executable not found: ' exe]);
     ver = bst_gmsh('Version');
     assert(~isempty(regexp(ver, '^\d+\.\d+\.\d+', 'once')), ['Unexpected gmsh version: ' ver]);
+    % Brainstorm readme displayed after installation (requirements, usage)
+    ReadmeFile = bst_plugin('GetReadmeFile', bst_plugin('GetSupported', 'gmsh'));
+    assert(~isempty(strfind(ReadmeFile, 'gmsh_readme.txt')), ['Wrong readme file: ' ReadmeFile]);
 end
 
 %% ===== TEST: PATH WITH SPACES =====
