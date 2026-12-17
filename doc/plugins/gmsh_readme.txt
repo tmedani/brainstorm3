@@ -67,7 +67,8 @@ USAGE
 Interactive (right-click in the database explorer):
   - Selected BEM surfaces > Generate FEM mesh (gmsh)...
       Opens the gmsh window: tissue label and element size of each layer,
-      surface remeshing, graded refinement near a surface, 3D algorithm,
+      surface remeshing, graded refinement near a surface (smaller elements
+      up to a given distance, tissue sizes unchanged beyond it), 3D algorithm,
       optimization, number of threads, preview of the surfaces, estimated
       number of elements.
   - Generate FEM mesh > method "Gmsh": opens the same window.
@@ -80,7 +81,7 @@ Interactive (right-click in the database explorer):
 Script (process "Generate FEM mesh (gmsh)"):
   bst_process('CallProcess', 'process_fem_mesh_gmsh', [], [], ...
       'subjectname', 'Subject01', ...
-      'globalsize',  3.5, ...                              % Default element size (mm)
+      'globalsize',  3.5, ...                              % Element size of the tissues not listed below (mm)
       'tissuesizes', 'brain=3.5, csf=2.5, skull=2.5, scalp=3.5', ...
       'remesh',      1, ...                                % Remesh the input surfaces
       'algorithm',   'hxt', ...                            % 'hxt', 'delaunay' or 'frontal'

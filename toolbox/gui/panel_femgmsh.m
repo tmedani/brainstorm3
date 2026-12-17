@@ -96,9 +96,7 @@ function [bstPanelNew, panelName] = CreatePanel(sInput)  %#ok<DEFNU>
 
     % ===== VOLUME MESH =====
     jPanelVol = gui_river([4,4], [3,15,10,10], 'Volume mesh');
-        gui_component('label', jPanelVol, '', 'Default element size (mm): ', [], [], [], []);
-        jTextGlobal = gui_component('texttime', jPanelVol, 'tab', num2str(OPTIONS.GlobalSize), [], [], [], []);
-        gui_component('label', jPanelVol, 'br', '3D algorithm: ', [], [], [], []);
+        gui_component('label', jPanelVol, '', '3D algorithm: ', [], [], [], []);
         jComboAlg = gui_component('combobox', jPanelVol, 'tab', [], {{'Delaunay', 'HXT (parallel)', 'Frontal'}}, ...
             '<HTML><B>HXT</B>: fastest, fewest flat elements (default)<BR><B>Delaunay</B>: follows the requested sizes and the graded refinement most closely', [], []);
         jComboAlg.setSelectedIndex(find(strcmpi(OPTIONS.Algorithm, {'delaunay', 'hxt', 'frontal'})) - 1);
@@ -141,7 +139,6 @@ function [bstPanelNew, panelName] = CreatePanel(sInput)  %#ok<DEFNU>
                   'jTextRefMin',     jTextRefMin, ...
                   'jTextRefDistMin', jTextRefDistMin, ...
                   'jTextRefDistMax', jTextRefDistMax, ...
-                  'jTextGlobal',     jTextGlobal, ...
                   'jComboAlg',       jComboAlg, ...
                   'jCheckOptim',     jCheckOptim, ...
                   'jCheckNetgen',    jCheckNetgen, ...
@@ -273,7 +270,6 @@ function OPTIONS = GetOptions(ctrl)
     OPTIONS.RefineDistMin  = ReadValue(ctrl.jTextRefDistMin, 'refinement distance');
     OPTIONS.RefineDistMax  = ReadValue(ctrl.jTextRefDistMax, 'refinement distance');
     % Volume mesh
-    OPTIONS.GlobalSize     = ReadValue(ctrl.jTextGlobal, 'default element size');
     AlgList = {'delaunay', 'hxt', 'frontal'};
     OPTIONS.Algorithm      = AlgList{ctrl.jComboAlg.getSelectedIndex() + 1};
     OPTIONS.Optimize       = ctrl.jCheckOptim.isSelected();

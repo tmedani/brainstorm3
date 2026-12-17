@@ -491,9 +491,9 @@ function OPTIONS = GetDefaultOptions()
         'RefineSurfFile',  '', ...             % Graded refinement: surface file (vertices used as refinement points)
         'RefineVertices',  [], ...             % Graded refinement: [N x 3] points in meters (used if RefineSurfFile is empty)
         'RefineMin',       1, ...              % Graded refinement: element size near the points (mm)
-        'RefineMax',       [], ...             % Graded refinement: element size far from the points (mm), empty = GlobalSize
+        'RefineMax',       [], ...             % Graded refinement: element size at RefineDistMax (mm), empty = largest tissue size
         'RefineDistMin',   2, ...              % Graded refinement: distance below which the size is RefineMin (mm)
-        'RefineDistMax',   20, ...             % Graded refinement: distance above which the size is RefineMax (mm)
+        'RefineDistMax',   20, ...             % Graded refinement: distance above which the tissue sizes are not changed (mm)
         'Algorithm',       'hxt', ...          % 3D algorithm: {'hxt', 'delaunay', 'frontal'} (HXT: fastest, fewest flat elements on real heads)
         'Optimize',        1, ...              % Optimize the tetrahedra with gmsh
         'OptimizeNetgen',  0, ...              % Optimize the tetrahedra with Netgen
@@ -517,6 +517,11 @@ function [node, elem, TissueLabels, Q, MshFile] = MeshSurfaces(Surfs, OPTIONS)
     errMsg = CheckLabels(TissueLabels);
     if ~isempty(errMsg)
         error(errMsg);
+    end
+    if ~isempty(OPTIONS.RefineVertices) || ~isempty(OPTIONS.RefineSurfFile)
+        if ~(OPTIONS.RefineMin > 0) || ~(OPTIONS.RefineDistMin >= 0) || ~(OPTIONS.RefineDistMax > OPTIONS.RefineDistMin)
+            error('Graded refinement: the minimum size must be positive and the maximum distance larger than the minimum distance.');
+        end
     end
     LayerSizes = GetLayerSizes(TissueLabels, OPTIONS);
     % Check the input surfaces before calling gmsh
@@ -782,7 +787,7 @@ function WriteMeshGeo(GeoFile, nLayers, LayerSizes, RefinePoints, OPTIONS)
     if ~isempty(RefinePoints)
         RefineMax = OPTIONS.RefineMax;
         if isempty(RefineMax)
-            RefineMax = OPTIONS.GlobalSize;
+            RefineMax = max(LayerSizes);
         end
         iPt0 = 100000;
         for k = 1:size(RefinePoints, 1)
@@ -792,6 +797,8 @@ function WriteMeshGeo(GeoFile, nLayers, LayerSizes, RefinePoints, OPTIONS)
         geo{end+1} = sprintf('Field[%d] = Distance; Field[%d].PointsList = {%d:%d};', iDist, iDist, iPt0 + 1, iPt0 + size(RefinePoints,1));
         geo{end+1} = sprintf('Field[%d] = Threshold; Field[%d].InField = %d; Field[%d].SizeMin = %g; Field[%d].SizeMax = %g; Field[%d].DistMin = %g; Field[%d].DistMax = %g;', ...
                              iDist + 1, iDist + 1, iDist, iDist + 1, OPTIONS.RefineMin, iDist + 1, RefineMax, iDist + 1, OPTIONS.RefineDistMin, iDist + 1, OPTIONS.RefineDistMax);
+        % Beyond DistMax: no constraint from this field (the element size of each tissue applies)
+        geo{end+1} = sprintf('Field[%d].StopAtDistMax = 1;', iDist + 1);
         iFields = [iFields, iDist + 1];
     end
     iMin = max(iFields) + 1;

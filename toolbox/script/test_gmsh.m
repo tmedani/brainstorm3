@@ -162,7 +162,7 @@ end
 function AllTests = GetTestList()
     AllTests = {'db_guard', 'protocol_guard', 'install', 'run_spaces', 'run_error', 'startup_error', ...
                 'stl_roundtrip', 'check_surfaces', 'check_crossing', 'read_msh', 'orientation_quality', ...
-                'mesh_spheres', 'tissue_sizes', 'graded_refine', 'algorithms', 'reject_bad_input', ...
+                'mesh_spheres', 'tissue_sizes', 'graded_refine', 'graded_refine_far', 'algorithms', 'reject_bad_input', ...
                 'missing_layer', 'remesh_crossing', 'export_msh', 'order2', ...
                 'compute_db', 'process_pipeline', 'parse_tissue_sizes', ...
                 'mixed_subjects', 'duplicate_labels', ...
@@ -495,6 +495,28 @@ function test_graded_refine(ctx)
     end
 end
 
+%% ===== TEST: GRADED REFINEMENT DOES NOT CHANGE THE ELEMENTS FAR FROM THE POINTS =====
+function test_graded_refine_far(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'});
+    OPTIONS = GetFastOptions();
+    OPTIONS.Algorithm   = 'delaunay';
+    OPTIONS.GlobalSize  = 3;
+    OPTIONS.TissueSizes = struct('brain', 6, 'skull', 6, 'scalp', 10);
+    % Reference: no refinement
+    [node, elem, TissueLabels, Q0] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+    % Refinement around a sphere of radius 50 mm, up to 10 mm: the scalp (80-90 mm) is not affected
+    [OPTIONS.RefineVertices, tmp] = bst_gmsh('Sphere', 0.05, 162);
+    OPTIONS.RefineMin     = 2;
+    OPTIONS.RefineDistMin = 2;
+    OPTIONS.RefineDistMax = 10;
+    [node, elem, TissueLabels, Q1] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+    ratio = Q1.Tissue(3).MeanEdge / Q0.Tissue(3).MeanEdge;
+    assert(ratio > 0.85, sprintf('Scalp elements changed by a refinement 30 mm away: edge ratio %.2f.', ratio));
+    % Invalid distance range
+    OPTIONS.RefineDistMax = 1;
+    AssertError(@() process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS), 'distance');
+end
+
 %% ===== TEST: 3D ALGORITHMS =====
 function test_algorithms(ctx)
     Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'});
@@ -758,9 +780,11 @@ function test_panel_smoke(ctx)
     assert(isequal(OPTIONS.TissueLabels, {'brain', 'skull', 'scalp'}), 'Wrong labels read from the window.');
     assert(isequal(OPTIONS.LayerSizes, [4.5, 2.5, 3.5]), sprintf('Wrong sizes read from the window: %s', num2str(OPTIONS.LayerSizes)));
     assert(strcmp(OPTIONS.Algorithm, 'hxt') && (OPTIONS.Order == 1), 'Wrong default options in the window.');
+    % The sizes of the layers are the only element sizes in the window
+    assert(~isfield(ctrl, 'jTextGlobal'), 'The window still has a default element size field, ignored by the mesher.');
     % Invalid value is rejected
-    ctrl.jTextGlobal.setText('-1');
-    AssertError(@() panel_femgmsh('GetOptions', ctrl), 'default element size');
+    ctrl.jTextSize(2).setText('-1');
+    AssertError(@() panel_femgmsh('GetOptions', ctrl), 'size of layer 2');
 end
 
 
