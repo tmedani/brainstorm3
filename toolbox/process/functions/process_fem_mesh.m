@@ -695,19 +695,21 @@ function [isOk, errMsg] = Compute(iSubject, iMris, isInteractive, OPTIONS)
                 return;
             end
             bst_progress('setpluginlogo', 'gmsh');
-            % Default gmsh options, with a uniform element size if the maximum volume was changed (regular tetrahedron of volume MaxVol)
-            GmshOptions = process_fem_mesh_gmsh('GetDefaultOptions');
-            if (OPTIONS.MaxVol ~= 0.1)
-                GmshOptions.LayerSizes = repmat((6 * sqrt(2) * OPTIONS.MaxVol * 1000) ^ (1/3), 1, length(Surfs));
-            end
-            % Generate mesh
+            % Generate mesh with the default gmsh options (element sizes: process "Generate FEM mesh (gmsh)")
             try
-                [node, elem, TissueLabels] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, GmshOptions);
+                [node, elem, TissueLabels, Q] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, process_fem_mesh_gmsh('GetDefaultOptions'));
             catch e
                 errMsg = e.message;
                 return;
             end
             OPTIONS.MeshType = 'tetrahedral';
+            % Warnings (returned with isOk=1)
+            if (OPTIONS.MaxVol ~= 0.1)
+                Q.Warnings{end+1} = 'Option maxvol (iso2mesh) is ignored by Gmsh: set the element sizes with process "Generate FEM mesh (gmsh)".';
+            end
+            if ~isempty(Q.Warnings)
+                errMsg = strjoin(Q.Warnings, char(10));
+            end
 
         case 'brain2mesh'
             disp([10 'FEM> T1 MRI: ' T1File]);

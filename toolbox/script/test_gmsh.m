@@ -809,28 +809,25 @@ end
 
 %% ===== TEST: GMSH METHOD IN PROCESS_FEM_MESH =====
 function test_fem_mesh_method(ctx)
+    global GlobalData;
     iSubject = CreateHeadSubject('HeadGmsh');
     sSubject = bst_get('Subject', iSubject);
     nSurfBefore = length(sSubject.Surface);
-    bst_process('CallProcess', 'process_fem_mesh', [], [], ...
-        'subjectname', 'HeadGmsh', ...
-        'method',      'gmsh');
-    sSubject = bst_get('Subject', iSubject);
-    assert(length(sSubject.Surface) == nSurfBefore + 1, 'process_fem_mesh (gmsh) did not add a FEM mesh.');
-    FemMat = load(file_fullpath(sSubject.Surface(end).FileName), 'TissueLabels', 'Comment');
-    assert(isequal(FemMat.TissueLabels, {'brain', 'skull', 'scalp'}), ['Wrong tissue labels: ' strjoin(FemMat.TissueLabels, ', ')]);
-    assert(~isempty(strfind(FemMat.Comment, 'gmsh')), ['Wrong comment: ' FemMat.Comment]);
-    % Maximum volume changed: uniform and coarser elements
-    FemMat = load(file_fullpath(sSubject.Surface(end).FileName), 'Elements');
-    nSurfBefore = length(sSubject.Surface);
+    bst_report('Reset');
     bst_process('CallProcess', 'process_fem_mesh', [], [], ...
         'subjectname', 'HeadGmsh', ...
         'method',      'gmsh', ...
         'maxvol',      0.03);
     sSubject = bst_get('Subject', iSubject);
-    assert(length(sSubject.Surface) == nSurfBefore + 1, 'process_fem_mesh (gmsh, maxvol=0.03) did not add a FEM mesh.');
-    FemCoarse = load(file_fullpath(sSubject.Surface(end).FileName), 'Elements');
-    assert(size(FemCoarse.Elements,1) < size(FemMat.Elements,1) / 3, sprintf('maxvol=0.03 ignored: %d elements (default: %d).', size(FemCoarse.Elements,1), size(FemMat.Elements,1)));
+    assert(length(sSubject.Surface) == nSurfBefore + 1, 'process_fem_mesh (gmsh) did not add a FEM mesh.');
+    FemMat = load(file_fullpath(sSubject.Surface(end).FileName), 'TissueLabels', 'Comment');
+    assert(isequal(FemMat.TissueLabels, {'brain', 'skull', 'scalp'}), ['Wrong tissue labels: ' strjoin(FemMat.TissueLabels, ', ')]);
+    assert(~isempty(strfind(FemMat.Comment, 'gmsh')), ['Wrong comment: ' FemMat.Comment]);
+    % Warnings of the mesher in the process report: surface remeshed without sharp edges (ICBM152 outer skull), maxvol ignored
+    Reports = GlobalData.ProcessReports.Reports;
+    strWarnings = strjoin(Reports(strcmpi(Reports(:,1), 'warning'), 4)', ' | ');
+    assert(~isempty(strfind(strWarnings, 'sharp edges')), ['gmsh warnings not reported: ' strWarnings]);
+    assert(~isempty(strfind(strWarnings, 'maxvol')), ['Ignored option maxvol not reported: ' strWarnings]);
 end
 
 %% ===== TEST: REAL HEAD, COMPARISON WITH ISO2MESH (REPORT ONLY) =====

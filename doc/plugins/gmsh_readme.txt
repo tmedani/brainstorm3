@@ -86,8 +86,9 @@ Script (process "Generate FEM mesh (gmsh)"):
       'remesh',      1, ...                                % Remesh the input surfaces
       'algorithm',   'hxt', ...                            % 'hxt', 'delaunay' or 'frontal'
       'exportmsh',   0);                                   % Also save the .msh file
-Or the existing process "Generate FEM mesh" with 'method', 'gmsh' (this
-process requires a T1 MRI in the subject, as for the other methods).
+Or the existing process "Generate FEM mesh" with 'method', 'gmsh': default
+gmsh options (the iso2mesh option 'maxvol' is ignored, with a warning). This
+process requires a T1 MRI in the subject, as for the other methods.
 
 Inputs: closed, nested surfaces (each surface strictly inside the next one),
 e.g. the output of "Generate BEM surfaces". Intersecting surfaces are
