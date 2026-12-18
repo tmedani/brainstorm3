@@ -1,6 +1,6 @@
 # Assistant tab: developer guide
 
-This page explains how the Assistant tab works and where to make changes. The tab is added in several steps: this guide describes the parts that are already in the code, and is completed with each step.
+This page explains how the Assistant tab works and where to make changes. For how to *use* it, read [assistant_help.txt](assistant_help.txt) first.
 
 ## Overview
 
@@ -25,10 +25,12 @@ The display does not know how the code is executed, and the servers do not know 
 
 | File | Role |
 |---|---|
+| `toolbox/gui/panel_assistant.m` | The tab: toolbar, menus, start/stop, change of view |
 | `toolbox/core/bst_assistant.m` | Everything without interface: find the program, build its command line, connect, download the libraries |
 | `toolbox/core/bst_mcp.m` | The Brainstorm server (MCP over HTTP) |
 | `java/bst_terminal.js` | The Terminal: controls JediTerm and pty4j |
 | `doc/assistant/AGENTS.md` | Instructions given to the AI: copied to the workspace every time the assistant starts |
+| `doc/assistant/assistant_help.txt` | User guide, displayed by the Help menus (plain text, ASCII only) |
 | `doc/assistant/embedded_terminal.md` | Libraries of the Terminal: list, licenses, distribution |
 
 Changes in the existing Brainstorm code are limited to:
@@ -37,6 +39,8 @@ Changes in the existing Brainstorm code are limited to:
 |---|---|
 | `bst_get.m` | `UserAssistantDir` (workspace folder), `MatlabMcpExe` (path of the MathWorks program) |
 | `bst_set.m` | `MatlabMcpExe` |
+| `gui_brainstorm.m` | `'Assistant'` in the list of tabs (`panelList`) |
+| `gui_hide.m` | Closing the tab calls `panel_assistant('Close')` |
 
 ### Why JavaScript?
 
@@ -44,7 +48,16 @@ Changes in the existing Brainstorm code are limited to:
 
 Nashorn was removed from Java 15. `bst_assistant('IsTerminalSupported')` tests if it is available; otherwise, the assistant opens in a system terminal.
 
-## What is distributed with Brainstorm
+## What happens when the user clicks on "Start the assistant"
+
+1. `panel_assistant('Start')`
+2. `bst_assistant('FindCli')` finds the program: `claude`, or `codex` if Claude Code is not installed. `ConnectCli` adds the MCP server, if the user connected it.
+3. `bst_assistant('IsTerminalSupported')` and `InstallTerminal` check the terminal libraries (downloaded after confirmation, the first time). If the terminal is not available, `StartSystem` opens a system terminal instead.
+4. `bst_assistant('CreateEngine')` loads `java/bst_terminal.js`.
+5. `bst_assistant('GetWorkspace')` updates `AGENTS.md` in the workspace.
+6. `create()` returns the terminal, displayed in the tab. `launch()` starts the program in the workspace folder.
+
+### What is distributed with Brainstorm
 
 | | In the package? | Reason |
 |---|---|---|
@@ -63,6 +76,7 @@ Saved with `setappdata(0, ...)`:
 
 | Name | Content |
 |---|---|
+| `BstAssistant` | Current assistant: `jEngine`, `jTerm` (displayed component), `jFrame` (separate window), `CliName` (identifier of the program) |
 | `BstAssistantConnect` | Current connection: `Mode`, `Label`, `Url`, `Key`, `Program` |
 | `BstMcpServer` | Brainstorm server: socket, timer, key, last result |
 | `BstAssistantLoader` | Java class loader of the terminal libraries: created once per Matlab session |
@@ -89,6 +103,7 @@ Saved with `setappdata(0, ...)`:
 | To change | Where |
 |---|---|
 | The instructions given to the AI | `doc/assistant/AGENTS.md` |
+| The toolbar or the menus | `CreatePanel`, `ShowConnectMenu` in `panel_assistant.m` |
 | The programs and their arguments | `FindCli`, `GetCommand`, `ConnectCli` in `bst_assistant.m` |
 | The versions of the terminal libraries | `GetTerminalLibs` in `bst_assistant.m` (address and SHA-256), and `embedded_terminal.md` |
 
@@ -106,6 +121,8 @@ In `bst_assistant.m`: `GetConnectModes` (label and tooltip of the menu), `Connec
 
 ## Debugging
 
+After changing a `.js` file: stop the assistant and start it again, no need to restart Matlab.
+
 ```matlab
 % Command line of the program
 Cli = bst_assistant('FindCli');
@@ -118,4 +135,12 @@ bst_mcp('Stop')
 
 - The code executed by the Brainstorm server is displayed in the Matlab command window.
 
-**Tested:** Windows 11, Matlab R2024a and R2024b, as part of the complete Assistant tab. **Not tested yet:** macOS, Linux, other versions of Matlab, compiled version.
+### What to check after a change
+
+Test with a copy of your data, with each program installed (`claude`, `codex`):
+
+1. Connect with each server, and execute `disp(bst_get('Version'))`.
+2. Close the tab: the program and the server are stopped.
+3. Separate window: move the assistant out and back; the conversation continues.
+
+**Tested:** Windows 11, Matlab R2024a and R2024b (`claude`, `codex`). **Not tested yet:** macOS, Linux, other versions of Matlab, compiled version.

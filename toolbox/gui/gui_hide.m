@@ -68,6 +68,8 @@ end
 %% ===== EXECUTE HIDING CALLBACK =====
 isAccepted = 1;
 switch (panelName)
+    case 'Assistant'
+        panel_assistant('Close');
     case 'ChannelEditor'
         isAccepted = panel_channel_editor('PanelHidingCallback');
     case 'Coordinates'
