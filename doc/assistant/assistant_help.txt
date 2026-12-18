@@ -74,6 +74,10 @@ Using the chat:
   Enter          Send the message
   Shift+Enter    New line
   Stop           Interrupt the current answer
+  Model menu     Above the message box, on the right: model used for the next messages. Claude Code:
+                 Opus, Sonnet or Haiku (latest version of each). Codex: the models of your account.
+                 Saved for the next sessions, also used in the terminal. Default model: the one
+                 configured in the program
   Button "+"     Start a new conversation
   Two windows    Move the assistant to a separate window (larger, or on another screen). To move it back:
                  click again, or close the separate window. The conversation is not interrupted

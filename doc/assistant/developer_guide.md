@@ -22,6 +22,10 @@ There are two independent choices:
 
 The display does not know how the code is executed, and the servers do not know which display is used.
 
+## Models
+
+Preference `AssistantModel`: one field per program (`claude`, `codex`), `''` = default model of the program. The model is passed with `--model` on the command line (`bst_assistant>SetModel`), and changed during the conversation from the menu of the chat. The first list of the menu comes from `bst_assistant>GetModels`; Codex then sends the models of the account (`model/list`).
+
 ## Files
 
 | File | Role |
@@ -39,8 +43,8 @@ Changes in the existing Brainstorm code are limited to:
 
 | File | Change |
 |---|---|
-| `bst_get.m` | `UserAssistantDir` (workspace folder), `MatlabMcpExe` (path of the MathWorks program) |
-| `bst_set.m` | `MatlabMcpExe` |
+| `bst_get.m` | `UserAssistantDir` (workspace folder), `MatlabMcpExe` (path of the MathWorks program), `AssistantModel` (models selected) |
+| `bst_set.m` | `MatlabMcpExe`, `AssistantModel` |
 | `gui_brainstorm.m` | `'Assistant'` in the list of tabs (`panelList`) |
 | `gui_hide.m` | Closing the tab calls `panel_assistant('Close')` |
 
@@ -105,6 +109,7 @@ One JSON object per line. Only the main messages are listed here.
 | Text received | `stream_event`, then `assistant` | `item/agentMessage/delta`, then `item/completed` |
 | Actions | `tool_use` | `item/started`, `item/completed` |
 | Approval | `control_request` (`can_use_tool`) → `control_response` (`allow` or `deny`) | `item/.../requestApproval` → `accept` or `decline`; MCP tools: `mcpServer/elicitation/request` |
+| Change the model | `control_request` (`set_model`) | `model` in `turn/start` |
 | Connection to Brainstorm | Command line (`ConnectCli`) | Command line (`ConnectCli`) |
 | Interrupt | `control_request` (`interrupt`) | `turn/interrupt` |
 | End of the answer | `result` | `turn/completed` |
@@ -144,6 +149,7 @@ Tested with `claude` 2.1 and `codex` 0.178. **Codex describes this interface as 
 | A chat button that calls Matlab | `callMatlab('name')` in `bst_chat.js`, and a `case 'name'` in `panel_assistant>ChatAction` |
 | The toolbar or the menus | `CreatePanel`, `ShowOptionsMenu`, `ShowConnectMenu` in `panel_assistant.m`. The default width of the tab is small: check that all the buttons are visible |
 | The programs and their arguments | `FindCli`, `GetCommand`, `SetView`, `ConnectCli` in `bst_assistant.m` |
+| The models of the menu | `GetModels` in `bst_assistant.m` (first list), and `setModels()` in `bst_chat.js` (list sent by the program) |
 | The versions of the terminal libraries | `GetTerminalLibs` in `bst_assistant.m` (address and SHA-256), and `embedded_terminal.md` |
 
 ### Add a tool to the Brainstorm server
@@ -190,7 +196,8 @@ Test with a copy of your data, with each program installed (`claude`, `codex`):
 5. Connect with each server, and execute `disp(bst_get('Version'))`.
 6. Send a message while Matlab is computing: the chat still answers.
 7. Close the tab: the program and the server are stopped.
-8. Separate window: move the assistant out and back, with the button and by closing the window; the conversation continues.
-9. Narrow tab: all the buttons of the toolbar are visible.
+8. Change the model in the menu of the chat, and send a message: the answer uses the new model.
+9. Separate window: move the assistant out and back, with the button and by closing the window; the conversation continues.
+10. Narrow tab: all the buttons of the toolbar are visible.
 
 **Tested:** Windows 11, Matlab R2024a (`claude`, `codex`) and R2024b (`claude`). **Not tested yet:** macOS, Linux, other versions of Matlab, compiled version, real sign-in procedure from the chat.

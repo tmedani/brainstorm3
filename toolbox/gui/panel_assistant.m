@@ -209,6 +209,11 @@ function Start(view, isContinue)
             if ~isempty(sConnect)
                 sConf.mcpServer = sConnect.Mode;
             end
+            % Menu of models: selected model, and list {name, label}
+            sModel = bst_get('AssistantModel');
+            sConf.model  = sModel.(Cli.Name);
+            Models = bst_assistant('GetModels', Cli.Name);
+            sConf.models = struct('name', Models(:,1), 'label', Models(:,2));
             launchArgs = [launchArgs, {ctrl.jButtonAction, jsonencode(sConf)}];
         end
         CallEngine(jEngine, 'launch', launchArgs);
@@ -288,6 +293,16 @@ function ChatAction(action) %#ok<DEFNU>
                     bst_error(errMsg, 'Assistant', 0);
                 end
             end
+        otherwise
+            % Model selected in the menu of the chat: 'model:<cli>:<name>', saved for the next sessions
+            if strncmp(action, 'model:', 6)
+                parts = str_split(action, ':', 0);
+                sModel = bst_get('AssistantModel');
+                if (length(parts) >= 2) && isfield(sModel, parts{2})
+                    sModel.(parts{2}) = strjoin(parts(3:end), ':');
+                    bst_set('AssistantModel', sModel);
+                end
+            end
     end
 end
 
@@ -327,6 +342,8 @@ function StartSystem()
     if isempty(Cli)
         return;
     end
+    % Model selected by the user
+    Cli = bst_assistant('SetModel', Cli);
     % Connect to Brainstorm, if allowed by the user
     sConnect = bst_assistant('GetConnection');
     if ~isempty(sConnect)

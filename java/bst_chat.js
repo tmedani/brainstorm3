@@ -23,7 +23,7 @@ var Color = Java.type('java.awt.Color'), Font = Java.type('java.awt.Font'), Dime
     Insets = Java.type('java.awt.Insets'), BorderLayout = Java.type('java.awt.BorderLayout'), Cursor = Java.type('java.awt.Cursor'),
     RenderingHints = Java.type('java.awt.RenderingHints'), SwingUtils = Java.type('javax.swing.SwingUtilities'),
     JPanel = Java.type('javax.swing.JPanel'), JButton = Java.type('javax.swing.JButton'), JLabel = Java.type('javax.swing.JLabel'),
-    JTextArea = Java.type('javax.swing.JTextArea'), JEditorPane = Java.type('javax.swing.JEditorPane'),
+    JTextArea = Java.type('javax.swing.JTextArea'), JComboBox = Java.type('javax.swing.JComboBox'), JEditorPane = Java.type('javax.swing.JEditorPane'),
     JScrollPane = Java.type('javax.swing.JScrollPane'), ScrollPolicy = Java.type('javax.swing.ScrollPaneConstants'), BorderFactory = Java.type('javax.swing.BorderFactory'),
     JTextComponent = Java.type('javax.swing.text.JTextComponent'), View = Java.type('javax.swing.text.View'),
     InlineView = Java.type('javax.swing.text.html.InlineView'), HTMLEditorKit = Java.type('javax.swing.text.html.HTMLEditorKit'),
@@ -38,7 +38,7 @@ var COL = {
 var MAX_LINES = 25;     // Lines of code displayed before clicking on "Show all"
 
 // Interface
-var ui = {size: 12, root: null, column: null, scroll: null, input: null, button: null, status: null, banner: null};
+var ui = {size: 12, root: null, column: null, scroll: null, input: null, button: null, status: null, banner: null, model: null, models: [], isFilling: false};
 // Process. "gen" identifies the current process: the messages of the previous ones are ignored
 var proc = null, gen = 0, writer = null, backend = null, conf = {}, jExit = null, jAction = null, errTail = '';
 // Conversation
@@ -651,6 +651,7 @@ function updateStatus() {
     ui.status.setText(!chat.busy ? ' ' : (' ' + (chat.action || 'Thinking') + (isWaiting ? '' : ['', '.', '..', '...'][nDots])));
     ui.button.setText(chat.busy ? 'Stop' : 'Send');
     ui.button.setEnabled(proc !== null);
+    ui.model.setEnabled(proc !== null);
 }
 function startTurn(txt) {
     chat.busy = true;
@@ -683,6 +684,42 @@ function sendMessage(txt) {
         startTurn(txt);
     }
 }
+
+
+// ===== MODEL =====
+// Fill the menu of models: list = [{name, label}], name '' = default model of the program
+function setModels(list, selected) {
+    list = (Array.isArray(list) ? list : (list ? [list] : [])).filter(function (m) { return m && (m.name !== undefined); });
+    if (!list.some(function (m) { return m.name == ''; })) {
+        list.unshift({name: '', label: 'Default model'});
+    }
+    // Model saved in the preferences, not in the list anymore: keep it
+    if (selected && !list.some(function (m) { return m.name == selected; })) {
+        list.push({name: selected, label: selected});
+    }
+    ui.isFilling = true;
+    ui.models = list;
+    ui.model.removeAllItems();
+    list.forEach(function (m) { ui.model.addItem('' + m.label); });
+    ui.model.setSelectedIndex(Math.max(0, list.map(function (m) { return m.name; }).indexOf(selected || '')));
+    ui.isFilling = false;
+}
+// Selected by the user: used for the next messages, and saved in the Brainstorm preferences
+function selectModel() {
+    var m = ui.models[ui.model.getSelectedIndex()];
+    if (ui.isFilling || !m || (m.name == (conf.model || ''))) {
+        return;
+    }
+    conf.model = m.name;
+    if (proc !== null) {
+        backend.setModel(m.name);
+        addNote('Model for the next messages: ' + m.label + (m.name ? '' : ' of ' + conf.label));
+    }
+    callMatlab('model:' + conf.cli + ':' + m.name);
+}
+function showModel(model) {
+    ui.model.setToolTipText('<html>Model used by ' + conf.label + (model ? ':<br><b>' + escapeHtml('' + model) + '</b>' : ''));
+}
 function showError(txt) {
     if (/not logged in|\/login|authenticat|unauthorized|sign in|invalid api key/i.test(txt)) {
         // The program may repeat this message, and then stop
@@ -708,6 +745,14 @@ function claudeBackend() {
         start: function () { setReady(); },
         send: function (txt) { writeLine({type: 'user', message: {role: 'user', content: [{type: 'text', text: txt}]}}); },
         interrupt: function () { writeLine({type: 'control_request', request_id: 'bst' + (++nReq), request: {subtype: 'interrupt'}}); },
+        // No model: default model of Claude Code
+        setModel: function (model) {
+            var r = {subtype: 'set_model'};
+            if (model) {
+                r.model = model;
+            }
+            writeLine({type: 'control_request', request_id: 'bst' + (++nReq), request: r});
+        },
         receive: function (d) {
             // Ignore the details of the sub-agents, but not their requests for approval
             if (d.parent_tool_use_id) {
@@ -717,6 +762,7 @@ function claudeBackend() {
                 case 'system':
                     if (d.subtype == 'init') {
                         chat.sessionId = d.session_id;
+                        showModel(d.model);
                         (d.mcp_servers || []).forEach(function (s) {
                             if ((s.name == conf.mcpServer) && (s.status == 'failed')) {
                                 addNote('The connection to Brainstorm failed. Select again "Connect to Brainstorm".', COL.error);
@@ -763,6 +809,14 @@ function claudeBackend() {
                     break;
                 case 'control_request':
                     this.request(d.request_id, d.request);
+                    break;
+                case 'control_response':
+                    // Example: model not available for this account
+                    if (d.response && (d.response.subtype == 'error')) {
+                        addNote('Request not accepted by ' + conf.label + ': ' + (d.response.error || 'unknown error'), COL.error);
+                    } else if (d.response && d.response.response && d.response.response.model) {
+                        showModel(d.response.response.model);
+                    }
                     break;
                 case 'control_cancel_request':
                     closeCard(d.request_id, 'Request cancelled', COL.soft);
@@ -893,6 +947,7 @@ function codexBackend() {
             return;
         }
         chat.sessionId = res.thread.id;
+        showModel(res.model || conf.model);
         if (conf.isHistory) {
             (res.thread.turns || []).forEach(function (t) { (t.items || []).forEach(function (it) { showItem(it, true); }); });
             chat.nSent = Math.max(chat.nSent, (res.thread.turns || []).length);
@@ -901,6 +956,9 @@ function codexBackend() {
     }
     function startThread() {
         var params = {cwd: conf.workDir, approvalPolicy: 'on-request', sandbox: 'workspace-write'};
+        if (conf.model) {
+            params.model = conf.model;
+        }
         if (conf.sessionId) {
             params.threadId = conf.sessionId;
             call('thread/resume', params, opened);
@@ -912,6 +970,15 @@ function codexBackend() {
         start: function () {
             call('initialize', {clientInfo: {name: 'brainstorm', title: 'Brainstorm', version: conf.version}}, function () {
                 writeLine({method: 'initialized'});
+                // Models available for this account
+                call('model/list', {}, function (res, err) {
+                    if (res && Array.isArray(res.data)) {
+                        setModels(res.data.filter(function (m) { return !m.hidden; }).map(function (m) {
+                            var name = '' + (m.model || m.id);
+                            return {name: name, label: '' + (m.displayName || name)};
+                        }), conf.model);
+                    }
+                });
                 call('account/read', {}, function (res, err) {
                     if (res && !res.account && res.requiresOpenaiAuth) {
                         showError('Not logged in');
@@ -922,7 +989,11 @@ function codexBackend() {
             });
         },
         send: function (txt) {
-            call('turn/start', {threadId: chat.sessionId, input: [{type: 'text', text: txt}]}, function (res, err) {
+            var params = {threadId: chat.sessionId, input: [{type: 'text', text: txt}]};
+            if (conf.model) {
+                params.model = conf.model;
+            }
+            call('turn/start', params, function (res, err) {
                 if (err) {
                     showError(err.message);
                     endTurn();
@@ -936,6 +1007,8 @@ function codexBackend() {
                 call('turn/interrupt', {threadId: chat.sessionId, turnId: turnId}, function () {});
             }
         },
+        // The model is sent with the next message (turn/start), and then kept for the conversation
+        setModel: function (model) {},
         receive: function (d) {
             // Answer to a request
             if (!d.method) {
@@ -1159,9 +1232,18 @@ function create(fontSize) {
             ui.status = new JLabel(' ');
             ui.status.setFont(font(Font.PLAIN, -1));
             ui.status.setForeground(COL.soft);
+            // Menu of models
+            ui.model = new JComboBox();
+            ui.model.setFont(font(Font.PLAIN, -1));
+            ui.model.setFocusable(false);
+            ui.model.setToolTipText('Model used by the assistant');
+            ui.model.addActionListener(function (ev) { selectModel(); });
+            var top = new JPanel(new BorderLayout(px(4), 0));
+            top.add(ui.status, BorderLayout.CENTER);
+            top.add(ui.model, BorderLayout.EAST);
             var bottom = new JPanel(new BorderLayout(px(4), px(2)));
             bottom.setBorder(BorderFactory.createEmptyBorder(px(2), px(4), px(4), px(4)));
-            bottom.add(ui.status, BorderLayout.NORTH);
+            bottom.add(top, BorderLayout.NORTH);
             bottom.add(scrollInput, BorderLayout.CENTER);
             bottom.add(ui.button, BorderLayout.EAST);
             ui.root = new JPanel(new BorderLayout());
@@ -1244,7 +1326,7 @@ function clearChat() {
 //  - cmdLine : Program and arguments, one per line
 //  - workDir, addPath, addEnv, jButtonExit : See bst_terminal.js
 //  - jButtonAction : JButton clicked to call panel_assistant>ChatAction
-//  - strConf : JSON structure {cli, label, version, sessionId, isResume, isHistory, historyFile, mcpServer}
+//  - strConf : JSON structure {cli, label, version, sessionId, isResume, isHistory, historyFile, mcpServer, model, models=[{name, label}]}
 function launch(cmdLine, workDir, addPath, addEnv, jButtonExit, jButtonAction, strConf) {
     return safe(function () {
         var builder = new java.lang.ProcessBuilder(Java.to(cmdLine.split('\n'), 'java.lang.String[]'));
@@ -1281,6 +1363,8 @@ function launch(cmdLine, workDir, addPath, addEnv, jButtonExit, jButtonAction, s
                 return t;
             });
             backend = (conf.cli == 'codex') ? codexBackend() : claudeBackend();
+            setModels(conf.models, conf.model);
+            showModel(conf.model);
             chat.busy = false;
             chat.isReady = false;
             chat.isInterrupted = false;

@@ -9,6 +9,8 @@ function varargout = bst_assistant(varargin)
 %        sConnect = bst_assistant('GetConnection')                         % Get the current option, or [] if not connected
 %             Cli = bst_assistant('ConnectCli', Cli, sConnect)             % Add the connection to the command line of the program
 %             Cli = bst_assistant('SetView', Cli, view, SessionId, isResume) % Set the command line for the 'chat' or 'terminal' view
+%             Cli = bst_assistant('SetModel', Cli)                         % Add the model selected by the user to the command line
+%          Models = bst_assistant('GetModels', CliName)                    % Models proposed in the menu of the chat: {name, label; ...}
 %        sSession = bst_assistant('FindSession', CliName, SessionId, minTime) % Find the file where the program saved a conversation
 %     [isOk, msg] = bst_assistant('IsTerminalSupported')                   % Check if the embedded terminal can be used
 %     [isOk, msg] = bst_assistant('InstallTerminal', isInteractive=1)      % Download the Java libraries of the embedded terminal
@@ -180,10 +182,50 @@ function Cli = SetView(Cli, view, SessionId, isResume) %#ok<DEFNU>
             if isChat
                 Cli.Args = {'app-server'};
             elseif isResume
+                Cli = SetModel(Cli);
                 Cli.Args = [Cli.Args, {'resume', SessionId}];
+                Cli.Command = GetCommand(Cli);
+                return;
             end
     end
+    Cli = SetModel(Cli);
+end
+
+
+%% ===== SET MODEL =====
+% Add the model selected by the user (bst_get('AssistantModel')) to the command line
+% Codex in the chat: the model is set in the messages (java/bst_chat.js)
+function Cli = SetModel(Cli)
+    sModel = bst_get('AssistantModel');
+    model = '';
+    if isfield(sModel, Cli.Name)
+        model = sModel.(Cli.Name);
+    end
+    isCodexChat = strcmp(Cli.Name, 'codex') && ~isempty(Cli.Args) && strcmp(Cli.Args{1}, 'app-server');
+    if ~isempty(model) && ~isCodexChat
+        switch (Cli.Name)
+            case 'claude',  Cli.Args = [Cli.Args, {'--model', model}];
+            case 'codex',   Cli.Args = [Cli.Args, {'--model', model}];
+        end
+    end
     Cli.Command = GetCommand(Cli);
+end
+
+
+%% ===== GET MODELS =====
+% Models proposed in the menu of the chat: {name, label; ...}. Name '' = default model of the program
+% Claude Code: aliases, always pointing at the latest version of each model
+% Codex: the list is requested from the program when the chat starts (java/bst_chat.js), this is only the first entry
+function Models = GetModels(CliName) %#ok<DEFNU>
+    switch (CliName)
+        case 'claude'
+            Models = {'',       'Default model'; ...
+                      'opus',   'Opus'; ...
+                      'sonnet', 'Sonnet'; ...
+                      'haiku',  'Haiku'};
+        otherwise
+            Models = {'', 'Default model'};
+    end
 end
 
 
