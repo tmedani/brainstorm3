@@ -14,6 +14,7 @@ function [argout1, argout2, argout3, argout4, argout5] = bst_get( varargin )
 %    - bst_get('UserReportsDir')        : User reports directory (<home>/.brainstorm/reports/)
 %    - bst_get('UserMexDir')            : User temporary directory (<home>/.brainstorm/mex/)
 %    - bst_get('UserProcessDir')        : User custom processes directory (<home>/.brainstorm/process/)
+%    - bst_get('UserAssistantDir')      : Workspace folder of the AI assistant (<home>/.brainstorm/assistant_workspace/)
 %    - bst_get('UserDefaultsDir')       : User defaults directory (<home>/.brainstorm/defaults/)
 %    - bst_get('UserPluginsDir')        : User plugins directory (brainstorm3/plugins/ if it exists, otherwise <home>/.brainstorm/plugins/)
 %    - bst_get('BrainstormDbFile')      : User brainstorm.mat file (<home>/.brainstorm/brainstorm.mat)
@@ -32,6 +33,7 @@ function [argout1, argout2, argout3, argout4, argout5] = bst_get( varargin )
 %    - bst_get('BrainSuiteDir')         : Full path to a local installation of BrainSuite
 %    - bst_get('SpmTpmAtlas')           : Full path to the SPM atlas TPM.nii
 %    - bst_get('PythonExe')             : Path to the python executable
+%    - bst_get('MatlabMcpExe')          : Path to the executable of the Matlab MCP Server (MathWorks)
 %
 % ====== PROTOCOLS ====================================================================
 %    - bst_get('iProtocol')             : Indice of current protocol 
@@ -517,7 +519,17 @@ switch contextName
             end
         end
         argout1 = processDir;
-        
+
+    case 'UserAssistantDir'
+        assistDir = bst_fullfile(bst_get('BrainstormUserDir'), 'assistant_workspace');
+        if ~isdir(assistDir)
+            res = mkdir(assistDir);
+            if ~res
+                error(['Cannot create assistant workspace directory: "' assistDir '".']);
+            end
+        end
+        argout1 = assistDir;
+
     case 'UserDefaultsDir'
         defDir = bst_fullfile(bst_get('BrainstormUserDir'), 'defaults');
         defDirAnat = bst_fullfile(defDir, 'anatomy');
@@ -3034,6 +3046,13 @@ switch contextName
             end
         end
         
+    case 'MatlabMcpExe'
+        if isfield(GlobalData, 'Preferences') && isfield(GlobalData.Preferences, 'MatlabMcpExe') && file_exist(GlobalData.Preferences.MatlabMcpExe)
+            argout1 = GlobalData.Preferences.MatlabMcpExe;
+        else
+            argout1 = [];
+        end
+
     case 'ContainerEngine'
         containerEngines = {'auto-detect', 'docker'};
         % Get saved value

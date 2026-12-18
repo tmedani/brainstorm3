@@ -26,6 +26,13 @@ The display does not know how the code is executed, and the servers do not know 
 |---|---|
 | `toolbox/core/bst_mcp.m` | The Brainstorm server (MCP over HTTP) |
 
+Changes in the existing Brainstorm code are limited to:
+
+| File | Change |
+|---|---|
+| `bst_get.m` | `UserAssistantDir` (workspace folder), `MatlabMcpExe` (path of the MathWorks program) |
+| `bst_set.m` | `MatlabMcpExe` |
+
 ## What is distributed with Brainstorm
 
 | | In the package? | Reason |
