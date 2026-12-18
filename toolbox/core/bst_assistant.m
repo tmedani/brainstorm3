@@ -2,7 +2,8 @@ function varargout = bst_assistant(varargin)
 % BST_ASSISTANT: Run an AI command line assistant (Claude Code or Codex) installed on the computer, in a dedicated workspace.
 %
 % USAGE:  WorkDir = bst_assistant('GetWorkspace')                          % Create and update <BrainstormUserDir>/assistant_workspace
-%             Cli = bst_assistant('FindCli')                               % Find the program to run: claude, or codex if not found
+%             Cli = bst_assistant('FindCli')                               % Find the program to run: selected by the user (bst_get('AssistantCli')), or the first installed: claude, codex
+%          sCli = bst_assistant('FindAllCli')                              % Find all the programs installed: array of structures, or [] if none
 %          sModes = bst_assistant('GetConnectModes')                       % Options to let the program execute code in this Matlab session
 %  [sConnect, msg] = bst_assistant('Connect', mode)                        % Select an option: 'brainstorm', 'matlab'
 %                    bst_assistant('Disconnect')
@@ -87,7 +88,25 @@ end
 %         Cli = bst_assistant('FindCli', SearchDirs)   % Search only the folders listed in a cell-array
 % Returns a structure with fields {Name, Path, Args, Env, Command}, or [] if no program was found
 function Cli = FindCli(SearchDirs) %#ok<DEFNU>
+    if (nargin < 1)
+        sCli = FindAllCli();
+    else
+        sCli = FindAllCli(SearchDirs);
+    end
     Cli = [];
+    if isempty(sCli)
+        return;
+    end
+    % Program selected by the user, if it is still installed
+    iSel = find(strcmp({sCli.Name}, bst_get('AssistantCli')), 1);
+    if isempty(iSel)
+        iSel = 1;
+    end
+    Cli = sCli(iSel);
+end
+
+function sCli = FindAllCli(SearchDirs) %#ok<DEFNU>
+    sCli = [];
     isDefaultDirs = (nargin < 1);
     if isDefaultDirs
         SearchDirs = GetSearchDirs();
@@ -118,7 +137,7 @@ function Cli = FindCli(SearchDirs) %#ok<DEFNU>
             Cli.Args    = progArgs{iProg};
             Cli.Env     = cell(0,2);
             Cli.Command = GetCommand(Cli);
-            return;
+            sCli = [sCli, Cli]; %#ok<AGROW>
         end
     end
 end

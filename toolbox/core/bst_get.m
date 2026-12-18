@@ -34,6 +34,7 @@ function [argout1, argout2, argout3, argout4, argout5] = bst_get( varargin )
 %    - bst_get('SpmTpmAtlas')           : Full path to the SPM atlas TPM.nii
 %    - bst_get('PythonExe')             : Path to the python executable
 %    - bst_get('MatlabMcpExe')          : Path to the executable of the Matlab MCP Server (MathWorks)
+%    - bst_get('AssistantCli')          : Program selected for the assistant: 'claude', 'codex', or '' (first installed)
 %    - bst_get('AssistantModel')        : Model selected for each assistant, struct('claude', '', 'codex', ''). '' = default model of the program
 %
 % ====== PROTOCOLS ====================================================================
@@ -3052,6 +3053,13 @@ switch contextName
             argout1 = GlobalData.Preferences.MatlabMcpExe;
         else
             argout1 = [];
+        end
+
+    case 'AssistantCli'
+        if isfield(GlobalData, 'Preferences') && isfield(GlobalData.Preferences, 'AssistantCli') && ischar(GlobalData.Preferences.AssistantCli)
+            argout1 = GlobalData.Preferences.AssistantCli;
+        else
+            argout1 = '';
         end
 
     case 'AssistantModel'

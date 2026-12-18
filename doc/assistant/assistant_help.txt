@@ -36,7 +36,8 @@ Always required:
       Claude Code                | Claude subscription or API key             | https://code.claude.com/docs
       Codex                      | ChatGPT plan or API key                    | https://developers.openai.com/codex/cli
 
-    If both are installed, Brainstorm uses Claude Code.
+    If both are installed, Brainstorm uses Claude Code. To change: arrow menu at the top right of the tab
+    ("Program: ..."), or the model menu of the chat ("Switch to ...").
   - An internet connection
 
 Additional requirements, only for what you want to use:
@@ -78,10 +79,13 @@ Using the chat:
                  Opus, Sonnet or Haiku (latest version of each). Codex: the models of your account.
                  Saved for the next sessions, also used in the terminal. Default model: the one
                  configured in the program
+                 If Claude Code and Codex are both installed, the same menu proposes "Switch to ..."
+                 (also in the arrow menu of the toolbar, for the terminal). The other program
+                 starts a new conversation. The choice is saved for the next sessions
   Button "+"     Start a new conversation
   Two windows    Move the assistant to a separate window (larger, or on another screen). To move it back:
                  click again, or close the separate window. The conversation is not interrupted
-  Arrow menu     System terminal, workspace folder, help
+  Arrow menu     System terminal, workspace folder, program to use ("Program: ..."), user guide
 
 You can write the next message while the assistant is working: it is sent after the current answer.
 The chat stays available while Brainstorm is computing.
@@ -180,7 +184,6 @@ The assistant opens in a separate terminal window
 
 8. LIMITATIONS
 ==============
-  - If Claude Code and Codex are both installed, Brainstorm always uses Claude Code.
   - Images cannot be pasted in the chat.
   - The conversations are not displayed again after you close the tab or Brainstorm.
     To find them: open the Terminal, and type /resume.

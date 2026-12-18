@@ -24,7 +24,7 @@ The display does not know how the code is executed, and the servers do not know 
 
 ## Models
 
-Preference `AssistantModel`: one field per program (`claude`, `codex`), `''` = default model of the program. The model is passed with `--model` on the command line (`bst_assistant>SetModel`), and changed during the conversation from the menu of the chat. The first list of the menu comes from `bst_assistant>GetModels`; Codex then sends the models of the account (`model/list`).
+Preferences: `AssistantCli` (program selected, `''` = Claude Code if installed, otherwise Codex) and `AssistantModel` (one field per program, `''` = default model of the program). The model is passed with `--model` on the command line (`bst_assistant>SetModel`), and changed during the conversation from the menu of the chat. The first list of the menu comes from `bst_assistant>GetModels`; Codex then sends the models of the account (`model/list`). `FindAllCli` lists the programs installed, for "Switch to ..." in the menu.
 
 ## Files
 
@@ -43,8 +43,8 @@ Changes in the existing Brainstorm code are limited to:
 
 | File | Change |
 |---|---|
-| `bst_get.m` | `UserAssistantDir` (workspace folder), `MatlabMcpExe` (path of the MathWorks program), `AssistantModel` (models selected) |
-| `bst_set.m` | `MatlabMcpExe`, `AssistantModel` |
+| `bst_get.m` | `UserAssistantDir` (workspace folder), `MatlabMcpExe` (path of the MathWorks program), `AssistantCli`, `AssistantModel` (program and models selected) |
+| `bst_set.m` | `MatlabMcpExe`, `AssistantCli`, `AssistantModel` |
 | `gui_brainstorm.m` | `'Assistant'` in the list of tabs (`panelList`) |
 | `gui_hide.m` | Closing the tab calls `panel_assistant('Close')` |
 
@@ -57,7 +57,7 @@ Nashorn was removed from Java 15. `bst_assistant('IsTerminalSupported')` tests i
 ## What happens when the user clicks on "Open the chat"
 
 1. `panel_assistant('Start', 'chat')`
-2. `bst_assistant('FindCli')` finds the program: `claude`, or `codex` if Claude Code is not installed.
+2. `bst_assistant('FindCli')` finds the program: the one selected by the user (`AssistantCli`), or `claude`, or `codex` if Claude Code is not installed.
 3. `bst_assistant('CreateEngine', 'chat')` loads `java/bst_chat.js`.
 4. `bst_assistant('SetView', ...)` sets the arguments for this view; `ConnectCli` adds the MCP server, if the user connected it.
 5. `bst_assistant('GetWorkspace')` updates `AGENTS.md` in the workspace.
@@ -197,7 +197,8 @@ Test with a copy of your data, with each program installed (`claude`, `codex`):
 6. Send a message while Matlab is computing: the chat still answers.
 7. Close the tab: the program and the server are stopped.
 8. Change the model in the menu of the chat, and send a message: the answer uses the new model.
-9. Separate window: move the assistant out and back, with the button and by closing the window; the conversation continues.
-10. Narrow tab: all the buttons of the toolbar are visible.
+9. "Switch to ..." in the menu of the chat, and "Program: ..." in the arrow menu.
+10. Separate window: move the assistant out and back, with the button and by closing the window; the conversation continues.
+11. Narrow tab: all the buttons of the toolbar are visible.
 
 **Tested:** Windows 11, Matlab R2024a (`claude`, `codex`) and R2024b (`claude`). **Not tested yet:** macOS, Linux, other versions of Matlab, compiled version, real sign-in procedure from the chat.

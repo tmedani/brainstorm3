@@ -7,6 +7,7 @@ function varargout = panel_assistant(varargin)
 %                    panel_assistant('NewChat')       % Start a new conversation
 %                    panel_assistant('Stop')          % Stop the assistant
 %                    panel_assistant('StartSystem')   % Start the assistant in a system terminal
+%                    panel_assistant('SelectCli', CliName)  % Select the program: 'claude', 'codex'. Restarts the assistant with a new conversation
 %                    panel_assistant('Connect', mode, isInteractive=1)  % Let the assistant execute code in this session: '' (no), 'brainstorm', 'matlab'
 %                    panel_assistant('Close')         % Stop the assistant and disconnect it from Brainstorm
 %                    panel_assistant('PopOut')        % Move the assistant to a separate window
@@ -214,6 +215,14 @@ function Start(view, isContinue)
             sConf.model  = sModel.(Cli.Name);
             Models = bst_assistant('GetModels', Cli.Name);
             sConf.models = struct('name', Models(:,1), 'label', Models(:,2));
+            % Other programs installed: proposed in the same menu
+            sConf.clis = {};
+            sAll = bst_assistant('FindAllCli');
+            for i = 1:length(sAll)
+                if ~strcmp(sAll(i).Name, Cli.Name)
+                    sConf.clis{end+1} = struct('name', sAll(i).Name, 'label', GetCliLabel(sAll(i).Name));
+                end
+            end
             launchArgs = [launchArgs, {ctrl.jButtonAction, jsonencode(sConf)}];
         end
         CallEngine(jEngine, 'launch', launchArgs);
@@ -294,6 +303,11 @@ function ChatAction(action) %#ok<DEFNU>
                 end
             end
         otherwise
+            % Program selected in the menu of the chat: 'cli:<name>'
+            if strncmp(action, 'cli:', 4)
+                SelectCli(action(5:end));
+                return;
+            end
             % Model selected in the menu of the chat: 'model:<cli>:<name>', saved for the next sessions
             if strncmp(action, 'model:', 6)
                 parts = str_split(action, ':', 0);
@@ -368,6 +382,22 @@ function ShowOptionsMenu() %#ok<DEFNU>
     jPopup = java_create('javax.swing.JPopupMenu');
     gui_component('MenuItem', jPopup, [], 'Start in a system terminal', IconLoader.ICON_TERMINAL, [], @(h,ev)bst_call(@StartSystem));
     gui_component('MenuItem', jPopup, [], 'Open the workspace folder', IconLoader.ICON_FOLDER_OPEN, [], @(h,ev)bst_call(@OpenWorkspace));
+    % Program: Claude Code or Codex, if both are installed
+    jPopup.addSeparator();
+    sAll = bst_assistant('FindAllCli');
+    Cli = bst_assistant('FindCli');
+    allNames = {'claude', 'codex'};
+    for i = 1:length(allNames)
+        isInstalled = ~isempty(sAll) && any(strcmp({sAll.Name}, allNames{i}));
+        jItem = gui_component('RadioMenuItem', jPopup, [], ['Program: ' GetCliLabel(allNames{i})], [], ...
+            ['<HTML>Run <B>' GetCliLabel(allNames{i}) '</B> in the chat and in the terminal.<BR>Starts a new conversation.'], ...
+            @(h,ev)bst_call(@SelectCli, allNames{i}));
+        jItem.setSelected(~isempty(Cli) && strcmp(Cli.Name, allNames{i}));
+        jItem.setEnabled(isInstalled);
+        if ~isInstalled
+            jItem.setToolTipText('Not installed on this computer');
+        end
+    end
     jPopup.addSeparator();
     gui_component('MenuItem', jPopup, [], 'Help: User guide', IconLoader.ICON_EDIT, [], @(h,ev)bst_call(@ShowHelp));
     gui_brainstorm('ShowPopup', jPopup, ctrl.jButtonMenu, 0);
@@ -375,6 +405,37 @@ end
 
 function ShowHelp()
     view_text(bst_fullfile(bst_get('BrainstormDocDir'), 'assistant', 'assistant_help.txt'), 'Brainstorm assistant: User guide', 1);
+end
+
+
+%% ===== SELECT PROGRAM =====
+% Select the program used in the chat and the terminal: 'claude', 'codex'. Saved for the next sessions
+% The conversations cannot be continued with another program: if the assistant is running, it restarts with a new conversation
+function SelectCli(CliName)
+    Cli = bst_assistant('FindCli');
+    sAssist = getappdata(0, 'BstAssistant');
+    % Program currently displayed, if any
+    if ~isempty(sAssist) && ~isempty(Cli)
+        Cli.Name = sAssist.CliName;
+    end
+    if isempty(Cli) || strcmp(Cli.Name, CliName)
+        return;
+    end
+    if ~isempty(sAssist)
+        strMsg = ['Switch to ' GetCliLabel(CliName) '?' 10 10 GetCliLabel(CliName) ' will start a new conversation: it does not know the messages of ' GetCliLabel(Cli.Name) '.' 10 10];
+        if IsBusy()
+            strMsg = [strMsg 'The assistant is working: it will be interrupted.' 10 10];
+        end
+        if ~java_dialog('confirm', [strMsg 'Continue?' 10 10], 'Assistant')
+            return;
+        end
+    end
+    bst_set('AssistantCli', CliName);
+    if ~isempty(sAssist)
+        Start(sAssist.View, 1);
+    else
+        UpdatePanel();
+    end
 end
 
 

@@ -697,6 +697,9 @@ function setModels(list, selected) {
     if (selected && !list.some(function (m) { return m.name == selected; })) {
         list.push({name: selected, label: selected});
     }
+    // Other programs installed: switch with the same menu
+    var clis = Array.isArray(conf.clis) ? conf.clis : (conf.clis ? [conf.clis] : []);
+    list = list.concat(clis.map(function (c) { return {cli: c.name, label: 'Switch to ' + c.label + '...'}; }));
     ui.isFilling = true;
     ui.models = list;
     ui.model.removeAllItems();
@@ -707,7 +710,18 @@ function setModels(list, selected) {
 // Selected by the user: used for the next messages, and saved in the Brainstorm preferences
 function selectModel() {
     var m = ui.models[ui.model.getSelectedIndex()];
-    if (ui.isFilling || !m || (m.name == (conf.model || ''))) {
+    if (ui.isFilling || !m) {
+        return;
+    }
+    // Other program: Matlab asks for confirmation and restarts the assistant. Until then, show the current model
+    if (m.cli) {
+        ui.isFilling = true;
+        ui.model.setSelectedIndex(Math.max(0, ui.models.map(function (x) { return x.name; }).indexOf(conf.model || '')));
+        ui.isFilling = false;
+        callMatlab('cli:' + m.cli);
+        return;
+    }
+    if (m.name == (conf.model || '')) {
         return;
     }
     conf.model = m.name;
@@ -1326,7 +1340,7 @@ function clearChat() {
 //  - cmdLine : Program and arguments, one per line
 //  - workDir, addPath, addEnv, jButtonExit : See bst_terminal.js
 //  - jButtonAction : JButton clicked to call panel_assistant>ChatAction
-//  - strConf : JSON structure {cli, label, version, sessionId, isResume, isHistory, historyFile, mcpServer, model, models=[{name, label}]}
+//  - strConf : JSON structure {cli, label, version, sessionId, isResume, isHistory, historyFile, mcpServer, model, models=[{name, label}], clis=[{name, label}]}
 function launch(cmdLine, workDir, addPath, addEnv, jButtonExit, jButtonAction, strConf) {
     return safe(function () {
         var builder = new java.lang.ProcessBuilder(Java.to(cmdLine.split('\n'), 'java.lang.String[]'));
