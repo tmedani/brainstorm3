@@ -1,6 +1,6 @@
 # Assistant tab: developer guide
 
-This page explains how the Assistant tab works and where to make changes. For how to *use* it, read [assistant_help.txt](assistant_help.txt) first.
+This page explains how the Assistant tab works and where to make changes. For how to *use* it, read [assistant_help.txt](assistant_help.txt) first. For the next steps, see the [development plan](development_plan.md).
 
 ## Overview
 
@@ -50,6 +50,7 @@ All the programs are defined in `bst_assistant>GetPrograms`. The identifier (`Cl
 | `java/bst_terminal.js` | The Terminal: controls JediTerm and pty4j |
 | `doc/assistant/AGENTS.md` | Instructions given to the AI: copied to the workspace every time the assistant starts |
 | `doc/assistant/assistant_help.txt` | User guide, displayed by the Help menus (plain text, ASCII only) |
+| `doc/assistant/development_plan.md` | Plan and future development, for the team |
 | `doc/assistant/embedded_terminal.md` | Libraries of the Terminal: list, licenses, distribution |
 
 Changes in the existing Brainstorm code are limited to:

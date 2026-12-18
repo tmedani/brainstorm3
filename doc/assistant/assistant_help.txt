@@ -13,6 +13,7 @@ analysis, or let it write and run code for you.
   7. Common problems
   8. Limitations
   9. Additional information: what is included in Brainstorm?
+ 10. Plan and future development
 
 
 1. QUICK START
@@ -279,6 +280,37 @@ Is it safe?
   - It accepts connections only from your computer, with a new random key each time it starts.
   - Once connected, the assistant can run any code that you could run yourself. It normally asks for your
     approval first: read the code before approving (see sections 5 and 6).
+
+
+10. PLAN AND FUTURE DEVELOPMENT
+===============================
+The assistant uses a general AI model. It receives instructions about Brainstorm and can read its source code,
+but it is not trained for Brainstorm, and it does not train itself on your work.
+
+This section is a proposal for the next versions. Nothing listed here is available yet.
+
+  Phase                      | What it will bring
+  ---------------------------+--------------------------------------------------------------
+  0. Validate                | Tests by users, on macOS, Linux and the compiled version
+  1. Online assistant        | A Brainstorm assistant without installation or account, for
+                             | questions only (Open Science Assistant, internet needed)
+  2. Test set                | 20 Brainstorm questions with checked answers, to measure the
+                             | quality of the assistant
+  3. Skills                  | Brainstorm guides for the assistant: scripts, data safety,
+                             | preprocessing, sources, SEEG
+  4. Dedicated tools         | Read the protocol, the files and the reports directly
+  5. Improve with users      | Correct the guides with the problems reported by the users
+
+Already possible, outside Brainstorm: the Open Science Assistant answers questions about Brainstorm in a web
+page, without account: https://demo.osc.earth/brainstorm
+It knows the tutorials, the forum and the code of Brainstorm, but it cannot see your data or run code.
+Your questions are sent to its servers (see its privacy page before asking about patient data).
+
+For the Brainstorm team: the complete plan is in doc/assistant/development_plan.md
+It contains the tasks of each phase, the 20 questions, the risks and the decisions to take.
+
+How you can help: if the assistant gives a wrong answer, report it on the forum, without any patient data:
+https://neuroimage.usc.edu/forums
 
 
 Developers: see doc/assistant/developer_guide.md
