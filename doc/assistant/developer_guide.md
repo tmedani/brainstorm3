@@ -142,7 +142,7 @@ Tested with `claude` 2.1 and `codex` 0.178. **Codex describes this interface as 
 | The starter buttons of the chat | `showWelcome()` in `bst_chat.js` |
 | The title and content of an approval card | `describeTool()` in `bst_chat.js` |
 | A chat button that calls Matlab | `callMatlab('name')` in `bst_chat.js`, and a `case 'name'` in `panel_assistant>ChatAction` |
-| The toolbar or the menus | `CreatePanel`, `ShowOptionsMenu`, `ShowConnectMenu` in `panel_assistant.m` |
+| The toolbar or the menus | `CreatePanel`, `ShowOptionsMenu`, `ShowConnectMenu` in `panel_assistant.m`. The default width of the tab is small: check that all the buttons are visible |
 | The programs and their arguments | `FindCli`, `GetCommand`, `SetView`, `ConnectCli` in `bst_assistant.m` |
 | The versions of the terminal libraries | `GetTerminalLibs` in `bst_assistant.m` (address and SHA-256), and `embedded_terminal.md` |
 
@@ -190,6 +190,7 @@ Test with a copy of your data, with each program installed (`claude`, `codex`):
 5. Connect with each server, and execute `disp(bst_get('Version'))`.
 6. Send a message while Matlab is computing: the chat still answers.
 7. Close the tab: the program and the server are stopped.
-8. Separate window: move the assistant out and back; the conversation continues.
+8. Separate window: move the assistant out and back, with the button and by closing the window; the conversation continues.
+9. Narrow tab: all the buttons of the toolbar are visible.
 
 **Tested:** Windows 11, Matlab R2024a (`claude`, `codex`) and R2024b (`claude`). **Not tested yet:** macOS, Linux, other versions of Matlab, compiled version, real sign-in procedure from the chat.

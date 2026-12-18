@@ -75,7 +75,9 @@ Using the chat:
   Shift+Enter    New line
   Stop           Interrupt the current answer
   Button "+"     Start a new conversation
-  Arrow menu     Separate window, system terminal, workspace folder, help
+  Two windows    Move the assistant to a separate window (larger, or on another screen). To move it back:
+                 click again, or close the separate window. The conversation is not interrupted
+  Arrow menu     System terminal, workspace folder, help
 
 You can write the next message while the assistant is working: it is sent after the current answer.
 The chat stays available while Brainstorm is computing.

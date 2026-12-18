@@ -44,6 +44,7 @@ function bstPanelNew = CreatePanel() %#ok<DEFNU>
     import javax.swing.*;
     import org.brainstorm.icon.*;
     TB_DIM = java_scaled('dimension', 25, 25);
+    BUTTON_DIM = java_scaled('dimension', 22, 25);   % Narrow buttons: all the toolbar must fit in the default width of the tab
     % Create tools panel
     jPanelNew = gui_component('Panel');
 
@@ -57,12 +58,13 @@ function bstPanelNew = CreatePanel() %#ok<DEFNU>
         jToggleTerm = gui_component('ToolbarToggle', jToolbar, [], 'Terminal', {jGroupView}, '<HTML><B>Terminal</B>: original interface of the program, with all its commands.', @(h,ev)bst_call(@SetView, 'terminal'));
         jToggleChat.setSelected(1);
         jToolbar.addSeparator();
-        jButtonStart  = gui_component('ToolbarButton', jToolbar, [], '', {IconLoader.ICON_RUN, TB_DIM}, 'Start the assistant', @(h,ev)bst_call(@Start));
-        jButtonStop   = gui_component('ToolbarButton', jToolbar, [], '', {IconLoader.ICON_DELETE, TB_DIM}, 'Stop the assistant', @(h,ev)bst_call(@Stop));
-        jButtonNew    = gui_component('ToolbarButton', jToolbar, [], '', {IconLoader.ICON_PLUS, TB_DIM}, 'New conversation', @(h,ev)bst_call(@NewChat));
+        jButtonStart  = gui_component('ToolbarButton', jToolbar, [], '', {IconLoader.ICON_RUN, BUTTON_DIM}, 'Start the assistant', @(h,ev)bst_call(@Start));
+        jButtonStop   = gui_component('ToolbarButton', jToolbar, [], '', {IconLoader.ICON_DELETE, BUTTON_DIM}, 'Stop the assistant', @(h,ev)bst_call(@Stop));
+        jButtonNew    = gui_component('ToolbarButton', jToolbar, [], '', {IconLoader.ICON_PLUS, BUTTON_DIM}, 'New conversation', @(h,ev)bst_call(@NewChat));
         jToolbar.addSeparator();
-        jButtonConnect = gui_component('ToolbarButton', jToolbar, [], '', {IconLoader.ICON_CONNECTN, TB_DIM}, '<HTML><B>Connect to Brainstorm</B>:<BR>Select if and how the assistant can execute code in this session', @(h,ev)bst_call(@ShowConnectMenu));
-        jButtonMenu   = gui_component('ToolbarButton', jToolbar, [], '', {IconLoader.ICON_MENU, TB_DIM}, 'More options', @(h,ev)bst_call(@ShowOptionsMenu));
+        jButtonConnect = gui_component('ToolbarButton', jToolbar, [], '', {IconLoader.ICON_CONNECTN, BUTTON_DIM}, '<HTML><B>Connect to Brainstorm</B>:<BR>Select if and how the assistant can execute code in this session', @(h,ev)bst_call(@ShowConnectMenu));
+        jButtonPopOut = gui_component('ToolbarButton', jToolbar, [], '', {IconLoader.ICON_LAYOUT_CASCADE, BUTTON_DIM}, 'Open in a separate window', @(h,ev)bst_call(@TogglePopOut));
+        jButtonMenu   = gui_component('ToolbarButton', jToolbar, [], '', {IconLoader.ICON_MENU, BUTTON_DIM}, 'More options', @(h,ev)bst_call(@ShowOptionsMenu));
 
     % ===== CHAT OR TERMINAL =====
     jPanelTerm = gui_component('Panel');
@@ -83,6 +85,7 @@ function bstPanelNew = CreatePanel() %#ok<DEFNU>
                                   'jButtonStop',   jButtonStop, ...
                                   'jButtonNew',    jButtonNew, ...
                                   'jButtonConnect', jButtonConnect, ...
+                                  'jButtonPopOut', jButtonPopOut, ...
                                   'jButtonMenu',   jButtonMenu, ...
                                   'jButtonExit',   jButtonExit, ...
                                   'jButtonAction', jButtonAction, ...
@@ -91,6 +94,7 @@ function bstPanelNew = CreatePanel() %#ok<DEFNU>
     % Initial state
     jButtonStop.setEnabled(0);
     jButtonNew.setEnabled(0);
+    jButtonPopOut.setEnabled(0);
     ShowStartPage(jPanelTerm);
 end
 
@@ -345,16 +349,6 @@ function ShowOptionsMenu() %#ok<DEFNU>
     import org.brainstorm.icon.*;
     ctrl = bst_get('PanelControls', 'Assistant');
     jPopup = java_create('javax.swing.JPopupMenu');
-    % Separate window
-    sAssist = getappdata(0, 'BstAssistant');
-    if ~isempty(sAssist) && ~isempty(sAssist.jFrame)
-        strPop = 'Move back to the Brainstorm window';
-    else
-        strPop = 'Open in a separate window';
-    end
-    jItem = gui_component('MenuItem', jPopup, [], strPop, IconLoader.ICON_RESIZE, [], @(h,ev)bst_call(@TogglePopOut));
-    jItem.setEnabled(~isempty(sAssist));
-    jPopup.addSeparator();
     gui_component('MenuItem', jPopup, [], 'Start in a system terminal', IconLoader.ICON_TERMINAL, [], @(h,ev)bst_call(@StartSystem));
     gui_component('MenuItem', jPopup, [], 'Open the workspace folder', IconLoader.ICON_FOLDER_OPEN, [], @(h,ev)bst_call(@OpenWorkspace));
     jPopup.addSeparator();
@@ -497,6 +491,13 @@ function UpdatePanel()
     ctrl.jButtonStart.setEnabled(~isRunning);
     ctrl.jButtonStop.setEnabled(isRunning);
     ctrl.jButtonNew.setEnabled(~isempty(sAssist));
+    % Separate window
+    ctrl.jButtonPopOut.setEnabled(~isempty(sAssist));
+    if ~isempty(sAssist) && ~isempty(sAssist.jFrame)
+        ctrl.jButtonPopOut.setToolTipText('Move back to the Brainstorm window');
+    else
+        ctrl.jButtonPopOut.setToolTipText('Open in a separate window');
+    end
     if ~isempty(sAssist)
         ctrl.jToggleChat.setSelected(strcmp(sAssist.View, 'chat'));
         ctrl.jToggleTerm.setSelected(strcmp(sAssist.View, 'terminal'));
@@ -538,7 +539,7 @@ function PopOut()
     if isempty(ctrl) || isempty(sAssist) || ~isempty(sAssist.jFrame)
         return;
     end
-    ShowMessage(ctrl.jPanelTerm, 'The assistant is displayed in a separate window.<BR><BR>Close this window to move it back here.');
+    ShowMessage(ctrl.jPanelTerm, 'The assistant is displayed in a separate window.<BR><BR>To move it back here: click again on the button with two windows, or close the separate window.');
     % Create window
     jFrame = java_create('javax.swing.JFrame', 'Ljava.lang.String;', 'Brainstorm assistant');
     jFrame.setIconImage(IconLoader.ICON_APP.getImage());
@@ -551,6 +552,7 @@ function PopOut()
     % Save window
     sAssist.jFrame = jFrame;
     setappdata(0, 'BstAssistant', sAssist);
+    UpdatePanel();
 end
 
 function PopIn()
@@ -563,6 +565,7 @@ function PopIn()
     sAssist.jFrame.dispose();
     sAssist.jFrame = [];
     setappdata(0, 'BstAssistant', sAssist);
+    UpdatePanel();
 end
 
 
