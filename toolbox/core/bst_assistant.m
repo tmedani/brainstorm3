@@ -234,8 +234,10 @@ end
 function SearchDirs = GetSearchDirs()
     SearchDirs = str_split(getenv('PATH'), pathsep);
     userDir = bst_get('UserDir');
+    % The compiled version, started from a shortcut, may not receive the path of the user: add the common installation folders
     if ispc
-        extraDirs = {bst_fullfile(userDir, '.local', 'bin'), bst_fullfile(getenv('APPDATA'), 'npm')};
+        extraDirs = {bst_fullfile(userDir, '.local', 'bin'), bst_fullfile(getenv('APPDATA'), 'npm'), ...
+                     bst_fullfile(getenv('LOCALAPPDATA'), 'Microsoft', 'WinGet', 'Links')};    % winget (example: Copilot CLI)
     else
         extraDirs = {bst_fullfile(userDir, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', bst_fullfile(userDir, '.npm-global', 'bin')};
     end

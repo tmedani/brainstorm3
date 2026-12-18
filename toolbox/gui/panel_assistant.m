@@ -210,6 +210,7 @@ function Start(view, isContinue)
                 'isResume', isResume, 'isHistory', isResume && ~isKeepChat, 'historyFile', '', 'mcpServer', '', 'localProvider', Cli.Local, 'localModel', '');
             % Agent Client Protocol: the connection to Brainstorm is sent in the messages
             sConf.acpServers = bst_assistant('GetAcpServers', sConnect);
+            sConf.isCompiled = bst_iscompiled();
             % Local model: default model of Codex for this provider
             if ~isempty(Cli.Local)
                 sConf.localModel = bst_assistant('GetLocalDefaultModel', Cli.Local);

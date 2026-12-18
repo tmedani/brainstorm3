@@ -1227,7 +1227,10 @@ function acpBackend() {
         // Servers over HTTP: only if supported by the program
         if (!isHttp && servers.some(function (s) { return s.type == 'http'; })) {
             servers = servers.filter(function (s) { return s.type != 'http'; });
-            addNote(conf.label + ' cannot connect to the Brainstorm server (HTTP). Select the option "Matlab MCP Server" in "Connect to Brainstorm".', COL.error);
+            // Compiled version: the Matlab MCP Server is not available, only the terminal can connect to the Brainstorm server
+            addNote(conf.label + ' cannot connect to the Brainstorm server in the chat. ' + (conf.isCompiled ?
+                'Use the Terminal view (button "Terminal" at the top of the tab): it can connect to the Brainstorm server.' :
+                'Use the Terminal view, or select the option "Matlab MCP Server" in "Connect to Brainstorm".'), COL.error);
         }
         var params = {cwd: conf.workDir, mcpServers: servers};
         if (conf.sessionId && canLoad) {
@@ -1604,7 +1607,7 @@ function clearChat() {
 //  - cmdLine : Program and arguments, one per line
 //  - workDir, addPath, addEnv, jButtonExit : See bst_terminal.js
 //  - jButtonAction : JButton clicked to call panel_assistant>ChatAction
-//  - strConf : JSON structure {cli, protocol, label, version, sessionId, isResume, isHistory, historyFile, mcpServer, localProvider, acpServers, model, models=[{name, label}], clis=[{name, label}]}
+//  - strConf : JSON structure {cli, protocol, label, version, sessionId, isResume, isHistory, historyFile, mcpServer, localProvider, localModel, acpServers, isCompiled, model, models=[{name, label}], clis=[{name, label}]}
 function launch(cmdLine, workDir, addPath, addEnv, jButtonExit, jButtonAction, strConf) {
     return safe(function () {
         var builder = new java.lang.ProcessBuilder(Java.to(cmdLine.split('\n'), 'java.lang.String[]'));

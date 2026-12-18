@@ -200,9 +200,14 @@ In the Terminal, be careful with the answers "always allow": the next actions wi
 "The local model is not available"
   Start Ollama or LM Studio, check that a model is downloaded (ollama list), then click on "Try again".
 
-"... cannot connect to the Brainstorm server (HTTP)"
+"... cannot connect to the Brainstorm server in the chat"
   This program does not support the Brainstorm server in the chat. Use the Terminal, or select
-  "Matlab MCP Server" in "Connect to Brainstorm".
+  "Matlab MCP Server" in "Connect to Brainstorm" (not available in the compiled version of Brainstorm:
+  use the Terminal).
+
+An installed program is not found by the compiled version of Brainstorm
+  Started from a shortcut, Brainstorm may not receive your system path. It also looks in the usual
+  installation folders (npm, winget, ~/.local/bin, Homebrew). Otherwise: start Brainstorm from a terminal.
 
 "... is not signed in"
   Click on "Sign in...", follow the instructions in the new window, then click on "Try again".
