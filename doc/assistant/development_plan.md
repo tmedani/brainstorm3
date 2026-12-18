@@ -191,11 +191,11 @@ How to add a tool: see the [developer guide](developer_guide.md#add-a-tool-to-th
 
 Not planned, to discuss:
 
-- **Chat:** paste images and attach files, list and open the previous conversations, remember the last view
+- **Chat:** list and open the previous conversations, remember the last view, attach a Brainstorm figure in one click (with `get_figure`, phase 4)
 - **Brainstorm:** "Ask the assistant" button in the error messages and in the process reports (with the online assistant of phase 1, it would work for all the users)
 - **Models at the university**, on the servers of the institution, for data that cannot be sent to a provider (models on the computer: already possible with "Codex with a local model")
 
-Done since the first version of this plan: model menu, choice of the program, Gemini CLI, Copilot CLI and local models, effort and mode menus, separate window.
+Done since the first version of this plan: model menu, choice of the program, Gemini CLI, Copilot CLI and local models, effort and mode menus, separate window, attached files (images, PDF, other files).
 - **Distribution of the terminal libraries:** see the options in [embedded_terminal.md](embedded_terminal.md)
 
 ## Risks

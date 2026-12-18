@@ -120,6 +120,13 @@ Using the chat:
                  sessions, also used in the terminal. There is no mode without approvals.
                  Gemini CLI, Copilot CLI and local models: no effort or mode menu
   Button "+"     Start a new conversation
+  Attach         Left of the message box: attach files to the next message (images, PDF, scripts, data...).
+                 Also possible: paste an image with Ctrl+V (a screenshot, a figure), or drop files on the
+                 chat. The files are copied to the folder "attachments" of the workspace, and listed above
+                 the message box until you send the message ("remove": not sent). Claude Code reads the
+                 images and PDF directly; the other programs read the images if they can, and open the
+                 other files from their name. Example: attach a paper and ask "Implement this method as a
+                 Brainstorm process": check the result carefully, the method of a paper can be misread
   Two windows    Move the assistant to a separate window (larger, or on another screen). To move it back:
                  click again, or close the separate window. The conversation is not interrupted
   Arrow menu     System terminal, workspace folder, program to use ("Program: ...", or "Install: ..." for
@@ -194,6 +201,8 @@ In the Terminal, be careful with the answers "always allow": the next actions wi
   - Free accounts: the provider may use your messages to improve its models (example: Gemini CLI with a
     personal Google account). Read the terms of the provider, and prefer an institutional account or a local
     model for sensitive data.
+  - Attached files are sent with your message, in the same way (except with a local model): do not attach
+    files with patient data.
   - Once connected, the assistant has access to everything you can access: your database and your files.
   - Work on a copy of your protocol when you try something new.
   - The assistant works in its own folder, not in your database: <home>/.brainstorm/assistant_workspace
@@ -242,7 +251,10 @@ The assistant opens in a separate terminal window
 
 8. LIMITATIONS
 ==============
-  - Images cannot be pasted in the chat.
+  - Files can be attached only in the Chat. In the Terminal, copy the file to the workspace folder and give
+    its name in your message.
+  - Codex, Gemini CLI, Copilot CLI and local models open the attached PDF from their name: this works only
+    if the program can read PDF files.
   - The conversations are not displayed again after you close the tab or Brainstorm.
     To find them: open the Terminal, and type /resume.
   - The chat uses the interface that the assistants offer to other applications. For Codex and Copilot CLI,

@@ -46,7 +46,7 @@ All the programs are defined in `bst_assistant>GetPrograms`. The identifier (`Cl
 | `toolbox/gui/panel_assistant.m` | The tab: toolbar, menus, start/stop, change of view |
 | `toolbox/core/bst_assistant.m` | Everything without interface: find the program, build its command line, find a conversation, connect, download the libraries |
 | `toolbox/core/bst_mcp.m` | The Brainstorm server (MCP over HTTP) |
-| `java/bst_chat.js` | The Chat: starts the program, reads its messages, draws the bubbles and the approval cards |
+| `java/bst_chat.js` | The Chat: starts the program, reads its messages, draws the bubbles and the approval cards, attaches the files |
 | `java/bst_terminal.js` | The Terminal: controls JediTerm and pty4j |
 | `doc/assistant/AGENTS.md` | Instructions given to the AI: copied to the workspace every time the assistant starts |
 | `doc/assistant/assistant_help.txt` | User guide, displayed by the Help menus (plain text, ASCII only) |
@@ -127,11 +127,14 @@ One JSON object per line. Only the main messages are listed here.
 | Change the model | `control_request` (`set_model`) | `model` in `turn/start` | `session/set_config_option` (option of category `model`), or `session/set_model` (older versions). Otherwise: restart with `--model` |
 | Change the effort | `control_request` (`apply_flag_settings`, `effortLevel`) | `effort` in `turn/start` | Not proposed |
 | Change the mode | `control_request` (`set_permission_mode`) | `approvalPolicy` and `sandboxPolicy` in `turn/start` | Not proposed |
+| Attached files | `image` and `document` blocks (base64) in `user` | `localImage` in `turn/start` (not with `codex_local`) | `image` in `session/prompt`, if `promptCapabilities.image` |
 | Connection to Brainstorm | Command line (`ConnectCli`) | Command line (`ConnectCli`) | `mcpServers` in `session/new` (`GetAcpServers`) |
 | Interrupt | `control_request` (`interrupt`) | `turn/interrupt` | `session/cancel`, and `cancelled` for the pending approvals |
 | End of the answer | `result` | `turn/completed` | Answer to `session/prompt` (`stopReason`) |
 
 Documentation: [Claude Code](https://code.claude.com/docs), [Codex app-server](https://developers.openai.com/codex/app-server), [Agent Client Protocol](https://agentclientprotocol.com) (version 1), [Gemini CLI](https://geminicli.com/docs/cli/acp-mode/), [Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server). To get the exact format for your version of Codex: `codex app-server generate-json-schema --out <folder>`.
+
+Attached files are copied to `<workspace>/attachments/` (`attachFiles`), and always listed at the end of the text of the message, so that every program can open them, also later in the conversation and in the Terminal. Only images and PDF smaller than `MAX_INLINE` are also sent in the message; the other files are read by the program from their name.
 
 The ACP backend does not provide files or terminals to the program (`clientCapabilities.fs` and `terminal` are false): the program uses its own tools, and asks for the approval of the user.
 
@@ -170,6 +173,7 @@ Tested with `claude` 2.1 and `codex` 0.178. **Codex and Copilot CLI describe the
 | The toolbar or the menus | `CreatePanel`, `ShowOptionsMenu`, `ShowConnectMenu` in `panel_assistant.m`. The default width of the tab is small: check that all the buttons are visible |
 | The programs, their labels and arguments | `GetPrograms`, `SetView`, `ConnectCli` in `bst_assistant.m` |
 | The models of the menu | `GetModels` in `bst_assistant.m` (first list), and `setModels()` in `bst_chat.js` (list sent by the program) |
+| The attached files: limits, types | `MAX_ATTACH`, `MAX_INLINE`, `IMAGE_TYPES`, `attachFiles()` and `send` of each backend in `bst_chat.js` |
 | The efforts and modes of the menus | `GetEfforts` and `GetModes` in `bst_assistant.m`; `setEfforts()`, `setModes()` and `layoutOptions()` in `bst_chat.js`. Never add a mode without approvals |
 | The versions of the terminal libraries | `GetTerminalLibs` in `bst_assistant.m` (address and SHA-256), and `embedded_terminal.md` |
 
@@ -203,6 +207,9 @@ After changing a `.js` file: stop the assistant and start it again, no need to r
 s = getappdata(0, 'BstAssistant');
 disp(char(s.jEngine.invokeFunction('getText', {})))
 
+% Attach a file to the next message of the chat
+s.jEngine.invokeFunction('attachFiles', {'C:\data\figure.png'});
+
 % Command line used for the chat
 Cli = bst_assistant('SetView', bst_assistant('FindCli'), 'chat', char(java.util.UUID.randomUUID()), 0);
 disp(strjoin(Cli.Command, ' '))
@@ -228,10 +235,11 @@ Test with a copy of your data, with each program installed (`claude`, `codex`, `
 7. Close the tab: the program and the server are stopped.
 8. Change the model in the menu of the chat, and send a message: the answer uses the new model.
 9. "Switch to ..." in the menu of the chat, and "Program: ..." in the arrow menu.
-10. Effort and mode menus: change them during a conversation; "Plan only" changes nothing before the plan is approved; "Read only" (Codex) changes nothing.
-11. Separate window: move the assistant out and back, with the button and by closing the window; the conversation continues.
-12. Narrow tab: all the buttons of the toolbar and the three menus of the chat are visible.
+10. Attached files: an image and a PDF with the button, an image with Ctrl+V, files dropped on the chat; the assistant reads them; "remove" before sending; text copied from a document is still pasted as text.
+11. Effort and mode menus: change them during a conversation; "Plan only" changes nothing before the plan is approved; "Read only" (Codex) changes nothing.
+12. Separate window: move the assistant out and back, with the button and by closing the window; the conversation continues.
+13. Narrow tab: all the buttons of the toolbar and the three menus of the chat are visible.
 
 Without the program, the ACP backend can be tested with a simulated program: a small Node.js script that answers `initialize`, `session/new`, `session/load`, `session/prompt` (with a `session/request_permission`) and `session/set_config_option`, launched with `launch()` in place of `gemini --acp`.
 
-**Tested:** Windows 11, Matlab R2024a (`claude`, `codex`) and R2024b (`claude`). Effort and mode menus: Matlab R2024a, `claude` 2.1.351 and `codex` 0.178. ACP backend: simulated program only. **Not tested yet:** real `gemini` and `copilot`, `codex_local` with Ollama or LM Studio running, macOS, Linux, other versions of Matlab, compiled version, real sign-in procedure from the chat.
+**Tested:** Windows 11, Matlab R2024a (`claude`, `codex`) and R2024b (`claude`). Effort and mode menus: Matlab R2024a, `claude` 2.1.351 and `codex` 0.178. Attached files: Matlab R2024a, `claude` (image, PDF, text file) and `codex` (image); drag and drop not tested automatically. ACP backend: simulated program only. **Not tested yet:** real `gemini` and `copilot`, `codex_local` with Ollama or LM Studio running, macOS, Linux, other versions of Matlab, compiled version, real sign-in procedure from the chat.

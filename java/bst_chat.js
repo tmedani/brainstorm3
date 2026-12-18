@@ -9,7 +9,10 @@
 // The chat does not depend on the Matlab thread: it stays available while Matlab is busy.
 // All the variables of this script are used only from the Swing thread, except in readLines() and writeLine().
 //
-// The functions called from Matlab are: create, launch, isRunning, setConnection, getState, getText, stop, dispose
+// Files can be attached to a message (button "Attach", Ctrl+V, drag and drop): they are copied to the folder "attachments"
+// of the workspace. Images and PDF are sent in the message when the program accepts them; the other files by their name.
+//
+// The functions called from Matlab are: create, launch, isRunning, setConnection, getState, getText, stop, dispose, attachFiles
 
 // This function is part of the Brainstorm software:
 // https://neuroimage.usc.edu/brainstorm
@@ -38,11 +41,11 @@ var COL = {
 var MAX_LINES = 25;     // Lines of code displayed before clicking on "Show all"
 
 // Interface
-var ui = {size: 12, root: null, column: null, scroll: null, input: null, button: null, status: null, banner: null, model: null, models: [], effort: null, efforts: [], mode: null, modes: [], options: null, isFilling: false};
+var ui = {size: 12, root: null, column: null, scroll: null, input: null, button: null, status: null, banner: null, model: null, models: [], effort: null, efforts: [], mode: null, modes: [], options: null, attach: null, lastDir: null, isFilling: false};
 // Process. "gen" identifies the current process: the messages of the previous ones are ignored
 var proc = null, gen = 0, writer = null, backend = null, conf = {}, jExit = null, jAction = null, errTail = '';
 // Conversation
-var chat = {items: [], text: null, steps: null, cards: {}, queue: [], busy: false, action: '', sessionId: '', nSent: 0, isReady: false};
+var chat = {items: [], text: null, steps: null, cards: {}, queue: [], busy: false, action: '', sessionId: '', nSent: 0, isReady: false, files: [], isFileWarned: false};
 
 
 // ===== HELPERS =====
@@ -655,11 +658,11 @@ function updateStatus() {
     ui.effort.setEnabled(proc !== null);
     ui.mode.setEnabled(proc !== null);
 }
-function startTurn(txt) {
+function startTurn(msg) {
     chat.busy = true;
     chat.nSent++;
     setAction('');
-    backend.send(txt);
+    backend.send(msg.text, msg.files);
 }
 function endTurn() {
     endText();
@@ -679,17 +682,189 @@ function endTurn() {
 }
 function sendMessage(txt) {
     txt = ('' + txt).trim();
-    if ((txt.length == 0) || (proc === null)) {
+    var files = chat.files;
+    if (((txt.length == 0) && (files.length == 0)) || (proc === null)) {
         return;
     }
+    // Attached files: always listed in the text, so that all the programs can open them, also later in the conversation
+    if (files.length > 0) {
+        txt = (txt || 'Look at the attached ' + ((files.length > 1) ? 'files.' : 'file.')) + '\n\nAttached files (in the workspace folder): ' +
+              files.map(function (f) { return f.rel; }).join(', ');
+        chat.files = [];
+        showAttachments();
+    }
+    var msg = {text: txt, files: files};
     addUser(txt);
     // The messages written while the assistant is working are sent at the end
     if (chat.busy || !chat.isReady) {
-        chat.queue.push(txt);
+        chat.queue.push(msg);
         updateStatus();
     } else {
-        startTurn(txt);
+        startTurn(msg);
     }
+}
+
+
+// ===== ATTACHED FILES =====
+var MAX_ATTACH = 50 * 1024 * 1024;                                  // Larger files are not attached
+var MAX_INLINE = {image: 3.5 * 1024 * 1024, pdf: 20 * 1024 * 1024};  // Larger files are sent by their name only (limits of the programs)
+var IMAGE_TYPES = {png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp'};
+// JavaScript array from a Java list, a Java array, a JavaScript array or one element
+function toArray(x) {
+    if (x instanceof java.util.Collection) {
+        return Java.from(x.toArray());
+    }
+    return Array.isArray(x) ? x : ((Java.isJavaObject(x) && x.getClass().isArray()) ? Java.from(x) : [x]);
+}
+function fileExt(name) { return (('' + name).indexOf('.') >= 0) ? ('' + name).replace(/^.*\./, '').toLowerCase() : ''; }
+function fileKind(name) { var ext = fileExt(name); return IMAGE_TYPES[ext] ? 'image' : ((ext == 'pdf') ? 'pdf' : 'file'); }
+function fileMime(f) { return IMAGE_TYPES[fileExt(f.name)] || ((f.kind == 'pdf') ? 'application/pdf' : 'application/octet-stream'); }
+function fileSize(n) { return (n < 1024 * 1024) ? Math.max(1, Math.round(n / 1024)) + ' KB' : (Math.round(n / 1024 / 102.4) / 10) + ' MB'; }
+// Image or PDF small enough to be sent in the message
+function isInline(f) { return !!MAX_INLINE[f.kind] && (f.size <= MAX_INLINE[f.kind]); }
+function fileBase64(f) { return '' + java.util.Base64.getEncoder().encodeToString(java.nio.file.Files.readAllBytes(new java.io.File(f.path).toPath())); }
+// New file in the folder "attachments" of the workspace: name.ext, name_2.ext, name_3.ext...
+function attachTarget(name) {
+    var dir = new java.io.File(conf.workDir, 'attachments');
+    dir.mkdirs();
+    name = ('' + name).replace(/[\\\/:*?"<>|\s]+/g, '_');
+    var ext = fileExt(name) ? '.' + fileExt(name) : '', base = name.slice(0, name.length - ext.length);
+    var f = new java.io.File(dir, name);
+    for (var i = 2; f.exists(); i++) {
+        f = new java.io.File(dir, base + '_' + i + ext);
+    }
+    return f;
+}
+function addAttachment(f) {
+    var rel = ('' + new java.io.File(conf.workDir).toPath().relativize(f.toPath())).replace(/\\/g, '/');
+    chat.files.push({path: '' + f.getAbsolutePath(), rel: rel, name: '' + f.getName(), kind: fileKind(f.getName()), size: f.length()});
+    // Reminder, once per session
+    if (!chat.isFileWarned) {
+        chat.isFileWarned = true;
+        addNote(conf.localProvider ? 'Attached files stay on this computer: they are read by the local model.' :
+                'Attached files are sent to the provider of ' + conf.label + ' with your message: do not attach patient data.');
+    }
+    showAttachments();
+}
+// Attach files to the next message: list of java.io.File or paths. Returns the number of files attached
+function attachFiles(files) {
+    return safe(function () {
+        return onSwing(function () {
+            var n = 0;
+            if (!conf.workDir) {
+                return n;
+            }
+            toArray(files).forEach(function (src) {
+                src = (src instanceof java.io.File) ? src : new java.io.File('' + src);
+                if (!src.isFile()) {
+                    addNote('Not attached, this is not a file: ' + src.getName(), COL.error);
+                } else if (src.length() > MAX_ATTACH) {
+                    addNote('Not attached, larger than ' + fileSize(MAX_ATTACH) + ': ' + src.getName(), COL.error);
+                } else {
+                    try {
+                        // Files already in the workspace are not copied
+                        var dst = src.getCanonicalFile();
+                        if (!dst.toPath().startsWith(new java.io.File(conf.workDir).getCanonicalFile().toPath())) {
+                            dst = attachTarget(src.getName());
+                            java.nio.file.Files.copy(src.toPath(), dst.toPath());
+                        }
+                        addAttachment(dst);
+                        n++;
+                    } catch (e) {
+                        addNote('Not attached: ' + src.getName() + ' (' + e + ')', COL.error);
+                    }
+                }
+            });
+            return n;
+        });
+    });
+}
+// Image pasted from the clipboard: saved as PNG
+function attachImage(img) {
+    var w = img.getWidth(null), h = img.getHeight(null);
+    var bi = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_RGB), g = bi.createGraphics();
+    g.setColor(Color.WHITE);
+    g.fillRect(0, 0, w, h);
+    g.drawImage(img, 0, 0, null);
+    g.dispose();
+    var f = attachTarget('pasted_' + new java.text.SimpleDateFormat('yyyyMMdd_HHmmss').format(new java.util.Date()) + '.png');
+    Java.type('javax.imageio.ImageIO').write(bi, 'png', f);
+    addAttachment(f);
+}
+// Ctrl+V: files or image of the clipboard. Returns false if the clipboard contains text: pasted normally in the message
+function pasteClipboard() {
+    var DataFlavor = Java.type('java.awt.datatransfer.DataFlavor');
+    var clip = Java.type('java.awt.Toolkit').getDefaultToolkit().getSystemClipboard();
+    try {
+        if (clip.isDataFlavorAvailable(DataFlavor.javaFileListFlavor)) {
+            attachFiles(clip.getData(DataFlavor.javaFileListFlavor));
+            return true;
+        }
+        // Text copied from a document may also be available as an image: the text is preferred
+        if (clip.isDataFlavorAvailable(DataFlavor.imageFlavor) && !clip.isDataFlavorAvailable(DataFlavor.stringFlavor)) {
+            attachImage(clip.getData(DataFlavor.imageFlavor));
+            return true;
+        }
+    } catch (e) {
+        addNote('Cannot paste: ' + e, COL.error);
+        return true;
+    }
+    return false;
+}
+// Files dropped on the messages or on the message box. Text dropped on the message box is inserted in it
+function addDropTarget(comp, isText) {
+    var DataFlavor = Java.type('java.awt.datatransfer.DataFlavor'), DnD = Java.type('java.awt.dnd.DnDConstants');
+    var listener = new (Java.extend(Java.type('java.awt.dnd.DropTargetAdapter'), {
+        drop: function (ev) {
+            try {
+                var t = ev.getTransferable();
+                if (t.isDataFlavorSupported(DataFlavor.javaFileListFlavor) && (proc !== null)) {
+                    ev.acceptDrop(DnD.ACTION_COPY);
+                    attachFiles(t.getTransferData(DataFlavor.javaFileListFlavor));
+                    ev.dropComplete(true);
+                } else if (isText && t.isDataFlavorSupported(DataFlavor.stringFlavor)) {
+                    ev.acceptDrop(DnD.ACTION_COPY);
+                    ui.input.replaceSelection('' + t.getTransferData(DataFlavor.stringFlavor));
+                    ev.dropComplete(true);
+                } else {
+                    ev.rejectDrop();
+                }
+            } catch (e) {
+                ev.dropComplete(false);
+            }
+        }
+    }))();
+    new (Java.type('java.awt.dnd.DropTarget'))(comp, DnD.ACTION_COPY, listener, true);
+}
+function chooseFiles() {
+    // First time: default folder of the system (a null argument would be ambiguous between the constructors)
+    var JFileChooser = Java.type('javax.swing.JFileChooser'), fc = ui.lastDir ? new JFileChooser(ui.lastDir) : new JFileChooser();
+    fc.setMultiSelectionEnabled(true);
+    fc.setDialogTitle('Attach files to the next message');
+    if (fc.showOpenDialog(ui.root) == 0) {
+        ui.lastDir = fc.getCurrentDirectory();
+        attachFiles(fc.getSelectedFiles());
+    }
+    ui.input.requestFocusInWindow();
+}
+// List of the files attached to the next message, above the message box
+function showAttachments() {
+    ui.attach.removeAll();
+    chat.files.forEach(function (f) {
+        var label = new JLabel('Attached: ' + f.name + ' (' + fileSize(f.size) + ')');
+        label.setFont(font(Font.PLAIN, -1));
+        label.setToolTipText(f.path);
+        var line = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, px(6), 0));
+        line.add(label);
+        line.add(link('remove', function () {
+            chat.files.splice(chat.files.indexOf(f), 1);
+            showAttachments();
+        }));
+        ui.attach.add(line);
+    });
+    ui.attach.setVisible(chat.files.length > 0);
+    ui.attach.revalidate();
+    ui.attach.repaint();
 }
 
 
@@ -901,7 +1076,14 @@ function claudeBackend() {
     }
     return {
         start: function () { setReady(); },
-        send: function (txt) { writeLine({type: 'user', message: {role: 'user', content: [{type: 'text', text: txt}]}}); },
+        send: function (txt, files) {
+            // Images and PDF in the message (the other files are opened by Claude Code, from their name in the text)
+            var content = (files || []).filter(isInline).map(function (f) {
+                return {type: (f.kind == 'pdf') ? 'document' : 'image', source: {type: 'base64', media_type: fileMime(f), data: fileBase64(f)}};
+            });
+            content.push({type: 'text', text: txt});
+            writeLine({type: 'user', message: {role: 'user', content: content}});
+        },
         interrupt: function () { writeLine({type: 'control_request', request_id: 'bst' + (++nReq), request: {subtype: 'interrupt'}}); },
         // No model: default model of Claude Code
         setModel: function (model) {
@@ -1186,8 +1368,12 @@ function codexBackend() {
                 });
             });
         },
-        send: function (txt) {
-            var params = {threadId: chat.sessionId, input: [{type: 'text', text: txt}], approvalPolicy: approval(), sandboxPolicy: sandbox()};
+        send: function (txt, files) {
+            // Images: read by Codex from the file (not with a local model, which may not accept images). Other files: from their name in the text
+            var input = [{type: 'text', text: txt}].concat((files || []).filter(function (f) { return (f.kind == 'image') && !conf.localProvider; }).map(function (f) {
+                return {type: 'localImage', path: f.path};
+            }));
+            var params = {threadId: chat.sessionId, input: input, approvalPolicy: approval(), sandboxPolicy: sandbox()};
             if (model()) {
                 params.model = model();
             }
@@ -1329,7 +1515,7 @@ function codexBackend() {
 // JSON-RPC 2.0 over stdio, see https://agentclientprotocol.com (protocol version 1)
 // The client does not provide files or terminals: the program uses its own tools, and asks for approval with session/request_permission
 function acpBackend() {
-    var nReq = 0, calls = {}, perms = {}, canLoad = false, isHttp = false, isLoading = false, modelOpt = null, modelList = null, defModel = '';
+    var nReq = 0, calls = {}, perms = {}, canLoad = false, isHttp = false, isImage = false, isLoading = false, modelOpt = null, modelList = null, defModel = '';
     function call(method, params, fcn) {
         calls[++nReq] = fcn;
         writeLine({jsonrpc: '2.0', id: nReq, method: method, params: params});
@@ -1450,12 +1636,17 @@ function acpBackend() {
                 }
                 var caps = (res && res.agentCapabilities) || {};
                 canLoad = !!caps.loadSession;
+                isImage = !!(caps.promptCapabilities && caps.promptCapabilities.image);
                 isHttp = !!(caps.mcpCapabilities && caps.mcpCapabilities.http);
                 startSession();
             });
         },
-        send: function (txt) {
-            call('session/prompt', {sessionId: chat.sessionId, prompt: [{type: 'text', text: txt}]}, function (res, err) {
+        send: function (txt, files) {
+            // Images: only if the program accepts them. Other files: from their name in the text
+            var prompt = [{type: 'text', text: txt}].concat((files || []).filter(function (f) { return isImage && (f.kind == 'image') && isInline(f); }).map(function (f) {
+                return {type: 'image', mimeType: fileMime(f), data: fileBase64(f)};
+            }));
+            call('session/prompt', {sessionId: chat.sessionId, prompt: prompt}, function (res, err) {
                 cancelPermissions();
                 if (err) {
                     showError(err.message || ('Error ' + err.code));
@@ -1655,7 +1846,10 @@ function create(fontSize) {
             ui.input.setToolTipText('<html>Type your message here.<br><b>Enter</b>: send &nbsp; <b>Shift+Enter</b>: new line');
             ui.input.addKeyListener(new (Java.extend(Java.type('java.awt.event.KeyAdapter'), {
                 keyPressed: function (ev) {
-                    if (ev.getKeyCode() == KeyEvent.VK_ENTER) {
+                    // Paste an image or files: attached to the message
+                    if ((ev.getKeyCode() == KeyEvent.VK_V) && (ev.isControlDown() || ev.isMetaDown()) && (proc !== null) && pasteClipboard()) {
+                        ev.consume();
+                    } else if (ev.getKeyCode() == KeyEvent.VK_ENTER) {
                         ev.consume();
                         if (ev.isShiftDown()) {
                             ui.input.replaceSelection('\n');
@@ -1676,6 +1870,16 @@ function create(fontSize) {
                     sendInput();
                 }
             }, true);
+            // Attach files
+            var attachButton = button('Attach', function () { if (proc !== null) { chooseFiles(); } }, false);
+            attachButton.setMargin(new Insets(px(3), px(5), px(3), px(5)));
+            attachButton.setToolTipText('<html><b>Attach files</b> to the next message: images, PDF, scripts, data...<br>' +
+                                        'Also possible: paste an image with Ctrl+V, or drop files on the chat');
+            ui.attach = new JPanel(new java.awt.GridLayout(0, 1));
+            ui.attach.setVisible(false);
+            addDropTarget(ui.input, true);
+            addDropTarget(ui.column, false);
+            addDropTarget(ui.scroll.getViewport(), false);
             ui.status = new JLabel(' ');
             ui.status.setFont(font(Font.PLAIN, -1));
             ui.status.setForeground(COL.soft);
@@ -1703,11 +1907,13 @@ function create(fontSize) {
             var top = new JPanel(new BorderLayout(px(4), px(2)));
             top.add(ui.options, BorderLayout.NORTH);
             top.add(ui.status, BorderLayout.CENTER);
+            top.add(ui.attach, BorderLayout.SOUTH);
             var bottom = new JPanel(new BorderLayout(px(4), px(2)));
             bottom.setBorder(BorderFactory.createEmptyBorder(px(2), px(4), px(4), px(4)));
             bottom.add(top, BorderLayout.NORTH);
             bottom.add(scrollInput, BorderLayout.CENTER);
             bottom.add(ui.button, BorderLayout.EAST);
+            bottom.add(attachButton, BorderLayout.WEST);
             ui.root = new JPanel(new BorderLayout());
             ui.root.add(ui.banner, BorderLayout.NORTH);
             ui.root.add(ui.scroll, BorderLayout.CENTER);
@@ -1780,6 +1986,8 @@ function clearChat() {
     chat.queue = [];
     chat.sessionId = '';
     chat.nSent = 0;
+    chat.files = [];
+    showAttachments();
 }
 
 

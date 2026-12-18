@@ -51,6 +51,12 @@ In both cases:
 - **Never start another instance of Brainstorm or Matlab** (for example with `matlab -batch`): two instances sharing the same user folder can corrupt the database.
 - If the `.m` files of the Brainstorm folder are not readable, this is the compiled version: read the source code at https://github.com/brainstorm-tools/brainstorm3. In this version, only the functions included in Brainstorm are available, and the scripts cannot contain functions.
 
+## Files attached by the user
+The user can attach files to a message (images, PDF, scripts, data): they are copied to the folder `attachments/` of this workspace, and listed at the end of the message.
+- Read them before answering.
+- To implement a method described in a paper: first summarize the method and its parameters, and which existing Brainstorm functions can do each part. Then write the code in this folder (script, or process `process_*.m`). Say clearly what the paper does not specify, and what you assumed.
+- Do not move or delete the attached files.
+
 ## Protect the data of the user
 - Never edit, move or delete files directly in a Brainstorm database folder: always use the Brainstorm functions.
 - Never modify the Brainstorm program folder.
