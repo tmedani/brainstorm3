@@ -6,7 +6,7 @@ analysis, or let it write and run code for you.
 
   1. Quick start
   2. What you need
-  3. The Assistant tab
+  3. Chat or Terminal?
   4. Connect to Brainstorm
   5. Approve or reject
   6. Your data
@@ -19,7 +19,7 @@ analysis, or let it write and run code for you.
 ==============
   a) Install Claude Code or Codex on your computer (see section 2).
   b) In Brainstorm, open the Assistant tab: button "+" next to the tabs, then "Assistant".
-  c) Click on the button "Start the assistant" (green arrow, at the top of the tab).
+  c) Click on "Open the chat".
   d) Type a message and press Enter. Example: "How do I import my recordings in Brainstorm?"
 
 You do not need anything else to ask questions and get scripts.
@@ -43,6 +43,7 @@ Additional requirements, only for what you want to use:
 
   What you want to use       | What you need
   ---------------------------+--------------------------------------------------------------
+  Chat                       | Nothing more
   Terminal                   | Java libraries (8.4 MB): Brainstorm proposes to download them
                              | the first time. Details: doc/assistant/embedded_terminal.md
   Brainstorm server          | Matlab 2016b or newer
@@ -52,19 +53,32 @@ Tested on Windows 11, with Matlab R2024a and R2024b.
 Not tested yet: macOS, Linux, other versions of Matlab, compiled version of Brainstorm.
 
 
-3. THE ASSISTANT TAB
+3. CHAT OR TERMINAL?
 ====================
-The program runs in a terminal inside the tab: you use it with the keyboard, as in a system terminal, with
-all its commands (/model, /mcp, /resume...).
+These are two ways to talk to the same assistant, with the same account.
+If you are not sure: use the Chat.
 
-Buttons at the top of the tab (move the mouse over a button to see its name):
-  Start the assistant          The first time, Brainstorm proposes to download the libraries of the terminal
-  Stop the assistant           Stop the program
-  Connect to Brainstorm        Let the assistant run code in Brainstorm (see section 4)
-  Open in a separate window    Larger, or on another screen. To move it back: close the separate window.
-                               The conversation is not interrupted
-  Start in a system terminal   Run the assistant outside Brainstorm
-  Open the workspace folder    Folder where the assistant works (see section 6)
+                             | Chat (default)               | Terminal
+  ---------------------------+------------------------------+------------------------------
+  Looks like                 | A messaging application      | The original program
+  You use                    | Messages and buttons         | The keyboard
+  To approve an action       | Buttons Approve / Reject     | A menu, with the keyboard
+  To install                 | Nothing                      | Java libraries (8.4 MB)
+  Commands of the program    | Not available                | All (/model, /mcp, /resume...)
+  Recommended for            | Most users                   | Advanced users
+
+To change: click on "Chat" or "Terminal" at the top of the tab. The assistant restarts, and continues the
+same conversation. If it is working, Brainstorm asks before interrupting it.
+
+Using the chat:
+  Enter          Send the message
+  Shift+Enter    New line
+  Stop           Interrupt the current answer
+  Button "+"     Start a new conversation
+  Arrow menu     Separate window, system terminal, workspace folder, help
+
+You can write the next message while the assistant is working: it is sent after the current answer.
+The chat stays available while Brainstorm is computing.
 
 
 4. CONNECT TO BRAINSTORM
@@ -74,7 +88,7 @@ Brainstorm. You run its scripts yourself, with the menu File > Execute script.
 
 If you connect it, the assistant can look at your protocol and run code in your Brainstorm session.
 The connection uses an "MCP server": a small program that lets an assistant use another application.
-You can choose between two servers.
+You can choose between two servers. Both work with the Chat and with the Terminal.
 If you are not sure: use the Brainstorm server.
 
                              | Brainstorm server            | Matlab MCP Server
@@ -91,8 +105,8 @@ If you are not sure: use the Brainstorm server.
                              |                              | close it
   Recommended for            | Most users                   | Developers
 
-How to connect: click on the button "Connect to Brainstorm" at the top of the tab, select a server, then
-start the assistant.
+How to connect: click on "Connect to Brainstorm" in the chat (Brainstorm server),
+or on the connection button of the toolbar (choice between the two servers).
 
 The connection is only for the current session: Brainstorm never connects the assistant automatically.
 The current connection is displayed at the bottom of the tab.
@@ -113,15 +127,15 @@ When Brainstorm starts this server, it disables the usage statistics sent to Mat
 5. APPROVE OR REJECT
 ====================
 When the assistant needs your permission, it stops and waits for you.
-  - It displays the action, and a menu to accept or refuse it (arrows of the keyboard, then Enter).
-  - Nothing is executed before you accept.
-  - Read the code or the command before accepting.
+  - Nothing is executed before you click on "Approve".
+  - "Approve" is valid for this action only.
+  - The code or the command is always displayed completely: read it before approving.
 
 Some actions do not need a permission:
   - Claude Code: reading files in its workspace, commands that only read, and what you allowed in its settings
   - Codex: reading files, and writing files or running commands inside its workspace
 
-Be careful with the answers "always allow": the next actions will not be displayed.
+In the Terminal, be careful with the answers "always allow": the next actions will not be displayed.
 
 
 6. YOUR DATA
@@ -141,7 +155,7 @@ Be careful with the answers "always allow": the next actions will not be display
   Install one of the programs of section 2, then restart Matlab.
 
 "... is not signed in"
-  Open a system terminal, run the program (claude or codex) and sign in, then start the assistant again.
+  Click on "Sign in...", follow the instructions in the new window, then click on "Try again".
 
 "Not executed: Brainstorm is busy"
   Wait for the end of the computation, or close the dialog window that is waiting for your answer.
@@ -150,21 +164,29 @@ Be careful with the answers "always allow": the next actions will not be display
 The assistant says that it cannot run code
   It is not connected: see section 4.
 
+"... stopped"
+  Click on "Restart": the conversation continues.
+
 The assistant opens in a separate terminal window
-  The terminal in the tab is not available: you refused the download of the libraries, or the version of
-  Java is not supported. Continue in this window.
+  The Terminal view is not available: you refused the download of the libraries, or the version of Java is
+  not supported. Use the Chat, or continue in this window.
 
 
 8. LIMITATIONS
 ==============
   - If Claude Code and Codex are both installed, Brainstorm always uses Claude Code.
-  - To continue a previous conversation: type /resume in the terminal.
+  - Images cannot be pasted in the chat.
+  - The conversations are not displayed again after you close the tab or Brainstorm.
+    To find them: open the Terminal, and type /resume.
+  - The chat uses the interface that the assistants offer to other applications. For Codex, this interface is
+    still experimental: an update of Codex may stop the chat from working. In this case, use the Terminal.
 
 
 9. ADDITIONAL INFORMATION: WHAT IS INCLUDED IN BRAINSTORM?
 ==========================================================
                              | Included in Brainstorm?
   ---------------------------+--------------------------------------------------------------
+  Chat                       | Yes
   Brainstorm server          | Yes
   Terminal                   | Yes, but its Java libraries are downloaded if you accept
   Matlab MCP Server          | No: installed by you, only if you want to use it
@@ -175,8 +197,8 @@ Is the Brainstorm server always running?
   It stops when you disconnect, or when you close the Assistant tab.
 
 Do I need it?
-  No. Without it, the assistant still works: it answers and writes scripts, but it cannot run code in
-  Brainstorm.
+  No. Without it, the Chat and the Terminal still work: the assistant answers and writes scripts, but it
+  cannot run code in Brainstorm.
 
 Why is it included in Brainstorm?
   - It runs inside Brainstorm, in the session that you have open, and knows if Brainstorm is busy.

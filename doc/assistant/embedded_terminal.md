@@ -2,10 +2,12 @@
 
 This page explains which libraries are needed to display the assistant (Claude Code or Codex) inside the Brainstorm window, why they are needed, where they are installed, and whether they could be distributed with Brainstorm.
 
+**You do not need any of these libraries for the Chat view**, which is the default. They are used only by the Terminal view.
+
 ## Summary
 
 - The embedded terminal needs **10 Java libraries (`.jar` files), 8.4 MB in total**.
-- They are **not included** in Brainstorm. The first time you click on **RUN** in the Assistant tab, Brainstorm asks for your permission, then downloads them.
+- They are **not included** in Brainstorm. The first time you open the **Terminal** view in the Assistant tab, Brainstorm asks for your permission, then downloads them.
 - They are saved in your Brainstorm user folder: `<home>/.brainstorm/assistant_terminal/`. No administrator rights are needed, and nothing is added to Matlab or to the system.
 - They are **optional**. If you refuse the download, the assistant opens in a terminal window of your system instead.
 - They could be distributed with Brainstorm, except one library (**pty4j**), which has a **license problem** to solve first.
@@ -15,10 +17,10 @@ This page explains which libraries are needed to display the assistant (Claude C
 | | Installed by | Required for |
 |---|---|---|
 | Claude Code or Codex | You | Using the assistant at all |
-| 10 Java libraries (list below) | Brainstorm, after you accept | Displaying the assistant **inside** the Brainstorm window |
-| Java 8 | Already included in Matlab (tested: R2024a, R2024b) | Displaying the assistant **inside** the Brainstorm window |
+| 10 Java libraries (list below) | Brainstorm, after you accept | The **Terminal** view inside the Brainstorm window |
+| Java 8 | Already included in Matlab (tested: R2024a, R2024b) | The **Chat** and **Terminal** views inside the Brainstorm window |
 
-The libraries are only for the display. They are not related to the connection options of the button "Connect to Brainstorm" (see `assistant_help.txt`, added with the tab).
+The libraries are only for the display. They are not related to the connection options of the button "Connect to Brainstorm" (see `assistant_help.txt`).
 
 ## Why these libraries are needed
 
@@ -60,7 +62,7 @@ These versions were selected because they work with Java 8. Recent versions of J
 - **Separated from Matlab:** Matlab includes an old version of JNA (4.1) that does not work with pty4j. The libraries are loaded separately, so they do not replace or modify the ones of Matlab.
 - **Temporary files:** while running, the libraries may copy small system files to the temporary folder of the computer (for example `jna*.dll`).
 
-**To uninstall:** close Matlab, then delete the folder `assistant_terminal`. Brainstorm will ask again the next time you click on **RUN**.
+**To uninstall:** close Matlab, then delete the folder `assistant_terminal`. Brainstorm will ask again the next time you open the Terminal view.
 
 **Computer without internet:** copy the folder `assistant_terminal` from another computer.
 
