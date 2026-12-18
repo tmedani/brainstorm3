@@ -2,7 +2,7 @@ function varargout = bst_assistant(varargin)
 % BST_ASSISTANT: Run an AI command line assistant (Claude Code or Codex) installed on the computer, in a dedicated workspace.
 %
 % USAGE:  WorkDir = bst_assistant('GetWorkspace')                          % Create and update <BrainstormUserDir>/assistant_workspace
-%             Cli = bst_assistant('FindCli')                               % Find the program to run: selected by the user (bst_get('AssistantCli')), or the first installed: claude, codex
+%             Cli = bst_assistant('FindCli')                               % Find the program to run: selected by the user (bst_get('AssistantCli')), or the first installed: claude, codex, codex_local, gemini, copilot
 %          sCli = bst_assistant('FindAllCli')                              % Find all the programs installed: array of structures, or [] if none
 %          sModes = bst_assistant('GetConnectModes')                       % Options to let the program execute code in this Matlab session
 %  [sConnect, msg] = bst_assistant('Connect', mode)                        % Select an option: 'brainstorm', 'matlab'
@@ -11,7 +11,10 @@ function varargout = bst_assistant(varargin)
 %             Cli = bst_assistant('ConnectCli', Cli, sConnect)             % Add the connection to the command line of the program
 %             Cli = bst_assistant('SetView', Cli, view, SessionId, isResume) % Set the command line for the 'chat' or 'terminal' view
 %             Cli = bst_assistant('SetModel', Cli)                         % Add the model selected by the user to the command line
-%          Models = bst_assistant('GetModels', CliName)                    % Models proposed in the menu of the chat: {name, label; ...}
+%          sProgs = bst_assistant('GetPrograms')                          % All the programs supported, installed or not: Claude Code, Codex, Codex with a local model, Gemini CLI, Copilot CLI
+%         Servers = bst_assistant('GetAcpServers', sConnect)              % Connection sent in the messages of the chat, for Gemini CLI and Copilot CLI
+%          Models = bst_assistant('GetModels', CliName, LocalProvider='')  % Models proposed in the menu of the chat: {name, label; ...}
+%           model = bst_assistant('GetLocalDefaultModel', LocalProvider)  % Default local model of Codex: 'ollama', 'lmstudio'
 %        sSession = bst_assistant('FindSession', CliName, SessionId, minTime) % Find the file where the program saved a conversation
 %     [isOk, msg] = bst_assistant('IsTerminalSupported')                   % Check if the embedded terminal can be used
 %     [isOk, msg] = bst_assistant('InstallTerminal', isInteractive=1)      % Download the Java libraries of the embedded terminal
@@ -83,10 +86,43 @@ function WorkDir = GetWorkspace() %#ok<DEFNU>
 end
 
 
+%% ===== GET PROGRAMS =====
+% All the programs supported, installed or not. Fields:
+%  - Id       : Identifier, used in the preferences: 'claude', 'codex', 'codex_local', 'gemini', 'copilot'
+%  - Exe      : Name of the executable
+%  - Protocol : Messages exchanged with the chat (java/bst_chat.js): 'claude', 'codex', 'acp' (Agent Client Protocol)
+%  - Label    : Name displayed in the interface
+%  - Access   : What the user needs to use it (free or not)
+%  - Url      : Installation instructions
+% The arguments always ask for the approval of the user before running commands, even if the user configured another default mode
+function sProgs = GetPrograms()
+    sProgs = struct(...
+        'Id',       {'claude', 'codex', 'codex_local', 'gemini', 'copilot'}, ...
+        'Exe',      {'claude', 'codex', 'codex', 'gemini', 'copilot'}, ...
+        'Protocol', {'claude', 'codex', 'codex', 'acp', 'acp'}, ...
+        'Label',    {'Claude Code', 'Codex', 'Codex with a local model', 'Gemini CLI', 'GitHub Copilot CLI'}, ...
+        'Access',   {'Claude subscription or API key (free with some university licenses)', ...
+                     'ChatGPT plan or API key (free with some university licenses)', ...
+                     'Free and private: the model runs on this computer with Ollama or LM Studio (needs a recent GPU or Apple Silicon)', ...
+                     'Free with a Google account (daily limit)', ...
+                     'Free for students and teachers (GitHub Education), limited free plan for everyone'}, ...
+        'Url',      {'https://code.claude.com/docs', ...
+                     'https://developers.openai.com/codex/cli', ...
+                     'https://ollama.com', ...
+                     'https://geminicli.com', ...
+                     'https://docs.github.com/copilot/how-tos/copilot-cli'}, ...
+        'Args',     {{'--permission-mode', 'default'}, ...
+                     {'--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'}, ...
+                     {'--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'}, ...
+                     {'--approval-mode', 'default'}, ...
+                     {}});
+end
+
+
 %% ===== FIND CLI =====
-% USAGE:  Cli = bst_assistant('FindCli')               % Search the system path and the usual installation folders
-%         Cli = bst_assistant('FindCli', SearchDirs)   % Search only the folders listed in a cell-array
-% Returns a structure with fields {Name, Path, Args, Env, Command}, or [] if no program was found
+% Find the program to run: the one selected by the user (bst_get('AssistantCli')) if it is installed, or the first one installed
+% OUTPUT: Structure {Id, Name, Protocol, Label, Path, Args, Env, Command, Local}, or [] if no program is installed
+%         Name = Id: used to identify the program in all the functions
 function Cli = FindCli(SearchDirs) %#ok<DEFNU>
     if (nargin < 1)
         sCli = FindAllCli();
@@ -105,6 +141,7 @@ function Cli = FindCli(SearchDirs) %#ok<DEFNU>
     Cli = sCli(iSel);
 end
 
+% Find all the programs installed: array of structures, or [] if none
 function sCli = FindAllCli(SearchDirs) %#ok<DEFNU>
     sCli = [];
     isDefaultDirs = (nargin < 1);
@@ -117,28 +154,67 @@ function sCli = FindAllCli(SearchDirs) %#ok<DEFNU>
     else
         fileExt = {''};
     end
-    % Always ask for the approval of the user before running commands, even if the user configured another default mode
-    progNames = {'claude', 'codex'};
-    progArgs  = {{'--permission-mode', 'default'}, ...
-                 {'--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'}};
-    for iProg = 1:length(progNames)
-        progPath = FindProgram(progNames{iProg}, SearchDirs, fileExt);
+    sProgs = GetPrograms();
+    LocalProvider = '';
+    for iProg = 1:length(sProgs)
+        progPath = FindProgram(sProgs(iProg).Exe, SearchDirs, fileExt);
         % Linux/MacOS: When Matlab is not started from a terminal, the path defined in the shell profile is not available
         if isempty(progPath) && isDefaultDirs && ~ispc
-            [status, res] = system(['bash -lc "command -v ' progNames{iProg} '" 2>/dev/null']);
+            [status, res] = system(['bash -lc "command -v ' sProgs(iProg).Exe '" 2>/dev/null']);
             res = strtrim(res);
             if (status == 0) && (exist(res, 'file') == 2)
                 progPath = res;
             end
         end
+        % VS Code installs a launcher "copilot" that only displays installation instructions: check that the program answers
+        if ~isempty(progPath) && strcmp(sProgs(iProg).Id, 'copilot') && ~isempty(strfind(lower(file_win2unix(progPath)), 'copilot-shim'))
+            [status, res] = system(['"' progPath '" --version']);
+            if (status ~= 0) || ~isempty(strfind(lower(res), 'not found'))
+                progPath = '';
+            end
+        end
+        % Local model: Codex, and Ollama or LM Studio
+        if ~isempty(progPath) && strcmp(sProgs(iProg).Id, 'codex_local')
+            LocalProvider = FindLocalProvider(SearchDirs, fileExt);
+            if isempty(LocalProvider)
+                progPath = '';
+            end
+        end
         if ~isempty(progPath)
-            Cli.Name    = progNames{iProg};
-            Cli.Path    = progPath;
-            Cli.Args    = progArgs{iProg};
-            Cli.Env     = cell(0,2);
-            Cli.Command = GetCommand(Cli);
+            Cli = struct();
+            Cli.Id       = sProgs(iProg).Id;
+            Cli.Name     = sProgs(iProg).Id;
+            Cli.Protocol = sProgs(iProg).Protocol;
+            Cli.Label    = sProgs(iProg).Label;
+            Cli.Path     = progPath;
+            Cli.Args     = sProgs(iProg).Args;
+            Cli.Env      = cell(0,2);
+            Cli.Local    = '';
+            if strcmp(Cli.Id, 'codex_local')
+                Cli.Local = LocalProvider;
+                Cli.Args  = [Cli.Args, {'--oss', '--local-provider', LocalProvider}];
+            end
+            Cli.Command  = GetCommand(Cli);
             sCli = [sCli, Cli]; %#ok<AGROW>
         end
+    end
+end
+
+% Program that runs the local models: 'ollama', 'lmstudio', or '' if none is installed
+function LocalProvider = FindLocalProvider(SearchDirs, fileExt)
+    LocalProvider = '';
+    userDir = bst_get('UserDir');
+    if ispc
+        ollamaDirs = {bst_fullfile(getenv('LOCALAPPDATA'), 'Programs', 'Ollama')};
+    elseif ismac
+        ollamaDirs = {'/Applications/Ollama.app/Contents/Resources'};
+    else
+        ollamaDirs = {};
+    end
+    if ~isempty(FindProgram('ollama', [SearchDirs, ollamaDirs], fileExt))
+        LocalProvider = 'ollama';
+    elseif ~isempty(FindProgram('lms', [SearchDirs, {bst_fullfile(userDir, '.lmstudio', 'bin'), bst_fullfile(userDir, '.cache', 'lm-studio', 'bin')}], fileExt))
+        LocalProvider = 'lmstudio';
     end
 end
 
@@ -196,8 +272,8 @@ function Cli = SetView(Cli, view, SessionId, isResume) %#ok<DEFNU>
             else
                 Cli.Args = [Cli.Args, {'--session-id', SessionId}];
             end
-        case 'codex'
-            % In the chat: the sandbox, the approval policy and the conversation are set in the messages
+        case {'codex', 'codex_local'}
+            % In the chat: the sandbox, the approval policy, the provider and the conversation are set in the messages
             if isChat
                 Cli.Args = {'app-server'};
             elseif isResume
@@ -205,6 +281,16 @@ function Cli = SetView(Cli, view, SessionId, isResume) %#ok<DEFNU>
                 Cli.Args = [Cli.Args, {'resume', SessionId}];
                 Cli.Command = GetCommand(Cli);
                 return;
+            end
+        case 'gemini'
+            % The conversation is continued with the messages (session/load), only in the chat
+            if isChat
+                Cli.Args = [{'--acp'}, Cli.Args];
+            end
+            WriteGeminiSettings([]);
+        case 'copilot'
+            if isChat
+                Cli.Args = [{'--acp', '--stdio'}, Cli.Args];
             end
     end
     Cli = SetModel(Cli);
@@ -215,33 +301,76 @@ end
 % Add the model selected by the user (bst_get('AssistantModel')) to the command line
 % Codex in the chat: the model is set in the messages (java/bst_chat.js)
 function Cli = SetModel(Cli)
-    sModel = bst_get('AssistantModel');
-    model = '';
-    if isfield(sModel, Cli.Name)
-        model = sModel.(Cli.Name);
-    end
-    isCodexChat = strcmp(Cli.Name, 'codex') && ~isempty(Cli.Args) && strcmp(Cli.Args{1}, 'app-server');
+    model = GetModel(Cli.Name);
+    isCodexChat = ismember(Cli.Name, {'codex', 'codex_local'}) && ~isempty(Cli.Args) && strcmp(Cli.Args{1}, 'app-server');
     if ~isempty(model) && ~isCodexChat
-        switch (Cli.Name)
-            case 'claude',  Cli.Args = [Cli.Args, {'--model', model}];
-            case 'codex',   Cli.Args = [Cli.Args, {'--model', model}];
-        end
+        Cli.Args = [Cli.Args, {'--model', model}];
     end
     Cli.Command = GetCommand(Cli);
+end
+
+% Default model of Codex for the local providers (option --oss)
+function model = GetLocalDefaultModel(LocalProvider)
+    if strcmp(LocalProvider, 'lmstudio')
+        model = 'openai/gpt-oss-20b';
+    else
+        model = 'gpt-oss:20b';
+    end
+end
+
+% Model selected for a program, or '' for the default model of the program
+function model = GetModel(CliName)
+    sModel = bst_get('AssistantModel');
+    model = '';
+    if isfield(sModel, CliName)
+        model = sModel.(CliName);
+    end
 end
 
 
 %% ===== GET MODELS =====
 % Models proposed in the menu of the chat: {name, label; ...}. Name '' = default model of the program
-% Claude Code: aliases, always pointing at the latest version of each model
-% Codex: the list is requested from the program when the chat starts (java/bst_chat.js), this is only the first entry
-function Models = GetModels(CliName) %#ok<DEFNU>
+% Claude Code and Gemini CLI: aliases, always pointing at the latest version of each model
+% Codex, Copilot: the list is requested from the program when the chat starts (java/bst_chat.js), this is only the first entry
+% Codex with a local model: models downloaded in Ollama or LM Studio, or the most common ones if the program is not running
+function Models = GetModels(CliName, LocalProvider) %#ok<DEFNU>
     switch (CliName)
+        case 'codex_local'
+            if (nargin < 2) || isempty(LocalProvider)
+                LocalProvider = 'ollama';
+            end
+            Models = {'', ['Default model (' GetLocalDefaultModel(LocalProvider) ')']};
+            names = {};
+            try
+                opt = weboptions('Timeout', 2);
+                if strcmp(LocalProvider, 'ollama')
+                    res = webread('http://localhost:11434/api/tags', opt);
+                    names = arrayfun(@(m)m.name, res.models(:)', 'UniformOutput', 0);
+                else
+                    res = webread('http://localhost:1234/v1/models', opt);
+                    names = arrayfun(@(m)m.id, res.data(:)', 'UniformOutput', 0);
+                end
+            catch
+                % Not running: models proposed by Codex
+                if strcmp(LocalProvider, 'ollama')
+                    names = {'gpt-oss:20b', 'gpt-oss:120b'};
+                else
+                    names = {'openai/gpt-oss-20b', 'openai/gpt-oss-120b'};
+                end
+            end
+            for i = 1:length(names)
+                Models(end+1,:) = {names{i}, names{i}}; %#ok<AGROW>
+            end
         case 'claude'
             Models = {'',       'Default model'; ...
                       'opus',   'Opus'; ...
                       'sonnet', 'Sonnet'; ...
                       'haiku',  'Haiku'};
+        case 'gemini'
+            Models = {'',           'Default model (automatic)'; ...
+                      'pro',        'Pro'; ...
+                      'flash',      'Flash'; ...
+                      'flash-lite', 'Flash-Lite'};
         otherwise
             Models = {'', 'Default model'};
     end
@@ -250,6 +379,7 @@ end
 
 %% ===== FIND SESSION =====
 % Find the file where the program saved the conversation, to continue it in another view
+% Gemini CLI, Copilot CLI: not supported, the conversation is continued only in the chat (java/bst_chat.js)
 % INPUTS:
 %    - SessionId : Identifier of the conversation, or '' if it is not known
 %    - minTime   : If not empty, the user may have opened another conversation in the terminal: get the last one modified after this time
@@ -263,7 +393,7 @@ function sSession = FindSession(CliName, SessionId, minTime) %#ok<DEFNU>
             ProjDir = bst_fullfile(GetConfigDir('CLAUDE_CONFIG_DIR', '.claude'), 'projects', regexprep(bst_get('UserAssistantDir'), '[^a-zA-Z0-9]', '-'));
             files = dir(bst_fullfile(ProjDir, '*.jsonl'));
             dirs  = repmat({ProjDir}, 1, length(files));
-        case 'codex'
+        case {'codex', 'codex_local'}
             % <config>/sessions/<year>/<month>/<day>/rollout-<date>-<SessionId>.jsonl: look in the folders of the last days
             dirs = {};
             DayDirs = cell(1,0);
@@ -323,8 +453,11 @@ end
 %% ===== SIGN IN =====
 function errMsg = SignIn(Cli, WorkDir) %#ok<DEFNU>
     switch (Cli.Name)
-        case 'claude',  Cli.Args = {'auth', 'login'};
-        case 'codex',   Cli.Args = {'login'};
+        case 'claude',       Cli.Args = {'auth', 'login'};
+        case 'codex',        Cli.Args = {'login'};
+        case 'codex_local'   % No account: Ollama or LM Studio must be running
+        case 'gemini',       Cli.Args = {};        % Proposes to sign in when it starts
+        case 'copilot',      Cli.Args = {};        % Sign in with the command /login
     end
     Cli.Command = GetCommand(Cli);
     errMsg = OpenSystemTerminal(Cli, WorkDir);
@@ -478,7 +611,7 @@ function Cli = ConnectCli(Cli, sConnect) %#ok<DEFNU>
             ConfigFile = bst_fullfile(bst_get('BrainstormUserDir'), 'assistant_mcp.json');
             WriteText(ConfigFile, jsonencode(struct('mcpServers', sServers)));
             mcpArgs = {'--mcp-config', ConfigFile};
-        case 'codex'
+        case {'codex', 'codex_local'}
             switch (sConnect.Mode)
                 case 'brainstorm'
                     mcpArgs = {'-c', ['mcp_servers.brainstorm.url=' sConnect.Url], ...
@@ -490,9 +623,77 @@ function Cli = ConnectCli(Cli, sConnect) %#ok<DEFNU>
                                '-c', 'mcp_servers.matlab.env_vars=[''WINDIR'',''DISPLAY'']', ...
                                '-c', 'mcp_servers.matlab.tool_timeout_sec=3600'};
             end
+        case 'gemini'
+            % Chat: the servers are sent with the messages (GetAcpServers)
+            % Terminal: settings of the workspace, read when the program starts. The key is read from the environment
+            mcpArgs = {};
+            if ~any(strcmp(Cli.Args, '--acp'))
+                switch (sConnect.Mode)
+                    case 'brainstorm'
+                        sServers.brainstorm = struct('httpUrl', sConnect.Url, 'headers', struct('Authorization', 'Bearer $BRAINSTORM_MCP_KEY'), 'timeout', 3600000);
+                    case 'matlab'
+                        sServers.matlab = struct('command', sConnect.Program, 'args', {matlabArgs}, 'timeout', 3600000);
+                end
+                WriteGeminiSettings(sServers);
+            end
+        case 'copilot'
+            % Chat: the servers are sent with the messages (GetAcpServers)
+            % Terminal: configuration file added to the configuration of the user
+            mcpArgs = {};
+            if ~any(strcmp(Cli.Args, '--acp'))
+                switch (sConnect.Mode)
+                    case 'brainstorm'
+                        % The key changes every time the server starts. File readable only by the user (Linux/MacOS)
+                        sServers.brainstorm = struct('type', 'http', 'url', sConnect.Url, 'headers', struct('Authorization', ['Bearer ' sConnect.Key]), 'tools', {{'*'}});
+                    case 'matlab'
+                        sServers.matlab = struct('type', 'local', 'command', sConnect.Program, 'args', {matlabArgs}, 'tools', {{'*'}});
+                end
+                ConfigFile = bst_fullfile(bst_get('BrainstormUserDir'), 'assistant_mcp_copilot.json');
+                WriteText(ConfigFile, '');
+                if ~ispc
+                    system(['chmod 600 ' QuoteShell(ConfigFile)]);
+                end
+                WriteText(ConfigFile, jsonencode(struct('mcpServers', sServers)));
+                mcpArgs = {'--additional-mcp-config', ['@' ConfigFile]};
+            end
     end
     Cli.Args    = [mcpArgs, Cli.Args];
     Cli.Command = GetCommand(Cli);
+end
+
+
+%% ===== GET ACP SERVERS =====
+% Servers sent by the chat to the programs that use the Agent Client Protocol (session/new): Gemini CLI, Copilot CLI
+% OUTPUT: Cell array of structures, encoded as a JSON array. Empty if not connected
+function Servers = GetAcpServers(sConnect) %#ok<DEFNU>
+    Servers = {};
+    if isempty(sConnect)
+        return;
+    end
+    switch (sConnect.Mode)
+        case 'brainstorm'
+            Servers{1} = struct('type', 'http', 'name', 'brainstorm', 'url', sConnect.Url, ...
+                'headers', {{struct('name', 'Authorization', 'value', ['Bearer ' sConnect.Key])}});
+        case 'matlab'
+            Servers{1} = struct('name', 'matlab', 'command', sConnect.Program, ...
+                'args', {{'--matlab-session-mode=existing', '--disable-telemetry=true'}}, 'env', {{}});
+    end
+end
+
+
+%% ===== GEMINI SETTINGS =====
+% Settings of Gemini CLI in the workspace (<workspace>/.gemini/settings.json): instructions in AGENTS.md, and servers if connected
+% Rewritten every time the program starts: the settings of the user (~/.gemini) are not modified
+function WriteGeminiSettings(sServers)
+    sSettings.context.fileName = {'AGENTS.md'};
+    if ~isempty(sServers)
+        sSettings.mcpServers = sServers;
+    end
+    SettingsDir = bst_fullfile(bst_get('UserAssistantDir'), '.gemini');
+    if ~isdir(SettingsDir)
+        mkdir(SettingsDir);
+    end
+    WriteText(bst_fullfile(SettingsDir, 'settings.json'), jsonencode(sSettings));
 end
 
 

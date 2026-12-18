@@ -34,8 +34,8 @@ function [argout1, argout2, argout3, argout4, argout5] = bst_get( varargin )
 %    - bst_get('SpmTpmAtlas')           : Full path to the SPM atlas TPM.nii
 %    - bst_get('PythonExe')             : Path to the python executable
 %    - bst_get('MatlabMcpExe')          : Path to the executable of the Matlab MCP Server (MathWorks)
-%    - bst_get('AssistantCli')          : Program selected for the assistant: 'claude', 'codex', or '' (first installed)
-%    - bst_get('AssistantModel')        : Model selected for each assistant, struct('claude', '', 'codex', ''). '' = default model of the program
+%    - bst_get('AssistantCli')          : Program selected for the assistant: 'claude', 'codex', 'codex_local', 'gemini', 'copilot', or '' (first installed)
+%    - bst_get('AssistantModel')        : Model selected for each assistant, struct('claude', '', 'codex', '', 'codex_local', '', 'gemini', '', 'copilot', ''). '' = default model of the program
 %
 % ====== PROTOCOLS ====================================================================
 %    - bst_get('iProtocol')             : Indice of current protocol 
@@ -3063,7 +3063,7 @@ switch contextName
         end
 
     case 'AssistantModel'
-        argout1 = struct('claude', '', 'codex', '');
+        argout1 = struct('claude', '', 'codex', '', 'codex_local', '', 'gemini', '', 'copilot', '');
         if isfield(GlobalData, 'Preferences') && isfield(GlobalData.Preferences, 'AssistantModel') && isstruct(GlobalData.Preferences.AssistantModel)
             for f = fieldnames(argout1)'
                 if isfield(GlobalData.Preferences.AssistantModel, f{1}) && ischar(GlobalData.Preferences.AssistantModel.(f{1}))

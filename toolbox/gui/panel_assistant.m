@@ -7,7 +7,7 @@ function varargout = panel_assistant(varargin)
 %                    panel_assistant('NewChat')       % Start a new conversation
 %                    panel_assistant('Stop')          % Stop the assistant
 %                    panel_assistant('StartSystem')   % Start the assistant in a system terminal
-%                    panel_assistant('SelectCli', CliName)  % Select the program: 'claude', 'codex'. Restarts the assistant with a new conversation
+%                    panel_assistant('SelectCli', CliName)  % Select the program: 'claude', 'codex', 'codex_local', 'gemini', 'copilot'. Restarts the assistant with a new conversation
 %                    panel_assistant('Connect', mode, isInteractive=1)  % Let the assistant execute code in this session: '' (no), 'brainstorm', 'matlab'
 %                    panel_assistant('Close')         % Stop the assistant and disconnect it from Brainstorm
 %                    panel_assistant('PopOut')        % Move the assistant to a separate window
@@ -165,6 +165,10 @@ function Start(view, isContinue)
         end
         if strcmp(sOld.CliName, Cli.Name)
             sSession = bst_assistant('FindSession', Cli.Name, SessionId, minTime);
+            % Agent Client Protocol: the program does not save its conversations in known files, the chat asks to continue it (session/load)
+            if isempty(sSession) && isKeepChat && strcmp(Cli.Protocol, 'acp') && ~isempty(SessionId)
+                sSession = struct('Id', SessionId, 'File', '');
+            end
         end
     else
         Stop();
@@ -202,8 +206,14 @@ function Start(view, isContinue)
         launchArgs = {strjoin(Cli.Command, char(10)), WorkDir, bst_fileparts(Cli.Path), strjoin(strcat(Cli.Env(:,1)', '=', Cli.Env(:,2)'), char(10)), ctrl.jButtonExit};
         if isChat
             bstVersion = bst_get('Version');
-            sConf = struct('cli', Cli.Name, 'label', GetCliLabel(Cli.Name), 'version', bstVersion.Version, 'sessionId', SessionId, ...
-                'isResume', isResume, 'isHistory', isResume && ~isKeepChat, 'historyFile', '', 'mcpServer', '');
+            sConf = struct('cli', Cli.Name, 'protocol', Cli.Protocol, 'label', GetCliLabel(Cli.Name), 'version', bstVersion.Version, 'sessionId', SessionId, ...
+                'isResume', isResume, 'isHistory', isResume && ~isKeepChat, 'historyFile', '', 'mcpServer', '', 'localProvider', Cli.Local, 'localModel', '');
+            % Agent Client Protocol: the connection to Brainstorm is sent in the messages
+            sConf.acpServers = bst_assistant('GetAcpServers', sConnect);
+            % Local model: default model of Codex for this provider
+            if ~isempty(Cli.Local)
+                sConf.localModel = bst_assistant('GetLocalDefaultModel', Cli.Local);
+            end
             if isResume
                 sConf.historyFile = sSession.File;
             end
@@ -213,7 +223,7 @@ function Start(view, isContinue)
             % Menu of models: selected model, and list {name, label}
             sModel = bst_get('AssistantModel');
             sConf.model  = sModel.(Cli.Name);
-            Models = bst_assistant('GetModels', Cli.Name);
+            Models = bst_assistant('GetModels', Cli.Name, Cli.Local);
             sConf.models = struct('name', Models(:,1), 'label', Models(:,2));
             % Other programs installed: proposed in the same menu
             sConf.clis = {};
@@ -382,20 +392,22 @@ function ShowOptionsMenu() %#ok<DEFNU>
     jPopup = java_create('javax.swing.JPopupMenu');
     gui_component('MenuItem', jPopup, [], 'Start in a system terminal', IconLoader.ICON_TERMINAL, [], @(h,ev)bst_call(@StartSystem));
     gui_component('MenuItem', jPopup, [], 'Open the workspace folder', IconLoader.ICON_FOLDER_OPEN, [], @(h,ev)bst_call(@OpenWorkspace));
-    % Program: Claude Code or Codex, if both are installed
+    % Program: all the programs supported. Not installed: opens the installation instructions
     jPopup.addSeparator();
     sAll = bst_assistant('FindAllCli');
     Cli = bst_assistant('FindCli');
-    allNames = {'claude', 'codex'};
-    for i = 1:length(allNames)
-        isInstalled = ~isempty(sAll) && any(strcmp({sAll.Name}, allNames{i}));
-        jItem = gui_component('RadioMenuItem', jPopup, [], ['Program: ' GetCliLabel(allNames{i})], [], ...
-            ['<HTML>Run <B>' GetCliLabel(allNames{i}) '</B> in the chat and in the terminal.<BR>Starts a new conversation.'], ...
-            @(h,ev)bst_call(@SelectCli, allNames{i}));
-        jItem.setSelected(~isempty(Cli) && strcmp(Cli.Name, allNames{i}));
-        jItem.setEnabled(isInstalled);
-        if ~isInstalled
-            jItem.setToolTipText('Not installed on this computer');
+    sProgs = bst_assistant('GetPrograms');
+    for i = 1:length(sProgs)
+        isInstalled = ~isempty(sAll) && any(strcmp({sAll.Name}, sProgs(i).Id));
+        if isInstalled
+            jItem = gui_component('RadioMenuItem', jPopup, [], ['Program: ' sProgs(i).Label], [], ...
+                ['<HTML>Run <B>' sProgs(i).Label '</B> in the chat and in the terminal.<BR>' sProgs(i).Access '<BR>Starts a new conversation.'], ...
+                @(h,ev)bst_call(@SelectCli, sProgs(i).Id));
+            jItem.setSelected(~isempty(Cli) && strcmp(Cli.Name, sProgs(i).Id));
+        else
+            gui_component('MenuItem', jPopup, [], ['Install: ' sProgs(i).Label '...'], [], ...
+                ['<HTML><B>Not installed on this computer</B>: click to open the installation instructions.<BR>' sProgs(i).Access '<BR>Restart Matlab after the installation.'], ...
+                @(h,ev)web(sProgs(i).Url, '-browser'));
         end
     end
     jPopup.addSeparator();
@@ -409,7 +421,7 @@ end
 
 
 %% ===== SELECT PROGRAM =====
-% Select the program used in the chat and the terminal: 'claude', 'codex'. Saved for the next sessions
+% Select the program used in the chat and the terminal: 'claude', 'codex', 'codex_local', 'gemini', 'copilot'. Saved for the next sessions
 % The conversations cannot be continued with another program: if the assistant is running, it restarts with a new conversation
 function SelectCli(CliName)
     Cli = bst_assistant('FindCli');
@@ -660,18 +672,26 @@ end
 function Cli = GetCli()
     Cli = bst_assistant('FindCli');
     if isempty(Cli)
+        sProgs = bst_assistant('GetPrograms');
+        strList = '';
+        for i = 1:length(sProgs)
+            strList = [strList ' - ' sProgs(i).Label ': ' sProgs(i).Url 10 '      ' sProgs(i).Access 10]; %#ok<AGROW>
+        end
         bst_error(['No assistant was found on this computer.' 10 10 ...
-            'Install one of the following programs, and log in from a system terminal:' 10 ...
-            ' - Claude Code: https://code.claude.com/docs' 10 ...
-            ' - Codex: https://developers.openai.com/codex/cli' 10 10 ...
-            'If it is already installed: add it to the system path and restart Matlab.'], 'Assistant', 0);
+            'Install one of the following programs, and log in from a system terminal:' 10 strList 10 ...
+            'Codex with a local model: install Codex and Ollama (or LM Studio).' 10 ...
+            'If it is already installed: add it to the system path and restart Matlab.' 10 ...
+            'See the menu "Help: User guide" for the free options.'], 'Assistant', 0);
     end
 end
 
 function label = GetCliLabel(CliName)
-    switch (CliName)
-        case 'claude',  label = 'Claude Code';
-        case 'codex',   label = 'Codex';
+    sProgs = bst_assistant('GetPrograms');
+    iProg = find(strcmp({sProgs.Id}, CliName), 1);
+    if isempty(iProg)
+        label = CliName;
+    else
+        label = sProgs(iProg).Label;
     end
 end
 
@@ -717,7 +737,11 @@ function ShowStartPage(jContainer)
     gui_component('Button', jPanelButtons, [], '<HTML><CENTER><B>Open the chat</B><BR>Ask questions, approve actions with a button</CENTER>', [], [], @(h,ev)bst_call(@Start, 'chat'));
     gui_component('Button', jPanelButtons, [], '<HTML><CENTER><B>Open the terminal</B><BR>Original interface, for advanced users</CENTER>', [], [], @(h,ev)bst_call(@Start, 'terminal'));
     jPanelStart.add(jPanelButtons, java.awt.BorderLayout.NORTH);
-    jLabel = gui_component('label', [], [], ['<HTML><BR>Runs <B>Claude Code</B> or <B>Codex</B>, if installed on this computer, in a dedicated folder.<BR><BR>' ...
+    jLabel = gui_component('label', [], [], ['<HTML><BR>Runs <B>Claude Code</B>, <B>Codex</B>, <B>Gemini CLI</B> or <B>GitHub Copilot CLI</B>, if installed on this computer, in a dedicated folder. ' ...
+        'To change: arrow menu at the top right.<BR><BR>' ...
+        '<B>No paid subscription?</B> Free options: Gemini CLI (Google account), Copilot CLI (free for students and teachers), ' ...
+        'or a local model with Codex and Ollama (private, needs a recent GPU). Your university may also provide Claude or ChatGPT: ' ...
+        'see the menu <I>Help: User guide</I>.<BR><BR>' ...
         'By default, the assistant only writes scripts for you. To let it execute code in Brainstorm, ' ...
         'click on <B>Connect to Brainstorm</B> in the toolbar.<BR><BR>' ...
         '<I>Your messages and the files read by the assistant are sent to the provider of this tool: ' ...
