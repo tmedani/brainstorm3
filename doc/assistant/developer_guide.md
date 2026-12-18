@@ -11,7 +11,7 @@ There are two independent choices:
 ```
    1. DISPLAY: how the user talks to the program
 
-      (next steps: terminal and chat)
+      Terminal  bst_terminal.js  <-- pseudo-terminal ------------- -->  claude         |  codex
 
    2. CONNECTION: how the program runs code in Brainstorm (optional)
 
@@ -25,6 +25,8 @@ The display does not know how the code is executed, and the servers do not know 
 | File | Role |
 |---|---|
 | `toolbox/core/bst_mcp.m` | The Brainstorm server (MCP over HTTP) |
+| `java/bst_terminal.js` | The Terminal: controls JediTerm and pty4j |
+| `doc/assistant/embedded_terminal.md` | Libraries of the Terminal: list, licenses, distribution |
 
 Changes in the existing Brainstorm code are limited to:
 
@@ -33,11 +35,19 @@ Changes in the existing Brainstorm code are limited to:
 | `bst_get.m` | `UserAssistantDir` (workspace folder), `MatlabMcpExe` (path of the MathWorks program) |
 | `bst_set.m` | `MatlabMcpExe` |
 
+### Why JavaScript?
+
+`bst_terminal.js` does not run in a browser. It is executed by **Nashorn**, the JavaScript engine included in Java 8, and uses standard Java/Swing classes. Advantages: nothing to compile, no new `.jar` in Brainstorm, and the interface runs on the Java threads, so it stays available while Matlab is busy.
+
+Nashorn was removed from Java 15. On these versions, the assistant will open in a system terminal instead.
+
 ## What is distributed with Brainstorm
 
 | | In the package? | Reason |
 |---|---|---|
 | `bst_mcp.m` (Brainstorm server) | Yes, turned off by default | One Matlab file, without library or third-party license |
+| `bst_terminal.js` | Yes | Same |
+| Terminal libraries | No, downloaded after confirmation | License of pty4j: see [embedded_terminal.md](embedded_terminal.md) |
 | MathWorks server, `claude`, `codex` | No, installed by the user | Developed and distributed by others |
 
 The Brainstorm server should stay in the package: it runs inside the Matlab session, uses Brainstorm functions (`bst_progress`, `bst_get`), and functions cannot be added to the compiled version after its compilation. Distributing it as a plugin would require a separate installation, and would probably not work in the compiled version.
@@ -60,6 +70,8 @@ Saved with `setappdata(0, ...)`:
 - Pass the key with the environment variables, not on the command line, which is visible to other programs.
 
 **Code**
+- Nashorn supports ECMAScript 5 only: no `let`, `const`, `=>` or `` `templates` ``.
+- Matlab cannot use the Java objects of the terminal libraries: return only text or standard Swing components. Errors are returned as text: `'ERROR: ...'`.
 - `bst_mcp.m`: use only the functions available in the Matlab Runtime (compiled version), and never wait in the timer.
 
 ## How to...
