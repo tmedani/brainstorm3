@@ -11,7 +11,7 @@
 
 Make the assistant better at Brainstorm, and be able to prove it.
 
-The assistant uses a general AI model (Claude or OpenAI). It already receives short instructions (`AGENTS.md`) and can read the source code of Brainstorm. It does not know our recommended practices, the common mistakes, or the answers given on the forum, unless it finds them by itself.
+The assistant uses a general AI model (Claude, OpenAI, Gemini, the models of GitHub Copilot, or a local open model). It already receives short instructions (`AGENTS.md`) and can read the source code of Brainstorm. It does not know our recommended practices, the common mistakes, or the answers given on the forum, unless it finds them by itself.
 
 **Approach: give it written knowledge, and measure the result.** We do not plan to fine-tune a model:
 - The current models of Claude and OpenAI cannot be fine-tuned by us in practice: OpenAI closed its self-serve service to new jobs on 15 December 2026 ([source](https://developers.openai.com/api/docs/deprecations)), and we found this option only for an older Claude model.
@@ -39,6 +39,9 @@ The test set comes before the skills: without a first score, we cannot know if t
 - [ ] Codex with Matlab R2024b
 - [ ] Security review of `bst_mcp.m`
 - [ ] Check the terms of Anthropic and OpenAI, and the license of pty4j, before an official release
+- [ ] Gemini CLI and Copilot CLI with the real programs (tested only with a simulated ACP program): chat, approvals, model menu, connection to Brainstorm in the chat and in the terminal
+- [ ] Codex with a local model, with Ollama and with LM Studio running: model list, answers, approvals
+- [ ] Check the terms of Google (Gemini CLI) and GitHub (Copilot CLI), in particular the use of the messages of free accounts
 
 **Finished when:** 3 to 5 test users work with it without help from the developers.
 
@@ -54,6 +57,7 @@ A list of realistic questions, asked in the same conditions before and after eac
 3. Use an account **without personal skills or instructions**. Otherwise, the score is better than what the users will get.
 4. Ask each question 3 times in new conversations: the answers change from one time to the next.
 5. Write down the date, the program and its version, the model, and the version of Brainstorm.
+6. Score the free options too (Gemini CLI, a local model with Ollama): the users without a paid subscription should know what to expect.
 
 **Score of each answer**
 

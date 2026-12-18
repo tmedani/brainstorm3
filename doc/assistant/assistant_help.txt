@@ -18,7 +18,7 @@ analysis, or let it write and run code for you.
 
 1. QUICK START
 ==============
-  a) Install Claude Code or Codex on your computer (see section 2).
+  a) Install one of the supported programs on your computer (see section 2). Free options are available.
   b) In Brainstorm, open the Assistant tab: button "+" next to the tabs, then "Assistant".
   c) Click on "Open the chat".
   d) Type a message and press Enter. Example: "How do I import my recordings in Brainstorm?"
@@ -30,11 +30,38 @@ To let the assistant run code for you, see section 4.
 2. WHAT YOU NEED
 ================
 Always required:
-  - One of these programs, installed by you, and an account to use it:
-      Claude Code : https://code.claude.com/docs
-      Codex       : https://developers.openai.com/codex/cli
-    If both are installed, Brainstorm uses Claude Code.
-  - An internet connection
+  - One of these programs, installed by you, and an account to use it (restart Matlab after installing):
+
+      Program                    | What you need                              | Installation
+      ---------------------------+--------------------------------------------+---------------------------------
+      Claude Code                | Claude subscription or API key             | https://code.claude.com/docs
+      Codex                      | ChatGPT plan or API key                    | https://developers.openai.com/codex/cli
+      Codex with a local model   | Free: Codex + Ollama or LM Studio          | https://ollama.com
+      Gemini CLI                 | Free with a Google account (daily limit)   | https://geminicli.com
+      GitHub Copilot CLI         | Free for students and teachers             | https://docs.github.com/copilot/how-tos/copilot-cli
+
+    If several are installed, Brainstorm uses the first one of this list. To change: arrow menu at the top
+    right of the tab ("Program: ..."), or the model menu of the chat ("Switch to ..."). The arrow menu also
+    opens the installation instructions of the programs that are not installed.
+  - An internet connection (except with a local model)
+
+No paid subscription? Free options:
+  - Your university: many universities provide Claude (Claude for Education) or ChatGPT (ChatGPT Edu).
+    Ask your IT department: with these accounts, Claude Code or Codex costs you nothing.
+  - Gemini CLI: sign in with a personal Google account. Good quality, with a daily limit.
+    With the free accounts, Google may use your messages to improve its models: do not use it with
+    patient data (see section 6).
+  - GitHub Copilot CLI: free for verified students and teachers (https://education.github.com), and a
+    limited free plan for everyone. Gives access to models of several providers (Claude, GPT, Gemini).
+  - Codex with a local model: the model runs on your computer. Free, private, works without internet.
+    Requires a recent GPU (or Apple Silicon) with 16 GB of memory or more. The local models are less capable
+    than the paid ones: good to write scripts, less reliable to run a full analysis alone.
+    Installation:
+      1) Install Codex (https://developers.openai.com/codex/cli). No account needed for the local models.
+      2) Install Ollama (https://ollama.com) or LM Studio (https://lmstudio.ai), and start it.
+      3) Download a model, in a system terminal:  ollama pull gpt-oss:20b
+      4) Restart Matlab, then select "Program: Codex with a local model" in the arrow menu.
+    The model menu of the chat lists the models downloaded in Ollama or LM Studio.
 
 Additional requirements, only for what you want to use:
 
@@ -71,8 +98,19 @@ Using the chat:
   Enter          Send the message
   Shift+Enter    New line
   Stop           Interrupt the current answer
+  Model menu     Above the message box, on the right: model used for the next messages. Claude Code:
+                 Opus, Sonnet or Haiku (latest version of each). Codex, Gemini CLI, Copilot CLI: the models
+                 of your account. Local model: the models downloaded in Ollama or LM Studio.
+                 Saved for the next sessions, also used in the terminal. Default model: the one
+                 configured in the program
+                 If several programs are installed, the same menu proposes "Switch to ..." (also in the
+                 arrow menu of the toolbar, for the terminal). The other program starts a new
+                 conversation. The choice is saved for the next sessions. Some programs cannot change
+                 the model during a conversation: they restart, and continue the conversation
   Button "+"     Start a new conversation
-  Arrow menu     Separate window, system terminal, workspace folder, help
+  Two windows    Move the assistant to a separate window (larger, or on another screen). To move it back:
+                 click again, or close the separate window. The conversation is not interrupted
+  Arrow menu     System terminal, workspace folder, help
 
 You can write the next message while the assistant is working: it is sent after the current answer.
 The chat stays available while Brainstorm is computing.
@@ -139,6 +177,10 @@ In the Terminal, be careful with the answers "always allow": the next actions wi
 ============
   - Your messages, the files read by the assistant and the results of the code are sent to the provider of
     the assistant. Check that this is allowed for your data, especially for recordings from patients.
+    Exception: with a local model (Codex with Ollama or LM Studio), nothing leaves your computer.
+  - Free accounts: the provider may use your messages to improve its models (example: Gemini CLI with a
+    personal Google account). Read the terms of the provider, and prefer an institutional account or a local
+    model for sensitive data.
   - Once connected, the assistant has access to everything you can access: your database and your files.
   - Work on a copy of your protocol when you try something new.
   - The assistant works in its own folder, not in your database: <home>/.brainstorm/assistant_workspace
@@ -149,7 +191,23 @@ In the Terminal, be careful with the answers "always allow": the next actions wi
 7. COMMON PROBLEMS
 ==================
 "No assistant was found on this computer"
-  Install Claude Code or Codex, then restart Matlab.
+  Install one of the programs of section 2, then restart Matlab.
+
+"Program: GitHub Copilot CLI" is not proposed, but the command copilot exists
+  VS Code installs a command "copilot" that only displays installation instructions. Install Copilot CLI
+  (run "copilot" in a system terminal), then restart Matlab.
+
+"The local model is not available"
+  Start Ollama or LM Studio, check that a model is downloaded (ollama list), then click on "Try again".
+
+"... cannot connect to the Brainstorm server in the chat"
+  This program does not support the Brainstorm server in the chat. Use the Terminal, or select
+  "Matlab MCP Server" in "Connect to Brainstorm" (not available in the compiled version of Brainstorm:
+  use the Terminal).
+
+An installed program is not found by the compiled version of Brainstorm
+  Started from a shortcut, Brainstorm may not receive your system path. It also looks in the usual
+  installation folders (npm, winget, ~/.local/bin, Homebrew). Otherwise: start Brainstorm from a terminal.
 
 "... is not signed in"
   Click on "Sign in...", follow the instructions in the new window, then click on "Try again".
@@ -174,8 +232,12 @@ The assistant opens in a separate terminal window
   - Images cannot be pasted in the chat.
   - The conversations are not displayed again after you close the tab or Brainstorm.
     To find them: open the Terminal, and type /resume.
-  - The chat uses the interface that the assistants offer to other applications. For Codex, this interface is
-    still experimental: an update of Codex may stop the chat from working. In this case, use the Terminal.
+  - The chat uses the interface that the assistants offer to other applications. For Codex and Copilot CLI,
+    this interface is still experimental: an update may stop the chat from working. In this case, use the
+    Terminal.
+  - Gemini CLI and Copilot CLI: the conversation continues when the chat restarts, but not when you switch
+    between the Chat and the Terminal.
+  - Gemini CLI and Copilot CLI: tested only with a simulated program, not with the real programs yet.
 
 
 9. ADDITIONAL INFORMATION: WHAT IS INCLUDED IN BRAINSTORM?

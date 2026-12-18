@@ -4,23 +4,39 @@ This page explains how the Assistant tab works and where to make changes. For ho
 
 ## Overview
 
-Brainstorm does not contain any AI. It starts a program installed by the user (`claude` or `codex`), displays it, and can give it access to the current Matlab session.
+Brainstorm does not contain any AI. It starts a program installed by the user (`claude`, `codex`, `gemini` or `copilot`), displays it, and can give it access to the current Matlab session.
 
 There are two independent choices:
 
 ```
    1. DISPLAY: how the user talks to the program
 
-      Chat      bst_chat.js      <-- JSON messages (stdin/stdout) -->  claude -p ...  |  codex app-server
-      Terminal  bst_terminal.js  <-- pseudo-terminal ------------- -->  claude         |  codex
+      Chat      bst_chat.js      <-- JSON messages (stdin/stdout) -->  claude -p ...  |  codex app-server  |  gemini --acp, copilot --acp
+      Terminal  bst_terminal.js  <-- pseudo-terminal ------------- -->  claude         |  codex             |  gemini, copilot
 
    2. CONNECTION: how the program runs code in Brainstorm (optional)
 
-      claude / codex  -- HTTP on 127.0.0.1 -->  bst_mcp.m                       ("Brainstorm server")
-      claude / codex  -- stdin/stdout ------->  matlab-mcp-server --> Matlab    ("Matlab MCP Server")
+      program  -- HTTP on 127.0.0.1 -->  bst_mcp.m                       ("Brainstorm server")
+      program  -- stdin/stdout ------->  matlab-mcp-server --> Matlab    ("Matlab MCP Server")
 ```
 
 The display does not know how the code is executed, and the servers do not know which display is used.
+
+## Programs supported
+
+All the programs are defined in `bst_assistant>GetPrograms`. The identifier (`Cli.Name`) is used in all the functions and in the preferences. `Protocol` selects the backend of the chat.
+
+| Identifier | Program | Protocol (chat) | Free? |
+|---|---|---|---|
+| `claude` | Claude Code | `claude`: stream-json | No (free with some university licenses) |
+| `codex` | Codex | `codex`: app-server | No (free with some university licenses) |
+| `codex_local` | Codex with `--oss` and Ollama or LM Studio | `codex`, with `modelProvider` | Yes, and private |
+| `gemini` | Gemini CLI | `acp`: Agent Client Protocol | Yes, Google account with a daily limit |
+| `copilot` | GitHub Copilot CLI | `acp` | Free for students and teachers |
+
+- `codex_local` is proposed only if `ollama` or `lms` is found (`FindLocalProvider`). In the chat, the model must always be set (`localModel`): otherwise Codex keeps its default cloud model, even with `modelProvider`. `model/list` returns the cloud models: the menu lists the models of Ollama (`/api/tags`) or LM Studio (`/v1/models`), read by `GetModels`.
+- `copilot`: VS Code installs a launcher `copilot-shim/copilot` that only displays installation instructions. `FindAllCli` keeps it only if `copilot --version` works.
+- Preferences: `AssistantCli` (program selected, `''` = first installed) and `AssistantModel` (one field per program, `''` = default model of the program). The model is passed with `--model` on the command line (`SetModel`), and changed during the conversation from the menu of the chat.
 
 ## Files
 
@@ -40,8 +56,8 @@ Changes in the existing Brainstorm code are limited to:
 
 | File | Change |
 |---|---|
-| `bst_get.m` | `UserAssistantDir` (workspace folder), `MatlabMcpExe` (path of the MathWorks program) |
-| `bst_set.m` | `MatlabMcpExe` |
+| `bst_get.m` | `UserAssistantDir` (workspace folder), `MatlabMcpExe` (path of the MathWorks program), `AssistantCli`, `AssistantModel` (program and models selected) |
+| `bst_set.m` | `MatlabMcpExe`, `AssistantCli`, `AssistantModel` |
 | `gui_brainstorm.m` | `'Assistant'` in the list of tabs (`panelList`) |
 | `gui_hide.m` | Closing the tab calls `panel_assistant('Close')` |
 
@@ -54,7 +70,7 @@ Nashorn was removed from Java 15. `bst_assistant('IsTerminalSupported')` tests i
 ## What happens when the user clicks on "Open the chat"
 
 1. `panel_assistant('Start', 'chat')`
-2. `bst_assistant('FindCli')` finds the program: `claude` first, then `codex`.
+2. `bst_assistant('FindCli')` finds the program: the one selected by the user (`AssistantCli`), or the first installed in the order of `GetPrograms`.
 3. `bst_assistant('CreateEngine', 'chat')` loads `java/bst_chat.js`.
 4. `bst_assistant('SetView', ...)` sets the arguments for this view; `ConnectCli` adds the MCP server, if the user connected it.
 5. `bst_assistant('GetWorkspace')` updates `AGENTS.md` in the workspace.
@@ -68,7 +84,8 @@ The program needs different arguments in each view, so it is restarted with the 
 | | Conversation files | Continue |
 |---|---|---|
 | `claude` | `~/.claude/projects/<folder>/<id>.jsonl` | `--resume <id>` |
-| `codex` | `~/.codex/sessions/<year>/<month>/<day>/rollout-*-<id>.jsonl` | message `thread/resume` (chat), `codex resume <id>` (terminal) |
+| `codex`, `codex_local` | `~/.codex/sessions/<year>/<month>/<day>/rollout-*-<id>.jsonl` | message `thread/resume` (chat), `codex resume <id>` (terminal) |
+| `gemini`, `copilot` | Not read by Brainstorm | Chat restarted (change of model, "Restart"): message `session/load`, if the program supports it. Not continued when changing the view |
 
 ### What is distributed with Brainstorm
 
@@ -77,7 +94,7 @@ The program needs different arguments in each view, so it is restarted with the 
 | `bst_mcp.m` (Brainstorm server) | Yes, turned off by default | One Matlab file, without library or third-party license |
 | `bst_chat.js`, `bst_terminal.js` | Yes | Same |
 | Terminal libraries | No, downloaded after confirmation | License of pty4j: see [embedded_terminal.md](embedded_terminal.md) |
-| MathWorks server, `claude`, `codex` | No, installed by the user | Developed and distributed by others |
+| MathWorks server, `claude`, `codex`, `gemini`, `copilot`, Ollama, LM Studio | No, installed by the user | Developed and distributed by others |
 
 The Brainstorm server should stay in the package: it runs inside the Matlab session, uses Brainstorm functions (`bst_progress`, `bst_get`), and functions cannot be added to the compiled version after its compilation. Distributing it as a plugin would require a separate installation, and would probably not work in the compiled version.
 
@@ -89,7 +106,7 @@ Saved with `setappdata(0, ...)`:
 
 | Name | Content |
 |---|---|
-| `BstAssistant` | Current assistant: `jEngine`, `jTerm` (displayed component), `jFrame` (separate window), `View`, `CliName`, `SessionId`, `StartTime` |
+| `BstAssistant` | Current assistant: `jEngine`, `jTerm` (displayed component), `jFrame` (separate window), `View`, `CliName` (identifier of the program), `SessionId`, `StartTime` |
 | `BstAssistantConnect` | Current connection: `Mode`, `Label`, `Url`, `Key`, `Program` |
 | `BstMcpServer` | Brainstorm server: socket, timer, key, last result |
 | `BstAssistantLoader` | Java class loader of the terminal libraries: created once per Matlab session |
@@ -98,18 +115,24 @@ Saved with `setappdata(0, ...)`:
 
 One JSON object per line. Only the main messages are listed here.
 
-| | `claude` (`claudeBackend`) | `codex` (`codexBackend`) |
-|---|---|---|
-| Interface | `claude -p --input-format stream-json --output-format stream-json --permission-prompt-tool stdio` | `codex app-server` (JSON-RPC) |
-| Send a message | `user` | `turn/start` |
-| Text received | `stream_event`, then `assistant` | `item/agentMessage/delta`, then `item/completed` |
-| Approval | `control_request` (`can_use_tool`) → `control_response` (`allow` or `deny`) | `item/.../requestApproval` → `accept` or `decline`; MCP tools: `mcpServer/elicitation/request` |
-| Interrupt | `control_request` (`interrupt`) | `turn/interrupt` |
-| End of the answer | `result` | `turn/completed` |
+| | `claude` (`claudeBackend`) | `codex` (`codexBackend`) | `gemini`, `copilot` (`acpBackend`) |
+|---|---|---|---|
+| Interface | `claude -p --input-format stream-json --output-format stream-json --permission-prompt-tool stdio` | `codex app-server` (JSON-RPC) | `gemini --acp`, `copilot --acp --stdio` (JSON-RPC 2.0) |
+| Start | `system` (`init`) | `initialize`, `thread/start` or `thread/resume` | `initialize`, `session/new` or `session/load` |
+| Send a message | `user` | `turn/start` | `session/prompt` |
+| Text received | `stream_event`, then `assistant` | `item/agentMessage/delta`, then `item/completed` | `session/update` (`agent_message_chunk`) |
+| Actions | `tool_use` | `item/started`, `item/completed` | `session/update` (`tool_call`, `tool_call_update`) |
+| Approval | `control_request` (`can_use_tool`) → `control_response` (`allow` or `deny`) | `item/.../requestApproval` → `accept` or `decline`; MCP tools: `mcpServer/elicitation/request` | `session/request_permission` → option `allow_once` or `reject_once` |
+| Change the model | `control_request` (`set_model`) | `model` in `turn/start` | `session/set_config_option` (option of category `model`), or `session/set_model` (older versions). Otherwise: restart with `--model` |
+| Connection to Brainstorm | Command line (`ConnectCli`) | Command line (`ConnectCli`) | `mcpServers` in `session/new` (`GetAcpServers`) |
+| Interrupt | `control_request` (`interrupt`) | `turn/interrupt` | `session/cancel`, and `cancelled` for the pending approvals |
+| End of the answer | `result` | `turn/completed` | Answer to `session/prompt` (`stopReason`) |
 
-Documentation: [Claude Code](https://code.claude.com/docs), [Codex app-server](https://developers.openai.com/codex/app-server). To get the exact format for your version of Codex: `codex app-server generate-json-schema --out <folder>`.
+Documentation: [Claude Code](https://code.claude.com/docs), [Codex app-server](https://developers.openai.com/codex/app-server), [Agent Client Protocol](https://agentclientprotocol.com) (version 1), [Gemini CLI](https://geminicli.com/docs/cli/acp-mode/), [Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server). To get the exact format for your version of Codex: `codex app-server generate-json-schema --out <folder>`.
 
-Tested with `claude` 2.1 and `codex` 0.178. **Codex describes its interface as experimental**: if the chat stops working after an update, start here.
+The ACP backend does not provide files or terminals to the program (`clientCapabilities.fs` and `terminal` are false): the program uses its own tools, and asks for the approval of the user.
+
+Tested with `claude` 2.1 and `codex` 0.178. **Codex and Copilot CLI describe their interface as experimental**: if the chat stops working after an update, start here. `gemini` and `copilot`: tested only with a simulated ACP program (see "What to check after a change"), not with the real programs yet.
 
 ## Rules to keep when making changes
 
@@ -118,12 +141,13 @@ Tested with `claude` 2.1 and `codex` 0.178. **Codex describes its interface as e
 - The approval card always displays the complete code (`isFull` in `codeBox`). Do not shorten it.
 - Never connect automatically: the user accepts for each session.
 - The Brainstorm server can execute any code. Keep all its protections: address 127.0.0.1 only, random key, web pages refused (`Origin`), name of the host checked.
-- Pass the key with the environment variables, not on the command line, which is visible to other programs.
-- Do not modify the configuration files of the user (`~/.claude`, `~/.codex`).
+- Pass the key with the environment variables, not on the command line, which is visible to other programs. Exceptions: the chat of `gemini` and `copilot` receives it in the messages (`session/new`, not visible to other programs); the terminal of `copilot` reads it from `<home>/.brainstorm/assistant_mcp_copilot.json`, readable only by the user on Linux/macOS, rewritten every time.
+- Do not modify the configuration files of the user (`~/.claude`, `~/.codex`, `~/.gemini`, `~/.copilot`). Gemini CLI reads the settings of the workspace instead (`<workspace>/.gemini/settings.json`, written by `WriteGeminiSettings`): `AGENTS.md` as instructions, and the servers in the terminal.
 
 **Licenses and accounts**
 - Run the original program, with the account of the user. Do not read, save or ask for passwords or keys.
-- Read the terms of [Anthropic](https://code.claude.com/docs/en/legal-and-compliance) and [OpenAI](https://developers.openai.com/codex/app-server) before changing how the users sign in, or before an official release.
+- Read the terms of [Anthropic](https://code.claude.com/docs/en/legal-and-compliance), [OpenAI](https://developers.openai.com/codex/app-server), Google (Gemini CLI) and GitHub (Copilot CLI) before changing how the users sign in, or before an official release.
+- Free accounts may let the provider use the messages to train its models (example: Gemini CLI with a personal Google account): the user guide must keep saying it.
 
 **Code**
 - `bst_chat.js`: modify the interface only from the Swing thread (`onSwing`, or `SwingUtils.invokeLater`).
@@ -141,7 +165,8 @@ Tested with `claude` 2.1 and `codex` 0.178. **Codex describes its interface as e
 | The title and content of an approval card | `describeTool()` in `bst_chat.js` |
 | A chat button that calls Matlab | `callMatlab('name')` in `bst_chat.js`, and a `case 'name'` in `panel_assistant>ChatAction` |
 | The toolbar or the menus | `CreatePanel`, `ShowOptionsMenu`, `ShowConnectMenu` in `panel_assistant.m`. The default width of the tab is small: check that all the buttons are visible |
-| The arguments of `claude` and `codex` | `FindCli`, `SetView`, `ConnectCli` in `bst_assistant.m` |
+| The programs, their labels and arguments | `GetPrograms`, `SetView`, `ConnectCli` in `bst_assistant.m` |
+| The models of the menu | `GetModels` in `bst_assistant.m` (first list), and `setModels()` in `bst_chat.js` (list sent by the program) |
 | The versions of the terminal libraries | `GetTerminalLibs` in `bst_assistant.m` (address and SHA-256), and `embedded_terminal.md` |
 
 ### Add a tool to the Brainstorm server
@@ -154,9 +179,12 @@ Then add a title for its approval card in `describeTool()` (`bst_chat.js`), and 
 
 ### Add another assistant
 
-1. `bst_assistant.m`: add it in `FindCli`, `SetView`, `FindSession`, `ConnectCli` and `SignIn`.
-2. `panel_assistant.m`: add its name in `GetCliLabel`.
-3. `bst_chat.js`: write a function like `claudeBackend()`, with `start`, `send`, `interrupt`, `receive`, `request` and `history`, and select it in `launch()`.
+If the program supports the Agent Client Protocol (`--acp` or similar), no new backend is needed:
+1. `bst_assistant.m`: add it in `GetPrograms` with `Protocol = 'acp'`, and its arguments in `SetView` (chat and terminal), `ConnectCli` (terminal only), `SignIn` and `GetModels`.
+2. `bst_get.m`: add its identifier in the default value of `AssistantModel`.
+3. `assistant_help.txt`: sections 2 and 6.
+
+Otherwise, also write a function like `claudeBackend()` in `bst_chat.js`, with `start`, `send`, `interrupt`, `setModel`, `receive`, `request` and `history`, and select it with `Protocol` in `launch()`.
 
 ### Add another connection option
 
@@ -185,7 +213,7 @@ bst_mcp('Stop')
 
 ### What to check after a change
 
-Test with a copy of your data, with `claude` and with `codex`:
+Test with a copy of your data, with each program installed (`claude`, `codex`, `codex_local`, `gemini`, `copilot`):
 
 1. **Approve:** nothing happens before the click, and the action is executed after.
 2. **Reject:** nothing is executed, and the assistant is informed.
@@ -194,5 +222,9 @@ Test with a copy of your data, with `claude` and with `codex`:
 5. Connect with each server, and execute `disp(bst_get('Version'))`.
 6. Send a message while Matlab is computing: the chat still answers.
 7. Close the tab: the program and the server are stopped.
+8. Change the model in the menu of the chat, and send a message: the answer uses the new model.
+9. "Switch to ..." in the menu of the chat, and "Program: ..." in the arrow menu.
 
-**Tested:** Windows 11, Matlab R2024a (`claude`, `codex`) and R2024b (`claude`). **Not tested yet:** macOS, Linux, other versions of Matlab, compiled version, real sign-in procedure from the chat.
+Without the program, the ACP backend can be tested with a simulated program: a small Node.js script that answers `initialize`, `session/new`, `session/load`, `session/prompt` (with a `session/request_permission`) and `session/set_config_option`, launched with `launch()` in place of `gemini --acp`.
+
+**Tested:** Windows 11, Matlab R2024a (`claude`, `codex`) and R2024b (`claude`). ACP backend: simulated program only. **Not tested yet:** real `gemini` and `copilot`, `codex_local` with Ollama or LM Studio running, macOS, Linux, other versions of Matlab, compiled version, real sign-in procedure from the chat.
