@@ -36,6 +36,8 @@ function [argout1, argout2, argout3, argout4, argout5] = bst_get( varargin )
 %    - bst_get('MatlabMcpExe')          : Path to the executable of the Matlab MCP Server (MathWorks)
 %    - bst_get('AssistantCli')          : Program selected for the assistant: 'claude', 'codex', 'codex_local', 'gemini', 'copilot', or '' (first installed)
 %    - bst_get('AssistantModel')        : Model selected for each assistant, struct('claude', '', 'codex', '', 'codex_local', '', 'gemini', '', 'copilot', ''). '' = default model of the program
+%    - bst_get('AssistantEffort')       : Effort selected for each assistant, same structure as AssistantModel. '' = default effort of the program
+%    - bst_get('AssistantMode')         : Mode selected for each assistant (when it asks for approval), same structure as AssistantModel. '' = default mode
 %
 % ====== PROTOCOLS ====================================================================
 %    - bst_get('iProtocol')             : Indice of current protocol 
@@ -3068,6 +3070,16 @@ switch contextName
             for f = fieldnames(argout1)'
                 if isfield(GlobalData.Preferences.AssistantModel, f{1}) && ischar(GlobalData.Preferences.AssistantModel.(f{1}))
                     argout1.(f{1}) = GlobalData.Preferences.AssistantModel.(f{1});
+                end
+            end
+        end
+
+    case {'AssistantEffort', 'AssistantMode'}
+        argout1 = struct('claude', '', 'codex', '', 'codex_local', '', 'gemini', '', 'copilot', '');
+        if isfield(GlobalData, 'Preferences') && isfield(GlobalData.Preferences, contextName) && isstruct(GlobalData.Preferences.(contextName))
+            for f = fieldnames(argout1)'
+                if isfield(GlobalData.Preferences.(contextName), f{1}) && ischar(GlobalData.Preferences.(contextName).(f{1}))
+                    argout1.(f{1}) = GlobalData.Preferences.(contextName).(f{1});
                 end
             end
         end

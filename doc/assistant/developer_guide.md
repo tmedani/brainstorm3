@@ -37,6 +37,7 @@ All the programs are defined in `bst_assistant>GetPrograms`. The identifier (`Cl
 - `codex_local` is proposed only if `ollama` or `lms` is found (`FindLocalProvider`). In the chat, the model must always be set (`localModel`): otherwise Codex keeps its default cloud model, even with `modelProvider`. `model/list` returns the cloud models: the menu lists the models of Ollama (`/api/tags`) or LM Studio (`/v1/models`), read by `GetModels`.
 - `copilot`: VS Code installs a launcher `copilot-shim/copilot` that only displays installation instructions. `FindAllCli` keeps it only if `copilot --version` works.
 - Preferences: `AssistantCli` (program selected, `''` = first installed) and `AssistantModel` (one field per program, `''` = default model of the program). The model is passed with `--model` on the command line (`SetModel`), and changed during the conversation from the menu of the chat.
+- Preferences `AssistantEffort` and `AssistantMode` (same structure). Lists in `GetEfforts` and `GetModes`; `GetEffort` and `GetMode` return `''` for any value not in these lists, so a modified preference file cannot select a mode without approvals. Command line (`SetModel`): Claude Code `--effort` and `--permission-mode`; Codex terminal `-c model_reasoning_effort=...`, `--ask-for-approval`, `--sandbox`. During the conversation: Claude Code control requests `apply_flag_settings {effortLevel}` (`get_settings` returns the value applied, in `applied.effort`) and `set_permission_mode`; Codex `effort`, `approvalPolicy` and `sandboxPolicy` in each `turn/start`, efforts of each model from `model/list` (`supportedReasoningEfforts`). Codex modes: default `on-request` + workspace write, "Ask first" `untrusted`, "Read only" `never` + read-only sandbox (with `on-request`, Codex asks to write outside the sandbox). Claude Code "Plan only": approving `ExitPlanMode` switches Claude Code to `default`, reported in a `system` message (`permissionMode`), displayed in the menu for this conversation only.
 
 ## Files
 
@@ -55,8 +56,8 @@ Changes in the existing Brainstorm code are limited to:
 
 | File | Change |
 |---|---|
-| `bst_get.m` | `UserAssistantDir` (workspace folder), `MatlabMcpExe` (path of the MathWorks program), `AssistantCli`, `AssistantModel` (program and models selected) |
-| `bst_set.m` | `MatlabMcpExe`, `AssistantCli`, `AssistantModel` |
+| `bst_get.m` | `UserAssistantDir` (workspace folder), `MatlabMcpExe` (path of the MathWorks program), `AssistantCli`, `AssistantModel`, `AssistantEffort`, `AssistantMode` (program, model, effort and mode selected) |
+| `bst_set.m` | `MatlabMcpExe`, `AssistantCli`, `AssistantModel`, `AssistantEffort`, `AssistantMode` |
 | `gui_brainstorm.m` | `'Assistant'` in the list of tabs (`panelList`) |
 | `gui_hide.m` | Closing the tab calls `panel_assistant('Close')` |
 
@@ -123,6 +124,8 @@ One JSON object per line. Only the main messages are listed here.
 | Actions | `tool_use` | `item/started`, `item/completed` | `session/update` (`tool_call`, `tool_call_update`) |
 | Approval | `control_request` (`can_use_tool`) → `control_response` (`allow` or `deny`) | `item/.../requestApproval` → `accept` or `decline`; MCP tools: `mcpServer/elicitation/request` | `session/request_permission` → option `allow_once` or `reject_once` |
 | Change the model | `control_request` (`set_model`) | `model` in `turn/start` | `session/set_config_option` (option of category `model`), or `session/set_model` (older versions). Otherwise: restart with `--model` |
+| Change the effort | `control_request` (`apply_flag_settings`, `effortLevel`) | `effort` in `turn/start` | Not proposed |
+| Change the mode | `control_request` (`set_permission_mode`) | `approvalPolicy` and `sandboxPolicy` in `turn/start` | Not proposed |
 | Connection to Brainstorm | Command line (`ConnectCli`) | Command line (`ConnectCli`) | `mcpServers` in `session/new` (`GetAcpServers`) |
 | Interrupt | `control_request` (`interrupt`) | `turn/interrupt` | `session/cancel`, and `cancelled` for the pending approvals |
 | End of the answer | `result` | `turn/completed` | Answer to `session/prompt` (`stopReason`) |
@@ -166,6 +169,7 @@ Tested with `claude` 2.1 and `codex` 0.178. **Codex and Copilot CLI describe the
 | The toolbar or the menus | `CreatePanel`, `ShowOptionsMenu`, `ShowConnectMenu` in `panel_assistant.m`. The default width of the tab is small: check that all the buttons are visible |
 | The programs, their labels and arguments | `GetPrograms`, `SetView`, `ConnectCli` in `bst_assistant.m` |
 | The models of the menu | `GetModels` in `bst_assistant.m` (first list), and `setModels()` in `bst_chat.js` (list sent by the program) |
+| The efforts and modes of the menus | `GetEfforts` and `GetModes` in `bst_assistant.m`; `setEfforts()`, `setModes()` and `layoutOptions()` in `bst_chat.js`. Never add a mode without approvals |
 | The versions of the terminal libraries | `GetTerminalLibs` in `bst_assistant.m` (address and SHA-256), and `embedded_terminal.md` |
 
 ### Add a tool to the Brainstorm server
@@ -180,10 +184,10 @@ Then add a title for its approval card in `describeTool()` (`bst_chat.js`), and 
 
 If the program supports the Agent Client Protocol (`--acp` or similar), no new backend is needed:
 1. `bst_assistant.m`: add it in `GetPrograms` with `Protocol = 'acp'`, and its arguments in `SetView` (chat and terminal), `ConnectCli` (terminal only), `SignIn` and `GetModels`.
-2. `bst_get.m`: add its identifier in the default value of `AssistantModel`.
+2. `bst_get.m`: add its identifier in the default value of `AssistantModel`, `AssistantEffort` and `AssistantMode`. Efforts and modes are not proposed for ACP programs (`GetEfforts` and `GetModes` return empty lists: no menu).
 3. `assistant_help.txt`: sections 2 and 6.
 
-Otherwise, also write a function like `claudeBackend()` in `bst_chat.js`, with `start`, `send`, `interrupt`, `setModel`, `receive`, `request` and `history`, and select it with `Protocol` in `launch()`.
+Otherwise, also write a function like `claudeBackend()` in `bst_chat.js`, with `start`, `send`, `interrupt`, `setModel`, `receive`, `request` and `history` (optional: `setEffort`, `setMode`, `listEfforts`), and select it with `Protocol` in `launch()`.
 
 ### Add another connection option
 
@@ -223,9 +227,10 @@ Test with a copy of your data, with each program installed (`claude`, `codex`, `
 7. Close the tab: the program and the server are stopped.
 8. Change the model in the menu of the chat, and send a message: the answer uses the new model.
 9. "Switch to ..." in the menu of the chat, and "Program: ..." in the arrow menu.
-10. Separate window: move the assistant out and back, with the button and by closing the window; the conversation continues.
-11. Narrow tab: all the buttons of the toolbar are visible.
+10. Effort and mode menus: change them during a conversation; "Plan only" changes nothing before the plan is approved; "Read only" (Codex) changes nothing.
+11. Separate window: move the assistant out and back, with the button and by closing the window; the conversation continues.
+12. Narrow tab: all the buttons of the toolbar and the three menus of the chat are visible.
 
 Without the program, the ACP backend can be tested with a simulated program: a small Node.js script that answers `initialize`, `session/new`, `session/load`, `session/prompt` (with a `session/request_permission`) and `session/set_config_option`, launched with `launch()` in place of `gemini --acp`.
 
-**Tested:** Windows 11, Matlab R2024a (`claude`, `codex`) and R2024b (`claude`). ACP backend: simulated program only. **Not tested yet:** real `gemini` and `copilot`, `codex_local` with Ollama or LM Studio running, macOS, Linux, other versions of Matlab, compiled version, real sign-in procedure from the chat.
+**Tested:** Windows 11, Matlab R2024a (`claude`, `codex`) and R2024b (`claude`). Effort and mode menus: Matlab R2024a, `claude` 2.1.351 and `codex` 0.178. ACP backend: simulated program only. **Not tested yet:** real `gemini` and `copilot`, `codex_local` with Ollama or LM Studio running, macOS, Linux, other versions of Matlab, compiled version, real sign-in procedure from the chat.

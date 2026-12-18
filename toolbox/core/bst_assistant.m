@@ -10,10 +10,14 @@ function varargout = bst_assistant(varargin)
 %        sConnect = bst_assistant('GetConnection')                         % Get the current option, or [] if not connected
 %             Cli = bst_assistant('ConnectCli', Cli, sConnect)             % Add the connection to the command line of the program
 %             Cli = bst_assistant('SetView', Cli, view, SessionId, isResume) % Set the command line for the 'chat' or 'terminal' view
-%             Cli = bst_assistant('SetModel', Cli)                         % Add the model selected by the user to the command line
+%             Cli = bst_assistant('SetModel', Cli)                         % Add the model, effort and mode selected by the user to the command line
 %          sProgs = bst_assistant('GetPrograms')                          % All the programs supported, installed or not: Claude Code, Codex, Codex with a local model, Gemini CLI, Copilot CLI
 %         Servers = bst_assistant('GetAcpServers', sConnect)              % Connection sent in the messages of the chat, for Gemini CLI and Copilot CLI
 %          Models = bst_assistant('GetModels', CliName, LocalProvider='')  % Models proposed in the menu of the chat: {name, label; ...}
+%         Efforts = bst_assistant('GetEfforts', CliName)                   % Efforts proposed in the menu of the chat: {name, label; ...}
+%           Modes = bst_assistant('GetModes', CliName)                     % Modes proposed in the menu of the chat: {name, label, short, description; ...}
+%          effort = bst_assistant('GetEffort', CliName)                    % Effort selected by the user, or '' (default)
+%            mode = bst_assistant('GetMode', CliName)                      % Mode selected by the user, or '' (default)
 %           model = bst_assistant('GetLocalDefaultModel', LocalProvider)  % Default local model of Codex: 'ollama', 'lmstudio'
 %        sSession = bst_assistant('FindSession', CliName, SessionId, minTime) % Find the file where the program saved a conversation
 %     [isOk, msg] = bst_assistant('IsTerminalSupported')                   % Check if the embedded terminal can be used
@@ -308,7 +312,41 @@ function Cli = SetModel(Cli)
     if ~isempty(model) && ~isCodexChat
         Cli.Args = [Cli.Args, {'--model', model}];
     end
+    % Effort and mode selected by the user (Codex in the chat: set in the messages)
+    effort = GetEffort(Cli.Name);
+    mode   = GetMode(Cli.Name);
+    switch (Cli.Name)
+        case 'claude'
+            if ~isempty(effort)
+                Cli.Args = [Cli.Args, {'--effort', effort}];
+            end
+            if ~isempty(mode)
+                Cli.Args = SetArg(Cli.Args, '--permission-mode', mode);
+            end
+        case {'codex', 'codex_local'}
+            if ~isCodexChat
+                if ~isempty(effort)
+                    Cli.Args = [Cli.Args, {'-c', ['model_reasoning_effort="' effort '"']}];
+                end
+                switch (mode)
+                    case 'untrusted'
+                        Cli.Args = SetArg(Cli.Args, '--ask-for-approval', 'untrusted');
+                    case 'readonly'
+                        Cli.Args = SetArg(SetArg(Cli.Args, '--sandbox', 'read-only'), '--ask-for-approval', 'never');
+                end
+            end
+    end
     Cli.Command = GetCommand(Cli);
+end
+
+% Replace the value of an argument of the command line, or add it
+function Args = SetArg(Args, name, value)
+    iArg = find(strcmp(Args, name), 1);
+    if ~isempty(iArg) && (iArg < length(Args))
+        Args{iArg + 1} = value;
+    else
+        Args = [Args, {name, value}];
+    end
 end
 
 % Default model of Codex for the local providers (option --oss)
@@ -319,6 +357,73 @@ function model = GetLocalDefaultModel(LocalProvider)
         model = 'gpt-oss:20b';
     end
 end
+
+% Effort selected for a program, or '' for the default effort of the program
+% Codex: the efforts of each model are listed by the program (java/bst_chat.js), only the format is checked here
+function effort = GetEffort(CliName)
+    sEffort = bst_get('AssistantEffort');
+    effort = '';
+    if isfield(sEffort, CliName)
+        effort = sEffort.(CliName);
+    end
+    Efforts = GetEfforts(CliName);
+    if isempty(Efforts) || (strcmp(CliName, 'claude') && ~ismember(effort, Efforts(:,1))) || isempty(regexp(effort, '^[a-z]+$', 'once'))
+        effort = '';
+    end
+end
+
+% Mode selected for a program, or '' for the default mode. Only the modes of GetModes are accepted
+function mode = GetMode(CliName)
+    sMode = bst_get('AssistantMode');
+    mode = '';
+    if isfield(sMode, CliName)
+        mode = sMode.(CliName);
+    end
+    Modes = GetModes(CliName);
+    if isempty(Modes) || ~ismember(mode, Modes(:,1))
+        mode = '';
+    end
+end
+
+
+%% ===== GET EFFORTS =====
+% Efforts proposed in the menu of the chat: {name, label; ...}. Name '' = default effort of the program. Empty: no menu
+% Codex: the efforts available for each model are added by the chat (java/bst_chat.js)
+function Efforts = GetEfforts(CliName)
+    switch (CliName)
+        case 'claude'
+            Efforts = {'',       'Default effort'; ...
+                       'low',    'Low'; ...
+                       'medium', 'Medium'; ...
+                       'high',   'High'; ...
+                       'xhigh',  'Extra high'; ...
+                       'max',    'Maximum'};
+        case 'codex'
+            Efforts = {'', 'Default effort'};
+        otherwise
+            Efforts = cell(0,2);
+    end
+end
+
+
+%% ===== GET MODES =====
+% Modes proposed in the menu of the chat: {name, label, short label, description; ...}. Name '' = default mode. Empty: no menu
+% There is no mode without any approval: the user always decides what the assistant can change
+function Modes = GetModes(CliName)
+    switch (CliName)
+        case 'claude'
+            Modes = {'',            'Ask before changes', 'Ask first',  'Asks for your approval before changing a file or running a command'; ...
+                     'acceptEdits', 'Accept file edits',  'Auto-edit',  'Changes files of the workspace folder without asking. Still asks before running commands'; ...
+                     'plan',        'Plan only',          'Plan only',  'Explains what it would do, without changing anything. You approve the plan to start'};
+        case {'codex', 'codex_local'}
+            Modes = {'',          'Work in the workspace folder', 'Workspace', 'Changes files and runs commands in the workspace folder without asking. Asks before going outside'; ...
+                     'untrusted', 'Ask before changes',           'Ask first', 'Asks for your approval before changing a file or running a command that is not read-only'; ...
+                     'readonly',  'Read only',                    'Read only', 'Reads files and answers, without changing anything'};
+        otherwise
+            Modes = cell(0,4);
+    end
+end
+
 
 % Model selected for a program, or '' for the default model of the program
 function model = GetModel(CliName)
