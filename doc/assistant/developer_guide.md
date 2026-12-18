@@ -37,6 +37,7 @@ All the programs are defined in `bst_assistant>GetPrograms`. The identifier (`Cl
 - `codex_local` is proposed only if `ollama` or `lms` is found (`FindLocalProvider`). In the chat, the model must always be set (`localModel`): otherwise Codex keeps its default cloud model, even with `modelProvider`. `model/list` returns the cloud models: the menu lists the models of Ollama (`/api/tags`) or LM Studio (`/v1/models`), read by `GetModels`.
 - `copilot`: VS Code installs a launcher `copilot-shim/copilot` that only displays installation instructions. `FindAllCli` keeps it only if `copilot --version` works.
 - Preferences: `AssistantCli` (program selected, `''` = first installed) and `AssistantModel` (one field per program, `''` = default model of the program). The model is passed with `--model` on the command line (`SetModel`), and changed during the conversation from the menu of the chat.
+- Preferences `AssistantEffort` and `AssistantMode` (same structure). Lists in `GetEfforts` and `GetModes`; `GetEffort` and `GetMode` return `''` for any value not in these lists, so a modified preference file cannot select a mode without approvals. Command line (`SetModel`): Claude Code `--effort` and `--permission-mode`; Codex terminal `-c model_reasoning_effort=...`, `--ask-for-approval`, `--sandbox`. During the conversation: Claude Code control requests `apply_flag_settings {effortLevel}` (`get_settings` returns the value applied, in `applied.effort`) and `set_permission_mode`; Codex `effort`, `approvalPolicy` and `sandboxPolicy` in each `turn/start`, efforts of each model from `model/list` (`supportedReasoningEfforts`). Codex modes: default `on-request` + workspace write, "Ask first" `untrusted`, "Read only" `never` + read-only sandbox (with `on-request`, Codex asks to write outside the sandbox). Claude Code "Plan only": approving `ExitPlanMode` switches Claude Code to `default`, reported in a `system` message (`permissionMode`), displayed in the menu for this conversation only.
 
 ## Files
 
@@ -181,10 +182,10 @@ Then add a title for its approval card in `describeTool()` (`bst_chat.js`), and 
 
 If the program supports the Agent Client Protocol (`--acp` or similar), no new backend is needed:
 1. `bst_assistant.m`: add it in `GetPrograms` with `Protocol = 'acp'`, and its arguments in `SetView` (chat and terminal), `ConnectCli` (terminal only), `SignIn` and `GetModels`.
-2. `bst_get.m`: add its identifier in the default value of `AssistantModel`.
+2. `bst_get.m`: add its identifier in the default value of `AssistantModel`, `AssistantEffort` and `AssistantMode`. Efforts and modes are not proposed for ACP programs (`GetEfforts` and `GetModes` return empty lists: no menu).
 3. `assistant_help.txt`: sections 2 and 6.
 
-Otherwise, also write a function like `claudeBackend()` in `bst_chat.js`, with `start`, `send`, `interrupt`, `setModel`, `receive`, `request` and `history`, and select it with `Protocol` in `launch()`.
+Otherwise, also write a function like `claudeBackend()` in `bst_chat.js`, with `start`, `send`, `interrupt`, `setModel`, `receive`, `request` and `history` (optional: `setEffort`, `setMode`, `listEfforts`), and select it with `Protocol` in `launch()`.
 
 ### Add another connection option
 

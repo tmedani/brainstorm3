@@ -226,6 +226,13 @@ function Start(view, isContinue)
             sConf.model  = sModel.(Cli.Name);
             Models = bst_assistant('GetModels', Cli.Name, Cli.Local);
             sConf.models = struct('name', Models(:,1), 'label', Models(:,2));
+            % Menus of efforts and modes: selected value, and list (empty: no menu)
+            sConf.effort  = bst_assistant('GetEffort', Cli.Name);
+            Efforts = bst_assistant('GetEfforts', Cli.Name);
+            sConf.efforts = struct('name', Efforts(:,1), 'label', Efforts(:,2));
+            sConf.mode    = bst_assistant('GetMode', Cli.Name);
+            Modes = bst_assistant('GetModes', Cli.Name);
+            sConf.modes   = struct('name', Modes(:,1), 'label', Modes(:,2), 'short', Modes(:,3), 'tip', Modes(:,4));
             % Other programs installed: proposed in the same menu
             sConf.clis = {};
             sAll = bst_assistant('FindAllCli');
@@ -319,13 +326,15 @@ function ChatAction(action) %#ok<DEFNU>
                 SelectCli(action(5:end));
                 return;
             end
-            % Model selected in the menu of the chat: 'model:<cli>:<name>', saved for the next sessions
-            if strncmp(action, 'model:', 6)
+            % Model, effort or mode selected in the menus of the chat: 'model:<cli>:<name>', 'effort:<cli>:<name>', 'mode:<cli>:<name>', saved for the next sessions
+            iSep = find(action == ':', 1);
+            if ~isempty(iSep) && ismember(action(1:iSep-1), {'model', 'effort', 'mode'})
+                prefName = ['Assistant', upper(action(1)), action(2:iSep-1)];
                 parts = str_split(action, ':', 0);
-                sModel = bst_get('AssistantModel');
-                if (length(parts) >= 2) && isfield(sModel, parts{2})
-                    sModel.(parts{2}) = strjoin(parts(3:end), ':');
-                    bst_set('AssistantModel', sModel);
+                sPref = bst_get(prefName);
+                if (length(parts) >= 2) && isfield(sPref, parts{2})
+                    sPref.(parts{2}) = strjoin(parts(3:end), ':');
+                    bst_set(prefName, sPref);
                 end
             end
     end

@@ -28,7 +28,7 @@ var Color = Java.type('java.awt.Color'), Font = Java.type('java.awt.Font'), Dime
     JTextComponent = Java.type('javax.swing.text.JTextComponent'), View = Java.type('javax.swing.text.View'),
     InlineView = Java.type('javax.swing.text.html.InlineView'), HTMLEditorKit = Java.type('javax.swing.text.html.HTMLEditorKit'),
     HTMLFactory = Java.type('javax.swing.text.html.HTMLEditorKit.HTMLFactory'), KeyEvent = Java.type('java.awt.event.KeyEvent'),
-    LayoutManager = Java.type('java.awt.LayoutManager'), Scrollable = Java.type('javax.swing.Scrollable'), SwingTimer = Java.type('javax.swing.Timer'),
+    LayoutManager = Java.type('java.awt.LayoutManager'), GridBagLayout = Java.type('java.awt.GridBagLayout'), GridBagConstraints = Java.type('java.awt.GridBagConstraints'), DefaultListCellRenderer = Java.type('javax.swing.DefaultListCellRenderer'), Scrollable = Java.type('javax.swing.Scrollable'), SwingTimer = Java.type('javax.swing.Timer'),
     JavaString = Java.type('java.lang.String'), JavaThread = Java.type('java.lang.Thread'), UTF8 = Java.type('java.nio.charset.StandardCharsets').UTF_8;
 
 var COL = {
@@ -38,7 +38,7 @@ var COL = {
 var MAX_LINES = 25;     // Lines of code displayed before clicking on "Show all"
 
 // Interface
-var ui = {size: 12, root: null, column: null, scroll: null, input: null, button: null, status: null, banner: null, model: null, models: [], isFilling: false};
+var ui = {size: 12, root: null, column: null, scroll: null, input: null, button: null, status: null, banner: null, model: null, models: [], effort: null, efforts: [], mode: null, modes: [], options: null, isFilling: false};
 // Process. "gen" identifies the current process: the messages of the previous ones are ignored
 var proc = null, gen = 0, writer = null, backend = null, conf = {}, jExit = null, jAction = null, errTail = '';
 // Conversation
@@ -652,6 +652,8 @@ function updateStatus() {
     ui.button.setText(chat.busy ? 'Stop' : 'Send');
     ui.button.setEnabled(proc !== null);
     ui.model.setEnabled(proc !== null);
+    ui.effort.setEnabled(proc !== null);
+    ui.mode.setEnabled(proc !== null);
 }
 function startTurn(txt) {
     chat.busy = true;
@@ -731,6 +733,7 @@ function selectModel() {
     }
     conf.model = m.name;
     callMatlab('model:' + conf.cli + ':' + m.name);
+    updateEfforts();
     if (proc !== null) {
         // Programs that cannot change the model during a conversation: restarted with the new model, the conversation continues if possible
         if (backend.setModel(m.name) === false) {
@@ -747,6 +750,128 @@ function selectModel() {
 }
 function showModel(model) {
     ui.model.setToolTipText('<html>Model used by ' + conf.label + (model ? ':<br><b>' + escapeHtml('' + model) + '</b>' : ''));
+    updateEfforts();
+}
+// Codex: each model has its own efforts (known after the program started)
+function updateEfforts() {
+    var list = (backend && backend.listEfforts) ? backend.listEfforts() : null;
+    if (list) {
+        setEfforts(list, conf.effort);
+    }
+}
+function toList(list) { return (Array.isArray(list) ? list : (list ? [list] : [])).filter(function (m) { return m && (m.name !== undefined); }); }
+// Menu closed: displays a long text if it fits, a short text otherwise. fcnTexts(i) returns [long, short]
+function setShortRenderer(combo, fcnTexts) {
+    var r = new (Java.extend(DefaultListCellRenderer, {
+        getListCellRendererComponent: function (list, value, index, isSelected, hasFocus) {
+            var c = Java.super(r).getListCellRendererComponent(list, value, index, isSelected, hasFocus);
+            if (index < 0) {
+                var t = fcnTexts(combo.getSelectedIndex());
+                c.setText(((combo.getWidth() == 0) || (c.getFontMetrics(c.getFont()).stringWidth(t[0]) <= combo.getWidth() - px(30))) ? t[0] : t[1]);
+            }
+            return c;
+        }
+    }))();
+    combo.setRenderer(r);
+}
+function fillCombo(combo, list, selected) {
+    ui.isFilling = true;
+    combo.removeAllItems();
+    list.forEach(function (m) { combo.addItem('' + m.label); });
+    combo.setSelectedIndex(Math.max(0, list.map(function (m) { return m.name; }).indexOf(selected || '')));
+    ui.isFilling = false;
+}
+// Menus displayed above the message box: mode, effort, model (only those available for this program)
+// The width is shared between the menus with these weights, whatever the length of their items
+function layoutOptions() {
+    ui.options.removeAll();
+    var n = 0;
+    [[ui.mode, 1.25], [ui.effort, 0.85], [ui.model, 1]].forEach(function (x) {
+        var c = x[0];
+        if ((c !== ui.model) && (c.getItemCount() == 0)) {
+            return;
+        }
+        c.setPreferredSize(null);
+        var dim = new Dimension(px(10), c.getPreferredSize().height);
+        c.setPreferredSize(dim);
+        c.setMinimumSize(dim);
+        var gbc = new GridBagConstraints();
+        gbc.gridx = n++;
+        gbc.weightx = x[1];
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+        gbc.insets = new Insets(0, (gbc.gridx > 0) ? px(4) : 0, 0, 0);
+        ui.options.add(c, gbc);
+    });
+    ui.options.revalidate();
+    ui.options.repaint();
+}
+// Efforts: list = [{name, label}], name '' = default effort of the program. Empty list: no menu
+function setEfforts(list, selected) {
+    list = toList(list);
+    if ((list.length > 0) && selected && !list.some(function (m) { return m.name == selected; })) {
+        selected = '';
+    }
+    ui.efforts = list;
+    fillCombo(ui.effort, list, selected);
+    layoutOptions();
+}
+function effortLabel(name) {
+    var labels = {none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Maximum', ultra: 'Ultra'};
+    return labels[name] || (name.charAt(0).toUpperCase() + name.substring(1));
+}
+function effortShort(name) { return {xhigh: 'X-high', max: 'Max'}[name] || effortLabel(name); }
+function selectEffort() {
+    var m = ui.efforts[ui.effort.getSelectedIndex()];
+    if (ui.isFilling || !m || (m.name == (conf.effort || ''))) {
+        return;
+    }
+    conf.effort = m.name;
+    callMatlab('effort:' + conf.cli + ':' + m.name);
+    if ((proc !== null) && backend.setEffort) {
+        backend.setEffort(m.name);
+        addNote('Effort for the next messages: ' + (m.name ? m.label : 'default effort of ' + conf.label) + '.');
+    }
+}
+// Modes: list = [{name, label, short, tip}], name '' = default mode. Empty list: no menu
+function setModes(list, selected) {
+    ui.modes = toList(list);
+    fillCombo(ui.mode, ui.modes, selected);
+    showModeTip();
+    layoutOptions();
+}
+function showModeTip() {
+    var m = ui.modes[ui.mode.getSelectedIndex()];
+    ui.mode.setToolTipText(m ? ('<html>Mode: <b>' + escapeHtml('' + m.label) + '</b><br>' + escapeHtml('' + m.tip)) : 'Mode');
+}
+function selectMode() {
+    var m = ui.modes[ui.mode.getSelectedIndex()];
+    if (ui.isFilling || !m) {
+        return;
+    }
+    showModeTip();
+    if (m.name == (conf.mode || '')) {
+        return;
+    }
+    conf.mode = m.name;
+    callMatlab('mode:' + conf.cli + ':' + m.name);
+    if ((proc !== null) && backend.setMode) {
+        backend.setMode(m.name);
+        addNote('Mode for the next messages: ' + m.label + '. ' + m.tip + '.');
+    }
+}
+// Mode changed by the program (example: plan approved), only for this conversation
+function showMode(name) {
+    var i = ui.modes.map(function (m) { return m.name; }).indexOf(name);
+    if ((i < 0) || (name == (conf.mode || ''))) {
+        return;
+    }
+    var isPlanApproved = (conf.mode == 'plan');
+    conf.mode = name;
+    fillCombo(ui.mode, ui.modes, name);
+    showModeTip();
+    if (isPlanApproved) {
+        addNote('Plan approved. Mode for the next messages: ' + ui.modes[i].label + '.');
+    }
 }
 function showError(txt) {
     if (conf.localProvider && /connect|refused|unreachable|11434|1234/i.test(txt)) {
@@ -770,7 +895,7 @@ function showError(txt) {
 
 // ===== CLAUDE CODE =====
 function claudeBackend() {
-    var nReq = 0, tools = {}, isText = false;
+    var nReq = 0, tools = {}, isText = false, isModePending = false;
     function reply(id, response) {
         writeLine({type: 'control_response', response: {subtype: 'success', request_id: id, response: response}});
     }
@@ -787,6 +912,15 @@ function claudeBackend() {
             writeLine({type: 'control_request', request_id: 'bst' + (++nReq), request: r});
             return true;
         },
+        // No effort: effort configured in Claude Code
+        setEffort: function (effort) {
+            writeLine({type: 'control_request', request_id: 'bst' + (++nReq), request: {subtype: 'apply_flag_settings', settings: {effortLevel: effort || null}}});
+        },
+        // No mode: ask before changes
+        setMode: function (mode) {
+            isModePending = true;
+            writeLine({type: 'control_request', request_id: 'bst' + (++nReq), request: {subtype: 'set_permission_mode', mode: mode || 'default'}});
+        },
         receive: function (d) {
             // Ignore the details of the sub-agents, but not their requests for approval
             if (d.parent_tool_use_id) {
@@ -794,6 +928,10 @@ function claudeBackend() {
             }
             switch (d.type) {
                 case 'system':
+                    // Mode changed by Claude Code (example: plan approved), not while the mode selected by the user is applied
+                    if (d.permissionMode && !isModePending) {
+                        showMode((d.permissionMode == 'default') ? '' : ('' + d.permissionMode));
+                    }
                     if (d.subtype == 'init') {
                         chat.sessionId = d.session_id;
                         showModel(d.model);
@@ -850,6 +988,9 @@ function claudeBackend() {
                         addNote('Request not accepted by ' + conf.label + ': ' + (d.response.error || 'unknown error'), COL.error);
                     } else if (d.response && d.response.response && d.response.response.model) {
                         showModel(d.response.response.model);
+                    }
+                    if (d.response && ((d.response.subtype == 'error') || (d.response.response && (d.response.response.mode !== undefined)))) {
+                        isModePending = false;
                     }
                     break;
                 case 'control_cancel_request':
@@ -924,7 +1065,7 @@ function claudeBackend() {
 
 // ===== CODEX =====
 function codexBackend() {
-    var nReq = 0, calls = {}, turnId = null, items = {};
+    var nReq = 0, calls = {}, turnId = null, items = {}, efforts = {}, defModel = '';
     function call(method, params, fcn) {
         calls[++nReq] = fcn;
         writeLine({id: nReq, method: method, params: params});
@@ -932,6 +1073,11 @@ function codexBackend() {
     function reply(id, result) { writeLine({id: id, result: result}); }
     // Local model: Codex would keep its default cloud model, the local model must always be set
     function model() { return conf.model || conf.localModel || ''; }
+    // Efforts of the selected model, listed by Codex: [{name, label}]
+    function modelEfforts() { return efforts[model() || defModel] || null; }
+    // Approvals and sandbox for each mode (see bst_assistant>GetModes)
+    function approval() { return {untrusted: 'untrusted', readonly: 'never'}[conf.mode] || 'on-request'; }
+    function sandbox() { return (conf.mode == 'readonly') ? {type: 'readOnly'} : {type: 'workspaceWrite', writableRoots: [conf.workDir]}; }
     function cleanCommand(cmd) {
         var m = /^"?[^"]*(?:powershell|pwsh|bash|zsh|cmd)(?:\.exe)?"?\s+(?:-\w+\s+)*(?:-Command|-lc|-c|\/c)\s+([\s\S]*)$/i.exec(cmd || '');
         return m ? m[1].replace(/^(["'])([\s\S]*)\1$/, '$2') : (cmd || '');
@@ -991,7 +1137,7 @@ function codexBackend() {
         setReady();
     }
     function startThread() {
-        var params = {cwd: conf.workDir, approvalPolicy: 'on-request', sandbox: 'workspace-write'};
+        var params = {cwd: conf.workDir, approvalPolicy: approval(), sandbox: (conf.mode == 'readonly') ? 'read-only' : 'workspace-write'};
         if (model()) {
             params.model = model();
         }
@@ -1013,10 +1159,21 @@ function codexBackend() {
                 // Models available for this account. Local model: the list was read from Ollama or LM Studio (model/list returns the cloud models)
                 call('model/list', {}, function (res, err) {
                     if (res && Array.isArray(res.data) && !conf.localProvider) {
-                        setModels(res.data.filter(function (m) { return !m.hidden; }).map(function (m) {
+                        var list = res.data.filter(function (m) { return !m.hidden; });
+                        list.forEach(function (m) {
+                            var name = '' + (m.model || m.id), def = m.defaultReasoningEffort ? ('' + m.defaultReasoningEffort) : '';
+                            if (m.isDefault) {
+                                defModel = name;
+                            }
+                            efforts[name] = [{name: '', label: 'Default effort' + (def ? ' (' + effortLabel(def).toLowerCase() + ')' : '')}].concat((m.supportedReasoningEfforts || []).map(function (e) {
+                                return {name: '' + e.reasoningEffort, label: effortLabel('' + e.reasoningEffort)};
+                            }));
+                        });
+                        setModels(list.map(function (m) {
                             var name = '' + (m.model || m.id);
                             return {name: name, label: '' + (m.displayName || name)};
                         }), conf.model);
+                        setEfforts(modelEfforts() || [], conf.effort);
                     }
                 });
                 call('account/read', {}, function (res, err) {
@@ -1030,9 +1187,14 @@ function codexBackend() {
             });
         },
         send: function (txt) {
-            var params = {threadId: chat.sessionId, input: [{type: 'text', text: txt}]};
+            var params = {threadId: chat.sessionId, input: [{type: 'text', text: txt}], approvalPolicy: approval(), sandboxPolicy: sandbox()};
             if (model()) {
                 params.model = model();
+            }
+            // Effort: only if the model accepts it
+            var list = modelEfforts();
+            if (conf.effort && list && list.some(function (e) { return e.name == conf.effort; })) {
+                params.effort = conf.effort;
             }
             call('turn/start', params, function (res, err) {
                 if (err) {
@@ -1048,8 +1210,12 @@ function codexBackend() {
                 call('turn/interrupt', {threadId: chat.sessionId, turnId: turnId}, function () {});
             }
         },
-        // The model is sent with the next message (turn/start), and then kept for the conversation
+        // The model, effort and mode are sent with the next message (turn/start), and then kept for the conversation
         setModel: function (model) { return true; },
+        setEffort: function (effort) {},
+        setMode: function (mode) {},
+        // Efforts of the selected model, or null if not known yet
+        listEfforts: function () { return modelEfforts(); },
         receive: function (d) {
             // Answer to a request
             if (!d.method) {
@@ -1519,9 +1685,24 @@ function create(fontSize) {
             ui.model.setFocusable(false);
             ui.model.setToolTipText('Model used by the assistant');
             ui.model.addActionListener(function (ev) { selectModel(); });
-            var top = new JPanel(new BorderLayout(px(4), 0));
+            // Menu of efforts
+            ui.effort = new JComboBox();
+            ui.effort.setFont(font(Font.PLAIN, -1));
+            ui.effort.setFocusable(false);
+            ui.effort.setToolTipText('<html>Effort: how much the model thinks before answering.<br>Higher: better for complex tasks, but slower and uses more of your plan');
+            setShortRenderer(ui.effort, function (i) { var m = ui.efforts[i]; return !m ? ['', ''] : (m.name ? ['Effort: ' + effortLabel(m.name).toLowerCase(), effortShort(m.name)] : ['Default effort', 'Effort']); });
+            ui.effort.addActionListener(function (ev) { selectEffort(); });
+            // Menu of modes
+            ui.mode = new JComboBox();
+            ui.mode.setFont(font(Font.PLAIN, -1));
+            ui.mode.setFocusable(false);
+            setShortRenderer(ui.mode, function (i) { var m = ui.modes[i]; return m ? ['' + m.label, '' + m.short] : ['', '']; });
+            ui.mode.addActionListener(function (ev) { selectMode(); });
+            ui.options = new JPanel(new GridBagLayout());
+            ui.options.add(ui.model);
+            var top = new JPanel(new BorderLayout(px(4), px(2)));
+            top.add(ui.options, BorderLayout.NORTH);
             top.add(ui.status, BorderLayout.CENTER);
-            top.add(ui.model, BorderLayout.EAST);
             var bottom = new JPanel(new BorderLayout(px(4), px(2)));
             bottom.setBorder(BorderFactory.createEmptyBorder(px(2), px(4), px(4), px(4)));
             bottom.add(top, BorderLayout.NORTH);
@@ -1607,7 +1788,8 @@ function clearChat() {
 //  - cmdLine : Program and arguments, one per line
 //  - workDir, addPath, addEnv, jButtonExit : See bst_terminal.js
 //  - jButtonAction : JButton clicked to call panel_assistant>ChatAction
-//  - strConf : JSON structure {cli, protocol, label, version, sessionId, isResume, isHistory, historyFile, mcpServer, localProvider, localModel, acpServers, isCompiled, model, models=[{name, label}], clis=[{name, label}]}
+//  - strConf : JSON structure {cli, protocol, label, version, sessionId, isResume, isHistory, historyFile, mcpServer, localProvider, localModel, acpServers, isCompiled, model, models=[{name, label}],
+//              effort, efforts=[{name, label}], mode, modes=[{name, label, short, tip}], clis=[{name, label}]}
 function launch(cmdLine, workDir, addPath, addEnv, jButtonExit, jButtonAction, strConf) {
     return safe(function () {
         var builder = new java.lang.ProcessBuilder(Java.to(cmdLine.split('\n'), 'java.lang.String[]'));
@@ -1645,6 +1827,8 @@ function launch(cmdLine, workDir, addPath, addEnv, jButtonExit, jButtonAction, s
             });
             backend = (conf.protocol == 'acp') ? acpBackend() : ((conf.protocol == 'codex') ? codexBackend() : claudeBackend());
             setModels(conf.models, conf.model);
+            setModes(conf.modes, conf.mode);
+            setEfforts(conf.efforts, conf.effort);
             showModel(conf.model);
             chat.busy = false;
             chat.isReady = false;

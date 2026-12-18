@@ -107,6 +107,18 @@ Using the chat:
                  arrow menu of the toolbar, for the terminal). The other program starts a new
                  conversation. The choice is saved for the next sessions. Some programs cannot change
                  the model during a conversation: they restart, and continue the conversation
+  Effort menu    Left of the model menu: how much the model thinks before answering. Higher: better
+                 for complex tasks, but slower and uses more of your plan. Claude Code: low to maximum.
+                 Codex: the efforts of the selected model. Default: the effort configured in the program.
+                 Applied to the next messages, saved for the next sessions, also used in the terminal
+  Mode menu      Left of the effort menu: what the assistant can do without asking you.
+                 Claude Code: "Ask first" (default), "Auto-edit" (changes the files of its workspace
+                 without asking, still asks before running commands), "Plan only" (explains what it
+                 would do and changes nothing: when you approve the plan, it switches to "Ask first").
+                 Codex: "Workspace" (default: works freely inside its workspace folder), "Ask first",
+                 "Read only" (changes nothing). Applied to the next messages, saved for the next
+                 sessions, also used in the terminal. There is no mode without approvals.
+                 Gemini CLI, Copilot CLI and local models: no effort or mode menu
   Button "+"     Start a new conversation
   Two windows    Move the assistant to a separate window (larger, or on another screen). To move it back:
                  click again, or close the separate window. The conversation is not interrupted
@@ -166,7 +178,7 @@ When the assistant needs your permission, it stops and waits for you.
   - "Approve" is valid for this action only.
   - The code or the command is always displayed completely: read it before approving.
 
-Some actions do not need a permission:
+Some actions do not need a permission (default modes, see "Mode menu" in section 3):
   - Claude Code: reading files in its workspace, commands that only read, and what you allowed in its settings
   - Codex: reading files, and writing files or running commands inside its workspace
 
