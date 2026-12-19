@@ -101,15 +101,15 @@ Using the chat:
   Model menu     Above the message box, on the right: model used for the next messages. Claude Code:
                  Opus, Sonnet or Haiku (latest version of each). Codex, Gemini CLI, Copilot CLI: the models
                  of your account. Local model: the models downloaded in Ollama or LM Studio.
-                 Saved for the next sessions, also used in the terminal. Default model: the one
-                 configured in the program
+                 Saved for the next sessions, also used in the terminal. Default: the model configured in
+                 the program, with its name when the program reports it. Example: "Default (Opus 5.5)"
                  If several programs are installed, the same menu proposes "Switch to ..." (also in the
                  arrow menu of the toolbar, for the terminal). The other program starts a new
                  conversation. The choice is saved for the next sessions. Some programs cannot change
                  the model during a conversation: they restart, and continue the conversation
   Effort menu    Left of the model menu: how much the model thinks before answering. Higher: better
                  for complex tasks, but slower and uses more of your plan. Claude Code: low to maximum.
-                 Codex: the efforts of the selected model. Default: the effort configured in the program.
+                 Codex: the efforts of the selected model. Default: the one configured in the program.
                  Applied to the next messages, saved for the next sessions, also used in the terminal
   Mode menu      Left of the effort menu: what the assistant can do without asking you.
                  Claude Code: "Ask first" (default), "Auto-edit" (changes the files of its workspace

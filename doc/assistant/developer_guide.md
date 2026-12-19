@@ -134,6 +134,8 @@ One JSON object per line. Only the main messages are listed here.
 
 Documentation: [Claude Code](https://code.claude.com/docs), [Codex app-server](https://developers.openai.com/codex/app-server), [Agent Client Protocol](https://agentclientprotocol.com) (version 1), [Gemini CLI](https://geminicli.com/docs/cli/acp-mode/), [Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server). To get the exact format for your version of Codex: `codex app-server generate-json-schema --out <folder>`.
 
+Names of the default model and effort in the menus (`showDefault`): Claude Code returns them in `get_settings` (`applied.model`, `applied.effort`), before the first message and without using the plan; asked again after each change (`askSettings`). Codex: `model` in the answer to `thread/start`, and `defaultReasoningEffort` in `model/list`. ACP: current model of the session. If the program does not report them, the menus display "Default model" and "Default effort".
+
 Attached files are copied to `<workspace>/attachments/` (`attachFiles`), and always listed at the end of the text of the message, so that every program can open them, also later in the conversation and in the Terminal. Only images and PDF smaller than `MAX_INLINE` are also sent in the message; the other files are read by the program from their name.
 
 The ACP backend does not provide files or terminals to the program (`clientCapabilities.fs` and `terminal` are false): the program uses its own tools, and asks for the approval of the user.

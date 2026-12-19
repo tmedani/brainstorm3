@@ -41,7 +41,7 @@ var COL = {
 var MAX_LINES = 25;     // Lines of code displayed before clicking on "Show all"
 
 // Interface
-var ui = {size: 12, root: null, column: null, scroll: null, input: null, button: null, status: null, banner: null, model: null, models: [], effort: null, efforts: [], mode: null, modes: [], options: null, attach: null, lastDir: null, isFilling: false};
+var ui = {size: 12, root: null, column: null, scroll: null, input: null, button: null, status: null, banner: null, model: null, models: [], effort: null, efforts: [], mode: null, modes: [], options: null, attach: null, lastDir: null, defaultModel: '', defaultEffort: '', isFilling: false};
 // Process. "gen" identifies the current process: the messages of the previous ones are ignored
 var proc = null, gen = 0, writer = null, backend = null, conf = {}, jExit = null, jAction = null, errTail = '';
 // Conversation
@@ -888,6 +888,33 @@ function setModels(list, selected) {
     list.forEach(function (m) { ui.model.addItem('' + m.label); });
     ui.model.setSelectedIndex(Math.max(0, list.map(function (m) { return m.name; }).indexOf(selected || '')));
     ui.isFilling = false;
+    showDefault(ui.model, ui.models, ui.defaultModel);
+}
+// Readable name of a model. Example: 'claude-opus-5-5' => 'Opus 5.5'
+function modelName(id) {
+    var known = ui.models.filter(function (m) { return m.name && (m.name == id); })[0];
+    if (known) {
+        return '' + known.label;
+    }
+    var m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$/.exec(id);
+    return m ? (m[1].charAt(0).toUpperCase() + m[1].substring(1) + ' ' + m[2] + (m[3] ? '.' + m[3] : '') + (m[4] ? ' (1M)' : '')) : ('' + id);
+}
+// First item of the menus of models and efforts: add the name of the default value, reported by the program ('' if not known)
+function showDefault(combo, list, id) {
+    var i = list.map(function (m) { return m.name; }).indexOf(''), isModel = (combo === ui.model);
+    if ((i < 0) || (!id && !list[i].def)) {
+        return;
+    }
+    list[i].def = id;
+    list[i].label = isModel ? ('Default' + (id ? ' (' + modelName(id) + ')' : ' model')) : ('Default effort' + (id ? ' (' + effortLabel(id).toLowerCase() + ')' : ''));
+    if (('' + combo.getItemAt(i)) != list[i].label) {
+        var sel = combo.getSelectedIndex(), wasFilling = ui.isFilling;
+        ui.isFilling = true;
+        combo.insertItemAt(list[i].label, i);
+        combo.removeItemAt(i + 1);
+        combo.setSelectedIndex(sel);
+        ui.isFilling = wasFilling;
+    }
 }
 // Selected by the user: used for the next messages, and saved in the Brainstorm preferences
 function selectModel() {
@@ -919,12 +946,16 @@ function selectModel() {
                 callMatlab('restart');
             }
         } else {
-            addNote('Model for the next messages: ' + m.label + (m.name ? '' : ' of ' + conf.label));
+            addNote('Model for the next messages: ' + (m.name ? m.label : 'default model of ' + conf.label));
         }
     }
 }
 function showModel(model) {
     ui.model.setToolTipText('<html>Model used by ' + conf.label + (model ? ':<br><b>' + escapeHtml('' + model) + '</b>' : ''));
+    if (model && !conf.model) {
+        ui.defaultModel = '' + model;
+        showDefault(ui.model, ui.models, ui.defaultModel);
+    }
     updateEfforts();
 }
 // Codex: each model has its own efforts (known after the program started)
@@ -988,6 +1019,9 @@ function setEfforts(list, selected) {
     }
     ui.efforts = list;
     fillCombo(ui.effort, list, selected);
+    if (ui.defaultEffort) {
+        showDefault(ui.effort, list, ui.defaultEffort);
+    }
     layoutOptions();
 }
 function effortLabel(name) {
@@ -1070,12 +1104,19 @@ function showError(txt) {
 
 // ===== CLAUDE CODE =====
 function claudeBackend() {
-    var nReq = 0, tools = {}, isText = false, isModePending = false;
+    var nReq = 0, nSettings = 0, tools = {}, isText = false, isModePending = false;
     function reply(id, response) {
         writeLine({type: 'control_response', response: {subtype: 'success', request_id: id, response: response}});
     }
+    // Ask for the model and the effort applied: names of the default values in the menus
+    function askSettings() {
+        writeLine({type: 'control_request', request_id: 'settings' + (++nSettings), request: {subtype: 'get_settings'}});
+    }
     return {
-        start: function () { setReady(); },
+        start: function () {
+            askSettings();
+            setReady();
+        },
         send: function (txt, files) {
             // Images and PDF in the message (the other files are opened by Claude Code, from their name in the text)
             var content = (files || []).filter(isInline).map(function (f) {
@@ -1092,11 +1133,13 @@ function claudeBackend() {
                 r.model = model;
             }
             writeLine({type: 'control_request', request_id: 'bst' + (++nReq), request: r});
+            askSettings();
             return true;
         },
         // No effort: effort configured in Claude Code
         setEffort: function (effort) {
             writeLine({type: 'control_request', request_id: 'bst' + (++nReq), request: {subtype: 'apply_flag_settings', settings: {effortLevel: effort || null}}});
+            askSettings();
         },
         // No mode: ask before changes
         setMode: function (mode) {
@@ -1165,6 +1208,18 @@ function claudeBackend() {
                     this.request(d.request_id, d.request);
                     break;
                 case 'control_response':
+                    // Model and effort applied. Not supported by the old versions: the names are not displayed
+                    if (d.response && (('' + d.response.request_id).indexOf('settings') == 0)) {
+                        var applied = (d.response.response || {}).applied;
+                        if (applied && (d.response.request_id == 'settings' + nSettings)) {
+                            showModel(applied.model);
+                            if (!conf.effort) {
+                                ui.defaultEffort = applied.effort ? ('' + applied.effort) : '';
+                                showDefault(ui.effort, ui.efforts, ui.defaultEffort);
+                            }
+                        }
+                        break;
+                    }
                     // Example: model not available for this account
                     if (d.response && (d.response.subtype == 'error')) {
                         addNote('Request not accepted by ' + conf.label + ': ' + (d.response.error || 'unknown error'), COL.error);
@@ -1247,7 +1302,7 @@ function claudeBackend() {
 
 // ===== CODEX =====
 function codexBackend() {
-    var nReq = 0, calls = {}, turnId = null, items = {}, efforts = {}, defModel = '';
+    var nReq = 0, calls = {}, turnId = null, items = {}, efforts = {}, defModel = '', isModelChanged = false;
     function call(method, params, fcn) {
         calls[++nReq] = fcn;
         writeLine({id: nReq, method: method, params: params});
@@ -1311,6 +1366,10 @@ function codexBackend() {
             return;
         }
         chat.sessionId = res.thread.id;
+        // Default model: the one configured in Codex, if any
+        if (res.model && !conf.model) {
+            defModel = '' + res.model;
+        }
         showModel(res.model || conf.model);
         if (conf.isHistory) {
             (res.thread.turns || []).forEach(function (t) { (t.items || []).forEach(function (it) { showItem(it, true); }); });
@@ -1344,10 +1403,10 @@ function codexBackend() {
                         var list = res.data.filter(function (m) { return !m.hidden; });
                         list.forEach(function (m) {
                             var name = '' + (m.model || m.id), def = m.defaultReasoningEffort ? ('' + m.defaultReasoningEffort) : '';
-                            if (m.isDefault) {
+                            if (m.isDefault && !defModel) {
                                 defModel = name;
                             }
-                            efforts[name] = [{name: '', label: 'Default effort' + (def ? ' (' + effortLabel(def).toLowerCase() + ')' : '')}].concat((m.supportedReasoningEfforts || []).map(function (e) {
+                            efforts[name] = [{name: '', def: def, label: 'Default effort' + (def ? ' (' + effortLabel(def).toLowerCase() + ')' : '')}].concat((m.supportedReasoningEfforts || []).map(function (e) {
                                 return {name: '' + e.reasoningEffort, label: effortLabel('' + e.reasoningEffort)};
                             }));
                         });
@@ -1376,6 +1435,8 @@ function codexBackend() {
             var params = {threadId: chat.sessionId, input: input, approvalPolicy: approval(), sandboxPolicy: sandbox()};
             if (model()) {
                 params.model = model();
+            } else if (isModelChanged && defModel) {
+                params.model = defModel;    // Otherwise, Codex keeps the previous model
             }
             // Effort: only if the model accepts it
             var list = modelEfforts();
@@ -1397,7 +1458,11 @@ function codexBackend() {
             }
         },
         // The model, effort and mode are sent with the next message (turn/start), and then kept for the conversation
-        setModel: function (model) { return true; },
+        setModel: function (name) {
+            isModelChanged = true;
+            showModel(name || conf.localModel || defModel);
+            return true;
+        },
         setEffort: function (effort) {},
         setMode: function (mode) {},
         // Efforts of the selected model, or null if not known yet
@@ -1888,13 +1953,14 @@ function create(fontSize) {
             ui.model.setFont(font(Font.PLAIN, -1));
             ui.model.setFocusable(false);
             ui.model.setToolTipText('Model used by the assistant');
+            setShortRenderer(ui.model, function (i) { var m = ui.models[i]; return m ? ['' + m.label, m.def ? modelName(m.def) : ('' + m.label)] : ['', '']; });
             ui.model.addActionListener(function (ev) { selectModel(); });
             // Menu of efforts
             ui.effort = new JComboBox();
             ui.effort.setFont(font(Font.PLAIN, -1));
             ui.effort.setFocusable(false);
             ui.effort.setToolTipText('<html>Effort: how much the model thinks before answering.<br>Higher: better for complex tasks, but slower and uses more of your plan');
-            setShortRenderer(ui.effort, function (i) { var m = ui.efforts[i]; return !m ? ['', ''] : (m.name ? ['Effort: ' + effortLabel(m.name).toLowerCase(), effortShort(m.name)] : ['Default effort', 'Effort']); });
+            setShortRenderer(ui.effort, function (i) { var m = ui.efforts[i]; return !m ? ['', ''] : (m.name ? ['Effort: ' + effortLabel(m.name).toLowerCase(), effortShort(m.name)] : (m.def ? ['Effort: ' + effortLabel(m.def).toLowerCase() + ' (default)', effortShort(m.def)] : ['Default effort', 'Effort'])); });
             ui.effort.addActionListener(function (ev) { selectEffort(); });
             // Menu of modes
             ui.mode = new JComboBox();
@@ -2034,6 +2100,8 @@ function launch(cmdLine, workDir, addPath, addEnv, jButtonExit, jButtonAction, s
                 return t;
             });
             backend = (conf.protocol == 'acp') ? acpBackend() : ((conf.protocol == 'codex') ? codexBackend() : claudeBackend());
+            ui.defaultModel = '';
+            ui.defaultEffort = '';
             setModels(conf.models, conf.model);
             setModes(conf.modes, conf.mode);
             setEfforts(conf.efforts, conf.effort);
