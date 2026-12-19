@@ -7,6 +7,7 @@ function varargout = bst_gmsh( varargin )
 %                  errMsg = bst_gmsh('GetStartupError', status, log)          % Explain why gmsh could not start ('' if it started)
 %                    str = bst_gmsh('QuotePath', FileName, isWin=ispc)         % File name protected for a system command
 %                           bst_gmsh('WriteStl', StlFile, Vertices, Faces)      % Vertices in meters, written in mm
+% [isOk, errMsg, Surfs] = bst_gmsh('CheckSurfaces', Surfs)                    % Surfs(i): .Vertices, .Faces, .Label (inner to outer)
 %       [node,elem,tri] = bst_gmsh('ReadMsh', MshFile)                         % MSH 4.1 ASCII, node in meters
 %           [node, elem] = bst_gmsh('RemoveUnusedNodes', node, elem)
 %      [Vertices, Faces] = bst_gmsh('Sphere', Radius, nVert)                   % Icosphere (no iso2mesh)
@@ -250,6 +251,120 @@ function WriteStl(StlFile, Vertices, Faces)
 end
 
 
+%% ===== CHECK SURFACES =====
+% Check that all the surfaces are closed, and that each surface is strictly inside the next one
+% OUTPUT: SurfsOut = surfaces with the vertices closer than 1 micrometer merged (same orientation as the input)
+%                    The surfaces written for gmsh must be these surfaces: they are the surfaces that were checked
+% Not checked: surfaces that cross themselves, and two parts of one surface touching at one vertex
+function [isOk, errMsg, SurfsOut] = CheckSurfaces(Surfs)
+    isOk = 0;
+    errMsg = '';
+    SurfsOut = Surfs;
+    for i = 1:length(Surfs)
+        if isempty(Surfs(i).Vertices) || isempty(Surfs(i).Faces)
+            errMsg = ['Surface "' Surfs(i).Label '" is empty.'];
+            return;
+        end
+        % Merge duplicated vertices
+        [Vertices, Faces] = WeldVertices(Surfs(i).Vertices, Surfs(i).Faces);
+        if (size(unique(sort(Faces, 2), 'rows'), 1) < size(Faces, 1))
+            errMsg = ['Surface "' Surfs(i).Label '" contains duplicated faces.'];
+            return;
+        end
+        SurfsOut(i).Vertices = Vertices;
+        SurfsOut(i).Faces = Faces;
+        % Closed surface: each edge must be shared by exactly two faces
+        edges = [Faces(:,[1 2]); Faces(:,[2 3]); Faces(:,[3 1])];
+        [tmp, tmp, iEdge] = unique(sort(edges, 2), 'rows');
+        if any(accumarray(iEdge, 1) ~= 2)
+            errMsg = ['Surface "' Surfs(i).Label '" is open or non-manifold (each edge must be shared by exactly two faces).'];
+            return;
+        end
+        % Same orientation for all the faces: the two faces of an edge go through it in opposite directions
+        if (size(unique(edges, 'rows'), 1) < size(edges, 1))
+            errMsg = ['Surface "' Surfs(i).Label '" has faces with an inconsistent orientation.'];
+            return;
+        end
+        % Orient the faces outwards (required by inpolyhedron)
+        if (GetEnclosedVolume(Vertices, Faces) < 0)
+            Faces = Faces(:, [1 3 2]);
+        end
+        Surfs(i).Vertices = Vertices;
+        Surfs(i).Faces = Faces;
+    end
+    % Nesting: all the vertices of surface i must be inside surface i+1
+    for i = 1:length(Surfs)-1
+        isInside = inpolyhedron(Surfs(i+1).Faces, Surfs(i+1).Vertices, Surfs(i).Vertices);
+        % Vertices shared by the two surfaces (touching tissues) are not strictly inside
+        [tmp, dist] = bst_nearest(Surfs(i+1).Vertices, Surfs(i).Vertices, 1, 0);
+        isInside(dist < 1e-9) = 0;
+        if ~all(isInside)
+            errMsg = sprintf('Surface "%s" is not inside surface "%s" (%d vertices outside).', ...
+                             Surfs(i).Label, Surfs(i+1).Label, nnz(~isInside));
+            return;
+        end
+        % Intersections: edges of one surface crossing or touching the faces of the other
+        nCross = CountCrossings(Surfs(i).Vertices, Surfs(i).Faces, Surfs(i+1).Vertices, Surfs(i+1).Faces) + ...
+                 CountCrossings(Surfs(i+1).Vertices, Surfs(i+1).Faces, Surfs(i).Vertices, Surfs(i).Faces);
+        if (nCross > 0)
+            errMsg = sprintf('Surfaces "%s" and "%s" intersect (%d edges cross the other surface).', ...
+                             Surfs(i).Label, Surfs(i+1).Label, nCross);
+            return;
+        end
+    end
+    isOk = 1;
+end
+
+
+%% ===== COUNT CROSSINGS =====
+% Number of edges of surface A that cross or touch a face of surface B (including its edges and vertices)
+% Only the edges close to surface B are tested: distance to a face center < half edge + largest face radius
+function nCross = CountCrossings(VA, FA, VB, FB)
+    tol = 1e-6;
+    % Edges of A
+    E = unique(sort([FA(:,[1 2]); FA(:,[2 3]); FA(:,[3 1])], 2), 'rows');
+    P0 = VA(E(:,1),:);
+    D  = VA(E(:,2),:) - P0;
+    M  = P0 + D ./ 2;
+    halfLen = sqrt(sum(D.^2, 2)) ./ 2;
+    % Faces of B
+    C = (VB(FB(:,1),:) + VB(FB(:,2),:) + VB(FB(:,3),:)) ./ 3;
+    rFace = max([sqrt(sum((VB(FB(:,1),:) - C).^2, 2)), sqrt(sum((VB(FB(:,2),:) - C).^2, 2)), sqrt(sum((VB(FB(:,3),:) - C).^2, 2))], [], 2);
+    rMax = max(rFace);
+    % Candidate edges: close to at least one face center
+    [tmp, dist] = bst_nearest(C, M, 1, 0);
+    iCand = find(dist <= halfLen + rMax);
+    nCross = 0;
+    nChunk = 200;
+    for i0 = 1:nChunk:length(iCand)
+        iEdge = iCand(i0:min(i0+nChunk-1, length(iCand)));
+        % Pairs (edge, face) closer than the sum of their radii
+        d2 = bsxfun(@plus, sum(M(iEdge,:).^2, 2), sum(C.^2, 2)') - 2 .* M(iEdge,:) * C';
+        [ie, jf] = find(d2 <= bsxfun(@plus, halfLen(iEdge), rFace').^2);
+        if isempty(ie)
+            continue;
+        end
+        ie = iEdge(ie);
+        % Segment-triangle intersection (Moller-Trumbore), including the ends of the segment and the borders of the triangle
+        V0 = VB(FB(jf,1),:);
+        e1 = VB(FB(jf,2),:) - V0;
+        e2 = VB(FB(jf,3),:) - V0;
+        dir = D(ie,:);
+        h = cross(dir, e2, 2);
+        a = dot(e1, h, 2);
+        isValid = (abs(a) > eps);
+        f = 1 ./ a;
+        sv = P0(ie,:) - V0;
+        u = f .* dot(sv, h, 2);
+        q = cross(sv, e1, 2);
+        v = f .* dot(dir, q, 2);
+        t = f .* dot(e2, q, 2);
+        isHit = isValid & (u >= -tol) & (v >= -tol) & (u + v <= 1 + tol) & (t >= -tol) & (t <= 1 + tol);
+        nCross = nCross + length(unique(ie(isHit)));
+    end
+end
+
+
 %% ===== READ MSH 4.1 =====
 % Read the nodes, tetrahedra and triangles of an ASCII MSH 4.1 file
 % OUTPUTS:
@@ -474,4 +589,51 @@ end
 %% ===== ENCLOSED VOLUME OF A CLOSED SURFACE =====
 function vol = GetEnclosedVolume(Vertices, Faces)
     vol = sum(dot(Vertices(Faces(:,1),:), cross(Vertices(Faces(:,2),:), Vertices(Faces(:,3),:), 2), 2)) ./ 6;
+end
+
+%% ===== WELD VERTICES =====
+% Merge vertices closer than 1 micrometer
+function [Vertices, Faces] = WeldVertices(Vertices, Faces)
+    tol = 1e-6;
+    % Exact copies merged first: a cube of the grid then contains only distinct positions
+    [Vertices, tmp, iCopy] = unique(Vertices, 'rows', 'stable');
+    Faces = reshape(iCopy(Faces), size(Faces));
+    nVert = size(Vertices, 1);
+    % Grid of cubes of size tol: two vertices closer than tol are in the same cube or in two neighbor cubes
+    Cells = floor(Vertices ./ tol);
+    [uCells, tmp, iCell] = unique(Cells, 'rows');
+    Members = accumarray(iCell, (1:nVert)', [size(uCells,1), 1], @(x){x});
+    % Same cube, and 13 neighbor cubes (the other 13 give the same pairs)
+    [dx, dy, dz] = ndgrid(-1:1, -1:1, -1:1);
+    Offsets = [dx(:), dy(:), dz(:)];
+    Offsets = [0 0 0; Offsets(Offsets * [9; 3; 1] > 0, :)];
+    Pairs = zeros(0, 2);
+    for iOff = 1:size(Offsets, 1)
+        if (iOff == 1)
+            iNb = (1:size(uCells,1))';
+            isNb = (cellfun(@length, Members) > 1);
+        else
+            [isNb, iNb] = ismember(bsxfun(@plus, uCells, Offsets(iOff,:)), uCells, 'rows');
+        end
+        for iCellNb = find(isNb)'
+            [i1, i2] = ndgrid(Members{iCellNb}, Members{iNb(iCellNb)});
+            Pairs = [Pairs; i1(:), i2(:)];
+        end
+    end
+    Pairs = Pairs(Pairs(:,1) ~= Pairs(:,2), :);
+    Pairs = Pairs(sum((Vertices(Pairs(:,1),:) - Vertices(Pairs(:,2),:)) .^ 2, 2) < tol^2, :);
+    % Groups of close vertices: each vertex is replaced with the first vertex of its group
+    iMap = (1:nVert)';
+    while ~isempty(Pairs)
+        iMin = min(iMap(Pairs(:,1)), iMap(Pairs(:,2)));
+        iNew = min(iMap, accumarray(Pairs(:), [iMin; iMin], [nVert 1], @min, nVert + 1));
+        iNew = iNew(iNew);
+        if isequal(iNew, iMap)
+            break;
+        end
+        iMap = iNew;
+    end
+    [iFirst, tmp, iMap] = unique(iMap);
+    Vertices = Vertices(iFirst, :);
+    Faces = reshape(iMap(Faces), size(Faces));
 end

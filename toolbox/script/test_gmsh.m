@@ -194,7 +194,7 @@ end
 %% ===== TEST LIST =====
 function AllTests = GetTestList()
     AllTests = {'db_guard', 'protocol_guard', 'install', 'run_spaces', 'run_error', 'find_exe', 'run_folder', 'quote_path', 'startup_error', ...
-                'stl_roundtrip', 'read_msh'};
+                'stl_roundtrip', 'check_surfaces', 'check_crossing', 'read_msh'};
 end
 
 
@@ -367,6 +367,48 @@ function test_startup_error(ctx)
 end
 
 
+%% ===== TEST: INTERSECTING SURFACES WITH ALL THEIR VERTICES ON THE CORRECT SIDE =====
+function test_check_crossing(ctx)
+    % Inner sphere, rotated so that none of its vertices is on the radial line of the spike
+    [Vin, Fin] = bst_gmsh('Sphere', 0.07, 162);
+    a = 0.3;
+    Vin = Vin * [cos(a) -sin(a) 0; sin(a) cos(a) 0; 0 0 1];
+    % Outer sphere with one vertex pulled inwards through the inner sphere
+    [Vout, Fout] = bst_gmsh('Sphere', 0.09, 642);
+    Vout(1,:) = Vout(1,:) / norm(Vout(1,:)) * 0.05;
+    Surfs = struct('Vertices', {Vin, Vout}, 'Faces', {Fin, Fout}, 'Label', {'brain', 'scalp'});
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', Surfs);
+    assert(~isOk && ~isempty(strfind(errMsg, 'intersect')), ['Intersecting surfaces accepted: ' errMsg]);
+    % Surfaces sharing a vertex are not strictly nested
+    Surfs = GetSphereSurfs([0.07, 0.08], {'brain', 'scalp'});
+    Surfs(2).Vertices(1,:) = Surfs(1).Vertices(1,:);
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', Surfs);
+    assert(~isOk && ~isempty(strfind(errMsg, 'not inside')), ['Surfaces sharing a vertex accepted: ' errMsg]);
+    % Vertex of the outer surface touching the inside of a face of the inner surface
+    [Vout, Fout] = bst_gmsh('Sphere', 0.09, 642);
+    dir = Vout(1,:) / norm(Vout(1,:));
+    for iFace = 1:size(Fin, 1)
+        V0 = Vin(Fin(iFace,1),:);
+        e1 = Vin(Fin(iFace,2),:) - V0;
+        e2 = Vin(Fin(iFace,3),:) - V0;
+        h = cross(dir, e2);
+        f = 1 / dot(e1, h);
+        u = f * dot(-V0, h);
+        q = cross(-V0, e1);
+        v = f * dot(dir, q);
+        t = f * dot(e2, q);
+        if (u > 0.1) && (v > 0.1) && (u + v < 0.9) && (t > 0)
+            Vout(1,:) = t * dir;
+            break;
+        end
+    end
+    assert(abs(norm(Vout(1,:)) - 0.07) < 0.002, 'Test setup: no inner face found on the ray.');
+    Surfs = struct('Vertices', {Vin, Vout}, 'Faces', {Fin, Fout}, 'Label', {'brain', 'scalp'});
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', Surfs);
+    assert(~isOk && ~isempty(strfind(errMsg, 'intersect')), ['Touching surfaces accepted: ' errMsg]);
+end
+
+
 %% ==============================================================================================
 %  ===== TESTS: SURFACES, MSH READER, QUALITY ===================================================
 %  ==============================================================================================
@@ -385,6 +427,70 @@ function test_stl_roundtrip(ctx)
     bst_gmsh('WriteStl', StlFile, Vertices, Faces(:, [1 3 2]));
     StlVert = ReadStlVertices(StlFile);
     assert(SignedVolume(StlVert) > 0, 'Inward-oriented surface was not flipped.');
+end
+
+%% ===== TEST: CHECK SURFACES =====
+function test_check_surfaces(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'});
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', Surfs);
+    assert(isOk, ['Nested spheres rejected: ' errMsg]);
+    % Wrong order
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', Surfs([2 1 3]));
+    assert(~isOk && ~isempty(strfind(errMsg, 'not inside')), 'Non-nested surfaces not detected.');
+    % Open surface
+    SurfsOpen = Surfs;
+    SurfsOpen(2).Faces(1,:) = [];
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', SurfsOpen);
+    assert(~isOk && ~isempty(strfind(errMsg, 'open')), 'Open surface not detected.');
+    % Triangle and the same triangle reversed: each edge is shared by two faces, but there is no volume
+    SurfsFlat = struct('Vertices', [0 0 0; 1 0 0; 0 1 0] * 0.01, 'Faces', [1 2 3; 1 3 2], 'Label', 'flat');
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', SurfsFlat);
+    assert(~isOk && ~isempty(strfind(errMsg, 'duplicated')), ['Duplicated faces not detected: ' errMsg]);
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', struct('Vertices', zeros(0,3), 'Faces', zeros(0,3), 'Label', 'empty'));
+    assert(~isOk && ~isempty(strfind(errMsg, 'empty')), ['Empty surface not detected: ' errMsg]);
+    % Small cube inside a large cube, touching it with a coplanar face
+    [V1, F1] = GetCubeSurface([0.02 0.03 0], 0.02);
+    [V2, F2] = GetCubeSurface([0 0 0], 0.1);
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', struct('Vertices', {V1, V2}, 'Faces', {F1, F2}, 'Label', {'brain', 'scalp'}));
+    assert(~isOk, 'Coplanar contact between two surfaces not detected.');
+    [V1, F1] = GetCubeSurface([0.02 0.03 0.01], 0.02);
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', struct('Vertices', {V1, V2}, 'Faces', {F1, F2}, 'Label', {'brain', 'scalp'}));
+    assert(isOk, ['Nested cubes rejected: ' errMsg]);
+    % Inward-oriented surfaces
+    SurfsInward = Surfs;
+    for i = 1:3
+        SurfsInward(i).Faces = Surfs(i).Faces(:, [1 3 2]);
+    end
+    [isOk, errMsg, SurfsChecked] = bst_gmsh('CheckSurfaces', SurfsInward);
+    assert(isOk, ['Inward-oriented nested spheres rejected: ' errMsg]);
+    assert(isequal(SurfsChecked(1).Faces, SurfsInward(1).Faces), 'Orientation of the checked surface changed.');
+    % Inconsistent orientation: one face reversed
+    SurfsFlip = Surfs;
+    SurfsFlip(2).Faces(1,:) = SurfsFlip(2).Faces(1, [1 3 2]);
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', SurfsFlip);
+    assert(~isOk && ~isempty(strfind(errMsg, 'orientation')), ['Inconsistent orientation of the faces not detected: ' errMsg]);
+    % Unwelded vertices (each face has its own three vertices): the checked surface has merged vertices
+    SurfsDup = Surfs;
+    SurfsDup(1).Vertices = Surfs(1).Vertices(Surfs(1).Faces', :);
+    SurfsDup(1).Faces = reshape(1:numel(Surfs(1).Faces), 3, [])';
+    [isOk, errMsg, SurfsChecked] = bst_gmsh('CheckSurfaces', SurfsDup);
+    assert(isOk, ['Surface with duplicated vertices rejected: ' errMsg]);
+    assert(size(SurfsChecked(1).Vertices, 1) == size(Surfs(1).Vertices, 1), 'Checked surface returned without merging the vertices.');
+    % Copies of the same vertex 0.6 micrometer apart, on both sides of a multiple of 1 micrometer: merged
+    SurfsSeam = SurfsDup;
+    nVert = size(SurfsSeam(1).Vertices, 1);
+    SurfsSeam(1).Vertices(1:2:nVert, 1) = SurfsSeam(1).Vertices(1:2:nVert, 1) + 3e-7;
+    SurfsSeam(1).Vertices(2:2:nVert, 1) = SurfsSeam(1).Vertices(2:2:nVert, 1) - 3e-7;
+    [isOk, errMsg, SurfsChecked] = bst_gmsh('CheckSurfaces', SurfsSeam);
+    assert(isOk && (size(SurfsChecked(1).Vertices, 1) == size(Surfs(1).Vertices, 1)), ['Copies of vertices closer than 1 micrometer not merged: ' errMsg]);
+    % Many vertices with the same X (flat face): no comparison of all the pairs
+    [Y, Z] = meshgrid((0:199) * 1e-3, (0:199) * 1e-3);
+    Vertices = [zeros(numel(Y), 1), Y(:), Z(:)];
+    Vertices = [Vertices; Vertices(1,:) + [0, 5e-7, 0]];
+    tStart = tic;
+    [VertWeld, FacesWeld] = bst_gmsh('WeldVertices', Vertices, [1 2 40001]);
+    assert(toc(tStart) < 10, sprintf('Merge of the vertices too slow: %.1f s', toc(tStart)));
+    assert((size(VertWeld, 1) == 40000) && isequal(FacesWeld, [1 2 1]), 'Wrong merge of the vertices of a flat face.');
 end
 
 %% ===== TEST: READ MSH 4.1 =====
@@ -442,6 +548,25 @@ end
 %% ==============================================================================================
 %  ===== HELPERS ================================================================================
 %  ==============================================================================================
+
+%% ===== NESTED SPHERES =====
+function Surfs = GetSphereSurfs(Radii, Labels, nVert)
+    if (nargin < 3) || isempty(nVert)
+        nVert = 642;
+    end
+    Surfs = repmat(struct('Vertices', [], 'Faces', [], 'Label', ''), 1, length(Radii));
+    for i = 1:length(Radii)
+        [Surfs(i).Vertices, Surfs(i).Faces] = bst_gmsh('Sphere', Radii(i), nVert);
+        Surfs(i).Label = Labels{i};
+    end
+end
+
+%% ===== CUBE SURFACE =====
+function [Vertices, Faces] = GetCubeSurface(Origin, L)
+    [x, y, z] = ndgrid(0:1, 0:1, 0:1);
+    Vertices = bst_bsxfun(@plus, [x(:), y(:), z(:)] .* L, Origin);
+    Faces = convhulln(Vertices);
+end
 
 %% ===== ASSERT ERROR =====
 % Check that a function raises an error whose message contains a given text
