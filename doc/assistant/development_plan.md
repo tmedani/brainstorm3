@@ -3,9 +3,13 @@
 | | |
 |---|---|
 | **For** | The Brainstorm team |
-| **Status** | Proposal, nothing in this plan is developed yet |
-| **Written** | 16 December 2026, updated 17 December 2026 (online assistant added as phase 1) |
+| **Status** | Proposal. Phase 3 (skills) started on 18 December 2026, the other phases are not developed yet |
+| **Written** | 16 December 2026, updated 17 December 2026 (online assistant added as phase 1) and 18 December 2026 (skills) |
 | **See also** | [User guide](assistant_help.txt), [Developer guide](developer_guide.md) |
+
+## Rule for all the phases
+
+The changes in the existing Brainstorm files stay minimal: the new code goes in new functions, in separate files. The list of the existing files that were changed is in the [developer guide](developer_guide.md#files).
 
 ## Goal
 
@@ -150,12 +154,12 @@ The map of the tutorials is partly adapted from the project [OSA](https://github
 
 **Development**
 1. Write the skills in `doc/assistant/skills/<name>/SKILL.md`, so that they follow the version of Brainstorm.
-2. In `bst_assistant>GetWorkspace`, copy them to the workspace: `.claude/skills/` (Claude Code) and `.agents/skills/` (Codex). The same files work for both: tested on 16 December 2026 with a small example.
-3. Update only the folders `brainstorm-*`: never modify the skills added by the user.
+2. Copy them to the workspace: `.claude/skills/` (Claude Code) and `.agents/skills/` (Codex). **Done:** `bst_skills('Update')`.
+3. Never modify the skills added by hand by the user. **Done:** only the folders with a file `copied_by_brainstorm.txt` are updated.
 4. Run the test set again.
 
 **Rules for the content**
-- Every function and option must exist in the current code. A small script should verify it automatically.
+- Every function and option must exist in the current code. **Done:** `bst_skills('Check')`.
 - Each skill is reviewed by an expert of this topic.
 - When there is no consensus, give the options and refer to the tutorial, not a personal preference.
 - No data, name or path from a real project.

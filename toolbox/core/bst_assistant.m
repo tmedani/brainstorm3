@@ -87,6 +87,12 @@ function WorkDir = GetWorkspace() %#ok<DEFNU>
     if ~file_exist(ClaudeFile)
         WriteText(ClaudeFile, ['@AGENTS.md', 10]);
     end
+    % Copy the skills. Not critical: the assistant can start without them
+    try
+        bst_skills('Update', WorkDir);
+    catch
+        disp(['BST> Assistant: cannot update the skills: ' lasterr]); %#ok<LERR>
+    end
 end
 
 

@@ -46,9 +46,11 @@ All the programs are defined in `bst_assistant>GetPrograms`. The identifier (`Cl
 | `toolbox/gui/panel_assistant.m` | The tab: toolbar, menus, start/stop, change of view |
 | `toolbox/core/bst_assistant.m` | Everything without interface: find the program, build its command line, find a conversation, connect, download the libraries |
 | `toolbox/core/bst_mcp.m` | The Brainstorm server (MCP over HTTP) |
+| `toolbox/core/bst_skills.m` | The skills: copy to the workspace, check of the names used in the guides |
 | `java/bst_chat.js` | The Chat: starts the program, reads its messages, draws the bubbles and the approval cards, attaches the files |
 | `java/bst_terminal.js` | The Terminal: controls JediTerm and pty4j |
 | `doc/assistant/AGENTS.md` | Instructions given to the AI: copied to the workspace every time the assistant starts |
+| `doc/assistant/skills/` | Skills: guides opened by the AI only when it needs them. Rules to write them: [README](skills/README.md) |
 | `doc/assistant/assistant_help.txt` | User guide, displayed by the Help menus (plain text, ASCII only) |
 | `doc/assistant/development_plan.md` | Plan and future development, for the team |
 | `doc/assistant/embedded_terminal.md` | Libraries of the Terminal: list, licenses, distribution |
@@ -74,7 +76,7 @@ Nashorn was removed from Java 15. `bst_assistant('IsTerminalSupported')` tests i
 2. `bst_assistant('FindCli')` finds the program: the one selected by the user (`AssistantCli`), or the first installed in the order of `GetPrograms`.
 3. `bst_assistant('CreateEngine', 'chat')` loads `java/bst_chat.js`.
 4. `bst_assistant('SetView', ...)` sets the arguments for this view; `ConnectCli` adds the MCP server, if the user connected it.
-5. `bst_assistant('GetWorkspace')` updates `AGENTS.md` in the workspace.
+5. `bst_assistant('GetWorkspace')` updates `AGENTS.md` in the workspace, and `bst_skills('Update')` updates the skills.
 6. `create()` returns a Swing panel, displayed in the tab. `launch()` starts the program.
 7. The program sends messages → `receiveLine()` → `receive()` of the backend → bubbles and cards.
 
@@ -111,6 +113,22 @@ Saved with `setappdata(0, ...)`:
 | `BstAssistantConnect` | Current connection: `Mode`, `Label`, `Url`, `Key`, `Program` |
 | `BstMcpServer` | Brainstorm server: socket, timer, key, last result |
 | `BstAssistantLoader` | Java class loader of the terminal libraries: created once per Matlab session |
+
+## Skills
+
+A skill is a folder with a file `SKILL.md`. The AI always sees its description, and reads the rest only when the question needs it.
+
+| Folder | Content |
+|---|---|
+| `doc/assistant/skills/<name>/` | Skills of Brainstorm, included in the package (and in the compiled version) |
+| `<workspace>/skills/<name>/` | Skills of the user |
+| `<workspace>/.claude/skills/` | Copy of both, read by Claude Code |
+| `<workspace>/.agents/skills/` | Copy of both, read by Codex. Gemini CLI and Copilot CLI: according to their documentation, not tested |
+
+- `bst_skills('Update')` is called every time the assistant starts, and copies only what changed (about 0.2 s).
+- The copied folders contain the file `copied_by_brainstorm.txt`. Only these folders are replaced or deleted: the ones added by hand are never modified.
+- Same name: the skill of Brainstorm is used.
+- `AGENTS.md` also lists the guides, by topic: without this list, a small model rarely opens them.
 
 ## Messages exchanged by the chat
 
@@ -158,6 +176,7 @@ Tested with `claude` 2.1 and `codex` 0.178. **Codex and Copilot CLI describe the
 - Free accounts may let the provider use the messages to train its models (example: Gemini CLI with a personal Google account): the user guide must keep saying it.
 
 **Code**
+- Change the existing Brainstorm files as little as possible (list in [Files](#files)): write the new code in new functions, in the files of the assistant.
 - `bst_chat.js`: modify the interface only from the Swing thread (`onSwing`, or `SwingUtils.invokeLater`).
 - Nashorn supports ECMAScript 5 only: no `let`, `const`, `=>` or `` `templates` ``.
 - Matlab cannot use the Java objects of the terminal libraries: return only text or standard Swing components. Errors are returned as text: `'ERROR: ...'`.
@@ -168,6 +187,7 @@ Tested with `claude` 2.1 and `codex` 0.178. **Codex and Copilot CLI describe the
 | To change | Where |
 |---|---|
 | The instructions given to the AI | `doc/assistant/AGENTS.md` |
+| The skills | `doc/assistant/skills/`, then `bst_skills('Check')` |
 | The colors of the chat | `COL`, at the top of `bst_chat.js` |
 | The fonts of the chat | `FONT_TEXT` and `FONT_CODE` in `bst_chat.js`. Always create them with `getFont()`: with `new Font()`, the characters missing in the font (example: ✓, Chinese) are displayed as empty squares |
 | The look of the buttons, menus and scroll bars | `button()`, `flatMenu()`, `flatScroll()`, `paintRound()` in `bst_chat.js` |

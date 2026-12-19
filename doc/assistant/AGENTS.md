@@ -23,6 +23,11 @@ Brainstorm is installed in: `@@BRAINSTORM_HOME@@` (version @@BRAINSTORM_VERSION@
 | `toolbox/gui/` | `view_*.m`: display functions, `panel_*.m`: interface panels |
 | `toolbox/anatomy/`, `forward/`, `inverse/`, `sensors/`, `timefreq/`, `connectivity/`, `math/` | Algorithms |
 
+## First step: open the guide of the topic
+Before searching in the code or answering, open the guide (skill) of the topic, with your skill tool or by reading the file in this workspace. Several guides can be needed.
+
+The folder `.agents/skills/` can also contain guides added by the user. The guides are summaries: if a guide and the code are different, the code is right.
+
 ## Main rule: use the existing Brainstorm functions
 1. Before writing code, search the folders above for a function that already does the work, and read its header (`USAGE:`).
 2. Call this function instead of writing a new implementation. Run the processes with `bst_process('CallProcess', 'process_name', sFiles, [], ...)`, the same way as the scripts in `toolbox/script/`.
