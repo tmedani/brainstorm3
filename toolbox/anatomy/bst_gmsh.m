@@ -6,6 +6,10 @@ function varargout = bst_gmsh( varargin )
 %           [status, log] = bst_gmsh('Run', GeoFile, ExtraArgs='')
 %                  errMsg = bst_gmsh('GetStartupError', status, log)          % Explain why gmsh could not start ('' if it started)
 %                    str = bst_gmsh('QuotePath', FileName, isWin=ispc)         % File name protected for a system command
+%                           bst_gmsh('WriteStl', StlFile, Vertices, Faces)      % Vertices in meters, written in mm
+%       [node,elem,tri] = bst_gmsh('ReadMsh', MshFile)                         % MSH 4.1 ASCII, node in meters
+%           [node, elem] = bst_gmsh('RemoveUnusedNodes', node, elem)
+%      [Vertices, Faces] = bst_gmsh('Sphere', Radius, nVert)                   % Icosphere (no iso2mesh)
 %
 % NOTES:
 %    - gmsh is called through its command-line binary, distributed with the Brainstorm plugin "gmsh".
@@ -215,4 +219,259 @@ function errMsg = GetStartupError(status, log)
         errMsg = ['gmsh could not start (status ' num2str(status) '): the binary is missing or not executable.' 10 ...
                   'Reinstall the plugin: bst_plugin(''Uninstall'', ''gmsh''); bst_plugin(''Install'', ''gmsh'', 1)' 10 10 'gmsh output:' 10 strtrim(log) strHelp];
     end
+end
+
+
+%% ===== WRITE STL =====
+% Write a closed surface in an ASCII STL file, in millimeters, with outward-pointing normals
+function WriteStl(StlFile, Vertices, Faces)
+    % Make sure the faces are oriented outwards (positive enclosed volume)
+    if (GetEnclosedVolume(Vertices, Faces) < 0)
+        Faces = Faces(:, [1 3 2]);
+    end
+    % Convert to millimeters
+    Vertices = Vertices .* 1000;
+    % Face normals
+    a = Vertices(Faces(:,1),:);
+    b = Vertices(Faces(:,2),:);
+    c = Vertices(Faces(:,3),:);
+    n = cross(b - a, c - a, 2);
+    n = bst_bsxfun(@rdivide, n, max(sqrt(sum(n.^2, 2)), eps));
+    % Write file
+    fid = fopen(StlFile, 'w');
+    if (fid < 0)
+        error(['Cannot open file for writing: ' StlFile]);
+    end
+    fprintf(fid, 'solid brainstorm\n');
+    fprintf(fid, ['facet normal %.9g %.9g %.9g\nouter loop\nvertex %.9g %.9g %.9g\nvertex %.9g %.9g %.9g\n' ...
+                  'vertex %.9g %.9g %.9g\nendloop\nendfacet\n'], [n, a, b, c]');
+    fprintf(fid, 'endsolid brainstorm\n');
+    fclose(fid);
+end
+
+
+%% ===== READ MSH 4.1 =====
+% Read the nodes, tetrahedra and triangles of an ASCII MSH 4.1 file
+% OUTPUTS:
+%    - node : [Nnodes x 3] coordinates in meters
+%    - elem : [Ntetra x 5] node indices + label (first-order nodes only for 10-node tetra)
+%    - tri  : [Ntri x 4] node indices + label
+%    Label: physical tag of the entity (section $Entities), or entity tag if the entity has no physical tag
+function [node, elem, tri] = ReadMsh(MshFile)
+    strMsh = fileread(MshFile);
+    % Check format
+    strFormat = GetSection(strMsh, 'MeshFormat', MshFile);
+    fileFormat = sscanf(strFormat, '%f', 2);     % Version, file type (0=ASCII, 1=binary)
+    if (length(fileFormat) < 2) || (abs(fileFormat(1) - 4.1) > 1e-6) || (fileFormat(2) ~= 0)
+        error(['Unsupported MSH format (version 4.1 ASCII expected): ' MshFile]);
+    end
+    % ===== ENTITIES =====
+    % Physical tags of the surfaces and volumes (optional section)
+    PhysTags = {zeros(0,2), zeros(0,2)};
+    strEntities = GetSection(strMsh, 'Entities', '');
+    if ~isempty(strEntities)
+        [v, nRead, errRead, iNext] = sscanf(strEntities, '%f');
+        if ~isempty(strtrim(strEntities(iNext:end)))
+            error(['Invalid MSH file, incomplete section $Entities: ' MshFile]);
+        elseif ~all(isfinite(v))
+            error(['Invalid MSH file, non-finite value in section $Entities: ' MshFile]);
+        end
+        CheckLength(v, 4, 'Entities', MshFile);
+        nEntities = v(1:4);
+        p = 5;
+        for dim = 0:3
+            for iEnt = 1:nEntities(dim+1)
+                % Point: tag x y z / Curve, surface, volume: tag minX minY minZ maxX maxY maxZ
+                if (dim == 0)
+                    nSkip = 4;
+                else
+                    nSkip = 7;
+                end
+                CheckLength(v, p + nSkip, 'Entities', MshFile);
+                tag = v(p);
+                p = p + nSkip;
+                nPhys = v(p);
+                CheckLength(v, p + nPhys, 'Entities', MshFile);
+                if (dim >= 2) && (nPhys > 0)
+                    PhysTags{dim-1}(end+1,:) = [tag, v(p+1)];
+                end
+                p = p + 1 + nPhys;
+                if (dim > 0)            % Bounding entities
+                    CheckLength(v, p, 'Entities', MshFile);
+                    p = p + 1 + v(p);
+                end
+            end
+        end
+    end
+    % ===== NODES =====
+    v = ReadNumbers(strMsh, 'Nodes', MshFile);
+    CheckLength(v, 4, 'Nodes', MshFile);
+    nBlocks = v(1);
+    nNodes  = v(2);
+    nodeTag = zeros(nNodes, 1);
+    node    = zeros(nNodes, 3);
+    p = 5;
+    iNode = 0;
+    for iBlock = 1:nBlocks
+        CheckLength(v, p + 3, 'Nodes', MshFile);
+        nCoord = 3 + v(p+2) * v(p);     % Parametric coordinates: entity dimension extra values
+        nInBlock = v(p+3);
+        p = p + 4;
+        CheckLength(v, p + nInBlock * (1 + nCoord) - 1, 'Nodes', MshFile);
+        nodeTag(iNode + (1:nInBlock)) = v(p:p+nInBlock-1);
+        p = p + nInBlock;
+        xyz = reshape(v(p:p+nInBlock*nCoord-1), nCoord, nInBlock)';
+        node(iNode + (1:nInBlock), :) = xyz(:, 1:3);
+        p = p + nInBlock * nCoord;
+        iNode = iNode + nInBlock;
+    end
+    if (iNode ~= nNodes)
+        error(['Invalid MSH file, incomplete section $Nodes: ' MshFile]);
+    end
+    if (length(unique(nodeTag)) < nNodes)
+        error(['Invalid MSH file, duplicated node tags: ' MshFile]);
+    end
+    node = node ./ 1000;
+    % ===== ELEMENTS =====
+    v = ReadNumbers(strMsh, 'Elements', MshFile);
+    CheckLength(v, 4, 'Elements', MshFile);
+    nBlocks = v(1);
+    nElemTotal = v(2);
+    nElemRead = 0;
+    elem = cell(nBlocks, 1);
+    tri  = cell(nBlocks, 1);
+    p = 5;
+    for iBlock = 1:nBlocks
+        CheckLength(v, p + 3, 'Elements', MshFile);
+        entityDim = v(p);
+        entityTag = v(p+1);
+        elemType  = v(p+2);
+        nInBlock  = v(p+3);
+        p = p + 4;
+        nNodesElem = GetElemNodes(elemType);
+        CheckLength(v, p + nInBlock * (nNodesElem + 1) - 1, 'Elements', MshFile);
+        blk = reshape(v(p:p+nInBlock*(nNodesElem+1)-1), nNodesElem+1, nInBlock)';
+        p = p + nInBlock * (nNodesElem + 1);
+        nElemRead = nElemRead + nInBlock;
+        % Label: physical tag of the entity
+        if (entityDim >= 2)
+            iPhys = find(PhysTags{entityDim-1}(:,1) == entityTag, 1);
+            if ~isempty(iPhys)
+                entityTag = PhysTags{entityDim-1}(iPhys, 2);
+            end
+        end
+        switch (elemType)
+            case {4, 11}   % 4-node and 10-node tetrahedra
+                elem{iBlock} = [blk(:, 2:5), repmat(entityTag, nInBlock, 1)];
+            case {2, 9}    % 3-node and 6-node triangles
+                tri{iBlock} = [blk(:, 2:4), repmat(entityTag, nInBlock, 1)];
+        end
+    end
+    % Number of elements read: must be the total in the header of the section
+    if (nElemRead ~= nElemTotal) || (p <= length(v))
+        error(['Invalid MSH file, incomplete section $Elements: ' MshFile]);
+    end
+    elem = vertcat(zeros(0,5), elem{:});
+    tri  = vertcat(zeros(0,4), tri{:});
+    % Replace the node tags with indices
+    [isNode, elem(:,1:4)] = ismember(elem(:,1:4), nodeTag);
+    [isNodeTri, tri(:,1:3)] = ismember(tri(:,1:3), nodeTag);
+    if ~all(isNode(:)) || ~all(isNodeTri(:))
+        error(['Invalid MSH file, some elements use undefined nodes: ' MshFile]);
+    end
+end
+
+%% ===== CHECK LENGTH OF A SECTION =====
+% Error if the values of a section stop before index iLast
+function CheckLength(v, iLast, Name, MshFile)
+    if (length(v) < iLast)
+        error(['Invalid MSH file, incomplete section $' Name ': ' MshFile]);
+    end
+end
+
+
+%% ===== REMOVE UNUSED NODES =====
+function [node, elem] = RemoveUnusedNodes(node, elem)
+    iUsed = unique(reshape(elem(:,1:4), [], 1));
+    newIndex = zeros(size(node,1), 1);
+    newIndex(iUsed) = 1:length(iUsed);
+    node = node(iUsed, :);
+    elem(:,1:4) = newIndex(elem(:,1:4));
+end
+
+
+%% ===== SPHERE =====
+% Icosphere: subdivided icosahedron with at least nVert vertices
+function [Vertices, Faces] = Sphere(Radius, nVert)
+    t = (1 + sqrt(5)) / 2;
+    Vertices = [-1 t 0; 1 t 0; -1 -t 0; 1 -t 0; 0 -1 t; 0 1 t; 0 -1 -t; 0 1 -t; t 0 -1; t 0 1; -t 0 -1; -t 0 1];
+    Faces = [1 12 6; 1 6 2; 1 2 8; 1 8 11; 1 11 12; 2 6 10; 6 12 5; 12 11 3; 11 8 7; 8 2 9; ...
+             4 10 5; 4 5 3; 4 3 7; 4 7 9; 4 9 10; 5 10 6; 3 5 12; 7 3 11; 9 7 8; 10 9 2];
+    while (size(Vertices,1) < nVert)
+        % Split each edge at its middle
+        edges = sort([Faces(:,[1 2]); Faces(:,[2 3]); Faces(:,[3 1])], 2);
+        [uEdges, tmp, iEdge] = unique(edges, 'rows');
+        nV = size(Vertices,1);
+        Vertices = [Vertices; (Vertices(uEdges(:,1),:) + Vertices(uEdges(:,2),:)) ./ 2];
+        nF = size(Faces,1);
+        m = reshape(iEdge, nF, 3) + nV;   % Middle points of edges 12, 23, 31
+        Faces = [Faces(:,1) m(:,1) m(:,3); Faces(:,2) m(:,2) m(:,1); Faces(:,3) m(:,3) m(:,2); m];
+    end
+    Vertices = Radius .* bst_bsxfun(@rdivide, Vertices, sqrt(sum(Vertices.^2, 2)));
+end
+
+
+%% ===============================================================================================
+%  ===== HELPER FUNCTIONS ========================================================================
+%  ===============================================================================================
+
+%% ===== GET SECTION =====
+% Text between $Name and $EndName in a MSH file
+% Error if the section is missing and a file name is given, empty string otherwise
+function str = GetSection(strMsh, Name, MshFile)
+    iStart = strfind(strMsh, ['$' Name]);
+    iEnd   = strfind(strMsh, ['$End' Name]);
+    if isempty(iStart) || isempty(iEnd)
+        if ~isempty(MshFile)
+            error(['Invalid MSH file, missing section $' Name ': ' MshFile]);
+        end
+        str = '';
+    else
+        str = strMsh(iStart(1) + length(Name) + 1 : iEnd(1) - 1);
+    end
+end
+
+%% ===== READ NUMBERS OF A SECTION =====
+% All the content of the section must be numbers
+function v = ReadNumbers(strMsh, Name, MshFile)
+    str = GetSection(strMsh, Name, MshFile);
+    [v, nRead, errRead, iNext] = sscanf(str, '%f');
+    if ~isempty(strtrim(str(iNext:end)))
+        error(['Invalid MSH file, incomplete section $' Name ': ' MshFile]);
+    elseif ~all(isfinite(v))
+        error(['Invalid MSH file, non-finite value in section $' Name ': ' MshFile]);
+    end
+end
+
+%% ===== NUMBER OF NODES PER ELEMENT TYPE =====
+function n = GetElemNodes(elemType)
+    switch (elemType)
+        case 1,  n = 2;    % 2-node line
+        case 2,  n = 3;    % 3-node triangle
+        case 3,  n = 4;    % 4-node quadrangle
+        case 4,  n = 4;    % 4-node tetrahedron
+        case 5,  n = 8;    % 8-node hexahedron
+        case 6,  n = 6;    % 6-node prism
+        case 8,  n = 3;    % 3-node line
+        case 9,  n = 6;    % 6-node triangle
+        case 11, n = 10;   % 10-node tetrahedron
+        case 15, n = 1;    % 1-node point
+        otherwise
+            error(['Unsupported MSH element type: ' num2str(elemType)]);
+    end
+end
+
+%% ===== ENCLOSED VOLUME OF A CLOSED SURFACE =====
+function vol = GetEnclosedVolume(Vertices, Faces)
+    vol = sum(dot(Vertices(Faces(:,1),:), cross(Vertices(Faces(:,2),:), Vertices(Faces(:,3),:), 2), 2)) ./ 6;
 end

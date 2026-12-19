@@ -193,7 +193,8 @@ end
 
 %% ===== TEST LIST =====
 function AllTests = GetTestList()
-    AllTests = {'db_guard', 'protocol_guard', 'install', 'run_spaces', 'run_error', 'find_exe', 'quote_path', 'startup_error'};
+    AllTests = {'db_guard', 'protocol_guard', 'install', 'run_spaces', 'run_error', 'find_exe', 'run_folder', 'quote_path', 'startup_error', ...
+                'stl_roundtrip', 'read_msh'};
 end
 
 
@@ -318,6 +319,24 @@ function test_find_exe(ctx)
     assert(file_compare(bst_gmsh('FindExe', PlugDir, 'gmsh-4-sdk', 'gmsh_test'), ExeFile), 'Executable not found in the plugin subfolder.');
 end
 
+%% ===== TEST: THE CURRENT FOLDER IS NOT CHANGED =====
+% On Windows, Matlab can lock a folder that was the current folder: the temporary folder is then not deleted
+function test_run_folder(ctx)
+    GeoDir = tempname(ctx.TestDir);
+    mkdir(GeoDir);
+    cleanDir = onCleanup(@() rmdir(GeoDir, 's'));
+    curDir = pwd;
+    % Script executed with its full path: files read and saved relatively to the folder of the script
+    [Vertices, Faces] = bst_gmsh('Sphere', 0.08, 42);
+    bst_gmsh('WriteStl', fullfile(GeoDir, 'folder.stl'), Vertices, Faces);
+    GeoFile = WriteText(fullfile(GeoDir, 'folder.geo'), ['Mesh.MshFileVersion = 4.1;' 10 'Merge "folder.stl";' 10 'Save "folder.msh";' 10]);
+    [status, log] = bst_gmsh('Run', GeoFile, '');
+    assert(~isempty(strfind(log, GeoFile)), ['gmsh not called with the full path of the script: ' log]);
+    [node, elem, tri] = bst_gmsh('ReadMsh', fullfile(GeoDir, 'folder.msh'));
+    assert(size(tri,1) == size(Faces,1), 'Relative paths are not relative to the folder of the script.');
+    assert(strcmp(pwd, curDir), 'The current folder was changed.');
+end
+
 %% ===== TEST: SPECIAL CHARACTERS IN THE PATHS =====
 function test_quote_path(ctx)
     assert(strcmp(bst_gmsh('QuotePath', 'C:\My $dir\a.geo', 1), '"C:\My $dir\a.geo"'), 'Windows: wrong quotes.');
@@ -349,6 +368,78 @@ end
 
 
 %% ==============================================================================================
+%  ===== TESTS: SURFACES, MSH READER, QUALITY ===================================================
+%  ==============================================================================================
+
+%% ===== TEST: STL ROUND TRIP =====
+function test_stl_roundtrip(ctx)
+    [Vertices, Faces] = bst_gmsh('Sphere', 0.08, 642);
+    % Coordinates are written in millimeters
+    StlFile = fullfile(ctx.TestDir, 'sphere.stl');
+    bst_gmsh('WriteStl', StlFile, Vertices, Faces);
+    StlVert = ReadStlVertices(StlFile);
+    assert(size(StlVert,1) == 3 * size(Faces,1), 'Wrong number of vertices in the STL file.');
+    [tmp, d] = bst_nearest(Vertices * 1000, StlVert, 1, 0);
+    assert(max(d) < 1e-6 * 1000, 'STL coordinates are not the surface coordinates in millimeters.');
+    % Inward-oriented surface is written with outward normals
+    bst_gmsh('WriteStl', StlFile, Vertices, Faces(:, [1 3 2]));
+    StlVert = ReadStlVertices(StlFile);
+    assert(SignedVolume(StlVert) > 0, 'Inward-oriented surface was not flipped.');
+end
+
+%% ===== TEST: READ MSH 4.1 =====
+function test_read_msh(ctx)
+    strMsh = strjoin({'$MeshFormat', '4.1 0 8', '$EndMeshFormat', ...
+        '$Nodes', '2 8 10 17', ...
+        '3 1 0 4', '10', '11', '12', '13', '0 0 0', '1 0 0', '0 1 0', '0 0 1', ...
+        '3 2 0 4', '14', '15', '16', '17', '1 1 1', '2 0 0', '0 2 0', '0 0 2', ...
+        '$EndNodes', ...
+        '$Elements', '3 4 1 4', ...
+        '0 1 15 1', '1 10', ...
+        '3 1 4 2', '2 10 11 12 13', '3 11 12 13 14', ...
+        '3 2 4 1', '4 11 15 16 17', ...
+        '$EndElements'}, char(10));
+    MshFile = WriteText(fullfile(ctx.TestDir, 'fixture.msh'), strMsh);
+    [node, elem] = bst_gmsh('ReadMsh', MshFile);
+    assert(isequal(size(node), [8 3]), 'Wrong number of nodes.');
+    assert(isequal(size(elem), [3 5]), 'Wrong size of element matrix.');
+    assert(isequal(elem(:,5)', [1 1 2]), 'Wrong entity tags.');
+    assert(isequal(elem(1,1:4), [1 2 3 4]) && isequal(elem(3,1:4), [2 6 7 8]), 'Node tags not remapped to indices.');
+    assert(abs(node(5,1) - 1e-3) < 1e-12, 'Coordinates not converted from millimeters to meters.');
+    % Binary files and other versions of the format are rejected
+    MshFile = WriteText(fullfile(ctx.TestDir, 'binary.msh'), strrep(strMsh, '4.1 0 8', '4.1 1 8'));
+    AssertError(@() bst_gmsh('ReadMsh', MshFile), 'version 4.1 ASCII expected');
+    MshFile = WriteText(fullfile(ctx.TestDir, 'version.msh'), strrep(strMsh, '4.1 0 8', '4.2 0 8'));
+    AssertError(@() bst_gmsh('ReadMsh', MshFile), 'version 4.1 ASCII expected');
+    % Very large node tags: no table of the size of the largest tag
+    MshFile = WriteText(fullfile(ctx.TestDir, 'tags.msh'), regexprep(strMsh, '\<17\>', '900000000017'));
+    [node, elem] = bst_gmsh('ReadMsh', MshFile);
+    assert(isequal(elem(3,1:4), [2 6 7 8]), 'Large node tags not remapped to indices.');
+    % Physical groups (section $Entities): the tissue is the physical tag of the volume, not its entity tag
+    strEntities = strjoin({'$Entities', '0 0 0 2', '1 0 0 0 1 1 1 1 7 0', '2 0 0 0 2 2 2 1 9 0', '$EndEntities', '$Nodes'}, char(10));
+    MshFile = WriteText(fullfile(ctx.TestDir, 'entities_text.msh'), strrep(strMsh, '$Nodes', strrep(strEntities, '$EndEntities', ['garbage' char(10) '$EndEntities'])));
+    AssertError(@() bst_gmsh('ReadMsh', MshFile), 'incomplete section $Entities');
+    MshFile = WriteText(fullfile(ctx.TestDir, 'entities_nan.msh'), strrep(strMsh, '$Nodes', strrep(strEntities, '1 1 7 0', '1 1 NaN 0')));
+    AssertError(@() bst_gmsh('ReadMsh', MshFile), 'non-finite value in section $Entities');
+    MshFile = WriteText(fullfile(ctx.TestDir, 'physical.msh'), strrep(strMsh, '$Nodes', strEntities));
+    [node, elem] = bst_gmsh('ReadMsh', MshFile);
+    assert(isequal(elem(:,5)', [7 7 9]), 'Physical groups not used as tissue labels.');
+    % Incomplete files: missing section, missing node, duplicated node tag
+    MshFile = WriteText(fullfile(ctx.TestDir, 'noelem.msh'), strMsh(1:strfind(strMsh, '$Elements')-1));
+    AssertError(@() bst_gmsh('ReadMsh', MshFile), 'missing section $Elements');
+    MshFile = WriteText(fullfile(ctx.TestDir, 'truncated.msh'), strrep(strMsh, [char(10) '0 0 2' char(10) '$EndNodes'], [char(10) '$EndNodes']));
+    AssertError(@() bst_gmsh('ReadMsh', MshFile), 'incomplete section $Nodes');
+    MshFile = WriteText(fullfile(ctx.TestDir, 'duptag.msh'), strrep(strMsh, [char(10) '14' char(10)], [char(10) '13' char(10)]));
+    AssertError(@() bst_gmsh('ReadMsh', MshFile), 'duplicated node tags');
+    MshFile = WriteText(fullfile(ctx.TestDir, 'nelem.msh'), strrep(strMsh, ['$Elements' char(10) '3 4 1 4'], ['$Elements' char(10) '3 5 1 5']));
+    AssertError(@() bst_gmsh('ReadMsh', MshFile), 'incomplete section $Elements');
+    MshFile = WriteText(fullfile(ctx.TestDir, 'text.msh'), strrep(strMsh, [char(10) '$EndElements'], [char(10) 'garbage' char(10) '$EndElements']));
+    AssertError(@() bst_gmsh('ReadMsh', MshFile), 'incomplete section $Elements');
+    MshFile = WriteText(fullfile(ctx.TestDir, 'nan.msh'), strrep(strMsh, [char(10) '1 1 1' char(10)], [char(10) 'NaN 1 1' char(10)]));
+    AssertError(@() bst_gmsh('ReadMsh', MshFile), 'non-finite value in section $Nodes');
+end
+
+%% ==============================================================================================
 %  ===== HELPERS ================================================================================
 %  ==============================================================================================
 
@@ -362,6 +453,21 @@ function AssertError(fcn, strExpected)
         return;
     end
     error(['No error raised (expected: "' strExpected '").']);
+end
+
+%% ===== READ ASCII STL VERTICES =====
+function Vert = ReadStlVertices(StlFile)
+    strStl = fileread(StlFile);
+    tok = regexp(strStl, 'vertex\s+(\S+)\s+(\S+)\s+(\S+)', 'tokens');
+    Vert = str2double(vertcat(tok{:}));
+end
+
+%% ===== SIGNED VOLUME OF A TRIANGLE SOUP =====
+function V = SignedVolume(Vert)
+    a = Vert(1:3:end,:);
+    b = Vert(2:3:end,:);
+    c = Vert(3:3:end,:);
+    V = sum(dot(a, cross(b, c, 2), 2)) / 6;
 end
 
 %% ===== WRITE TEXT FILE =====
