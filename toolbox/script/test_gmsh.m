@@ -194,7 +194,12 @@ end
 %% ===== TEST LIST =====
 function AllTests = GetTestList()
     AllTests = {'db_guard', 'protocol_guard', 'install', 'run_spaces', 'run_error', 'find_exe', 'run_folder', 'quote_path', 'startup_error', ...
-                'stl_roundtrip', 'check_surfaces', 'check_crossing', 'read_msh', 'orientation_quality'};
+                'stl_roundtrip', 'check_surfaces', 'check_crossing', 'read_msh', 'orientation_quality', ...
+                'mesh_spheres', 'mesh_seam', 'user_options', 'tissue_sizes', ...
+                'algorithms', 'reject_bad_input', ...
+                'missing_layer', 'remesh_crossing', 'export_msh', 'order2', ...
+                'compute_db', 'default_anat', 'process_pipeline', 'parse_tissue_sizes', ...
+                'mixed_subjects', 'duplicate_labels', 'csf_label', 'tmp_dir'};
 end
 
 
@@ -218,6 +223,86 @@ function test_install(ctx)
     % Brainstorm readme displayed after installation (requirements, usage)
     ReadmeFile = bst_plugin('GetReadmeFile', PlugDesc);
     assert(~isempty(strfind(ReadmeFile, 'gmsh_readme.txt')), ['Wrong readme file: ' ReadmeFile]);
+end
+
+%% ===== TEST: SURFACES FROM DIFFERENT SUBJECTS ARE REJECTED =====
+function test_mixed_subjects(ctx)
+    [iSubjectA, SurfFilesA] = CreateSphereSubject('MixedA');
+    [iSubjectB, SurfFilesB] = CreateSphereSubject('MixedB');
+    SurfFiles = {SurfFilesA{1}, SurfFilesB{2}, SurfFilesA{3}};
+    [Surfs, errMsg] = process_fem_mesh_gmsh('LoadSurfaces', iSubjectA, SurfFiles);
+    assert(~isempty(strfind(errMsg, 'same subject')), ['Surfaces from two subjects accepted: ' errMsg]);
+    [Surfs, errMsg] = process_fem_mesh_gmsh('LoadSurfaces', iSubjectB, SurfFilesA);
+    assert(~isempty(strfind(errMsg, 'same subject')), ['Surfaces of another subject accepted: ' errMsg]);
+    [Surfs, errMsg] = process_fem_mesh_gmsh('LoadSurfaces', iSubjectA, SurfFilesA);
+    assert(isempty(errMsg), ['Surfaces of one subject rejected: ' errMsg]);
+end
+
+%% ===== TEST: DUPLICATED TISSUE LABELS ARE REJECTED =====
+function test_duplicate_labels(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', ' Skull'});
+    AssertError(@() process_fem_mesh_gmsh('MeshSurfaces', Surfs, GetFastOptions()), 'skull');
+    AssertError(@() process_fem_mesh_gmsh('MeshSurfaces', Surfs, GetFastOptions()), 'unique');
+    [iSubject, SurfFiles] = CreateSphereSubject('DuplicateLabels');
+    OPTIONS = GetFastOptions();
+    OPTIONS.TissueLabels = {'brain', 'scalp', 'scalp'};
+    [FemFile, errMsg] = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles, OPTIONS, 0);
+    assert(isempty(FemFile) && ~isempty(strfind(errMsg, 'unique')), ['Duplicated labels accepted: ' errMsg]);
+end
+
+%% ===== TEST: TEMPORARY FOLDER =====
+% Each call creates a new empty folder
+function test_tmp_dir(ctx)
+    TmpDir1 = process_fem_mesh_gmsh('NewTmpDir');
+    TmpDir2 = process_fem_mesh_gmsh('NewTmpDir');
+    cleanTmp = onCleanup(@() cellfun(@(d) file_delete(d, 1, 1), {TmpDir1, TmpDir2}));
+    assert(isdir(TmpDir1) && isdir(TmpDir2) && ~strcmp(TmpDir1, TmpDir2), 'No new temporary folder for each call.');
+    assert((length(dir(TmpDir1)) == 2) && (length(dir(TmpDir2)) == 2), 'Temporary folder not empty.');
+end
+
+
+%% ===== TEST: CSF RENAMED INTO BRAIN ONLY IF THERE IS NOTHING INSIDE =====
+function test_csf_label(ctx)
+    [sSubject, iSubject] = db_add_subject('CsfLabel', [], 0, 0);
+    SurfFiles = SaveSphereSurfaces(iSubject, sSubject);
+    % Inner skull, outer skull, scalp: the inner skull limits the brain
+    [Surfs, errMsg] = process_fem_mesh_gmsh('LoadSurfaces', iSubject, SurfFiles);
+    assert(isempty(errMsg) && isequal({Surfs.Label}, {'brain', 'skull', 'scalp'}), ['Wrong labels: ' strjoin({Surfs.Label}, ', ')]);
+    % Surface "Parenchyma" inside the inner skull: the layer between them is CSF
+    sSurf = db_template('surfacemat');
+    [sSurf.Vertices, sSurf.Faces] = bst_gmsh('Sphere', 0.06, 642);
+    sSurf.Comment = 'Parenchyma';
+    ParFile = bst_fullfile(bst_fileparts(file_fullpath(sSubject.FileName)), 'tess_parenchyma.mat');
+    bst_save(ParFile, sSurf, 'v7');
+    db_add_surface(iSubject, ParFile, sSurf.Comment, 'Other');
+    [Surfs, errMsg] = process_fem_mesh_gmsh('LoadSurfaces', iSubject, [{file_short(ParFile)}, SurfFiles]);
+    assert(isempty(errMsg) && isequal({Surfs.Label}, {'parenchyma', 'csf', 'skull', 'scalp'}), ['CSF layer renamed: ' strjoin({Surfs.Label}, ', ')]);
+    % Surface "CSF" (ventricles) inside the gray matter: not renamed
+    SubjDir = bst_fileparts(file_fullpath(sSubject.FileName));
+    NewFiles = {};
+    for Surf = {'CSF', 0.05; 'Cortex', 0.06}'
+        sSurf = db_template('surfacemat');
+        [sSurf.Vertices, sSurf.Faces] = bst_gmsh('Sphere', Surf{2}, 642);
+        sSurf.Comment = Surf{1};
+        NewFiles{end+1} = bst_fullfile(SubjDir, ['tess_layer' num2str(length(NewFiles) + 1) '.mat']);
+        bst_save(NewFiles{end}, sSurf, 'v7');
+        db_add_surface(iSubject, NewFiles{end}, sSurf.Comment, 'Other');
+    end
+    [Surfs, errMsg] = process_fem_mesh_gmsh('LoadSurfaces', iSubject, [cellfun(@file_short, NewFiles, 'UniformOutput', 0), SurfFiles]);
+    assert(isempty(errMsg) && isequal({Surfs.Label}, {'csf', 'gray', 'csf', 'skull', 'scalp'}), ['CSF inside the gray matter renamed: ' strjoin({Surfs.Label}, ', ')]);
+end
+
+%% ===== TEST: ELEMENT SIZES PER TISSUE TYPED AS TEXT =====
+function test_parse_tissue_sizes(ctx)
+    [S, errMsg] = process_fem_mesh_gmsh('ParseTissueSizes', 'brain=3.5, Skull = 2.5,scalp=4');
+    assert(isempty(errMsg) && isequal(S, struct('brain', 3.5, 'skull', 2.5, 'scalp', 4)), ['Valid sizes rejected: ' errMsg]);
+    [S, errMsg] = process_fem_mesh_gmsh('ParseTissueSizes', '');
+    assert(isempty(errMsg) && isempty(fieldnames(S)), 'Empty string should give no sizes.');
+    BadList = {'brain=1e-3, scalp=3', 'skull=-2', 'brain=0', 'brain=2..5', 'brain 2', 'brain=2; skull=3', 'brain=2, brain=3', ',', 'brain=3,', ',brain=3'};
+    for i = 1:length(BadList)
+        [S, errMsg] = process_fem_mesh_gmsh('ParseTissueSizes', BadList{i});
+        assert(~isempty(errMsg), ['Invalid sizes accepted: "' BadList{i} '"']);
+    end
 end
 
 %% ===== TEST: A DATABASE FOLDER NOT CREATED BY THE TESTS IS NEVER DELETED =====
@@ -562,6 +647,247 @@ end
 
 
 %% ==============================================================================================
+%  ===== TESTS: CORE MESHER =====================================================================
+%  ==============================================================================================
+
+%% ===== TEST: MESH NESTED SPHERES =====
+function test_mesh_spheres(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'}, 2562);
+    [node, elem, TissueLabels, Q] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, GetFastOptions());
+    assert(isequal(unique(elem(:,5))', 1:3), 'Labels are not 1..3.');
+    assert(isequal(TissueLabels, {'brain', 'skull', 'scalp'}), 'Wrong tissue labels.');
+    assert(all(Q.Volume > 0), 'Some tetrahedra have a negative volume.');
+    assert(isequal(unique(elem(:,1:4))', 1:size(node,1)), 'Some nodes are not used by any element.');
+    % Volumes of the layers compared with the volumes enclosed by the input surfaces
+    volSurf = arrayfun(@(s) EnclosedVolume(s.Vertices, s.Faces), Surfs);
+    volExpected = diff([0, volSurf]);
+    for t = 1:3
+        err = abs(Q.Tissue(t).TotalVolume - volExpected(t)) / volExpected(t);
+        assert(err < 0.02, sprintf('Volume of tissue %d differs by %.1f%% from the input surfaces.', t, err*100));
+    end
+end
+
+%% ===== TEST: SURFACE WITH VERTICES NOT MERGED =====
+% Copies of the same vertex less than 1 micrometer apart: the surface written for gmsh is the checked surface
+function test_mesh_seam(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'});
+    % Inner surface: each face has its own three vertices, up to 0.9 micrometers from the other copies
+    V = round(Surfs(1).Vertices ./ 1e-6) .* 1e-6;
+    F = Surfs(1).Faces;
+    nFaces = size(F, 1);
+    Surfs(1).Vertices = V(reshape(F', [], 1), :) + repmat(repmat([-4.5; 0; 4.5] .* 1e-7, nFaces, 1), 1, 3);
+    Surfs(1).Faces = reshape(1:3*nFaces, 3, [])';
+    % Surfaces meshed without remeshing them first
+    OPTIONS = GetFastOptions();
+    OPTIONS.Remesh = 0;
+    [node, elem, TissueLabels, Q] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+    assert(isequal(unique(elem(:,5))', 1:3), 'Wrong tissue labels.');
+    volExpected = EnclosedVolume(V, F);
+    assert(abs(Q.Tissue(1).TotalVolume - volExpected) / volExpected < 0.02, 'Wrong volume of the inner tissue.');
+end
+
+%% ===== TEST: OPTIONS SAVED BY THE USER IN GMSH ARE NOT USED =====
+function test_user_options(ctx)
+    % Options file of a user: binary output, second-order elements, coordinates scaled
+    HomeDir = tempname(ctx.TestDir);
+    mkdir(HomeDir);
+    cleanDir = onCleanup(@() rmdir(HomeDir, 's'));
+    strOptions = sprintf('Mesh.Binary = 1;\nMesh.ElementOrder = 2;\nMesh.ScalingFactor = 1000;\n');
+    WriteText(fullfile(HomeDir, 'gmsh-options'), strOptions);    % Windows
+    WriteText(fullfile(HomeDir, '.gmsh-options'), strOptions);   % Linux and macOS
+    EnvVars = {'GMSH_HOME', 'HOME', 'APPDATA'};
+    prevEnv = cellfun(@getenv, EnvVars, 'UniformOutput', 0);
+    cleanEnv = onCleanup(@() cellfun(@setenv, EnvVars, prevEnv));
+    for i = 1:length(EnvVars)
+        setenv(EnvVars{i}, HomeDir);
+    end
+    % Volume mesh (with surface remeshing)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'});
+    [node, elem, TissueLabels, Q] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, GetFastOptions());
+    volExpected = EnclosedVolume(Surfs(3).Vertices, Surfs(3).Faces);
+    assert(abs(sum([Q.Tissue.TotalVolume]) - volExpected) / volExpected < 0.02, 'Wrong volume of the mesh.');
+end
+
+%% ===== TEST: SIZE PER TISSUE =====
+function test_tissue_sizes(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'});
+    OPTIONS = GetFastOptions();
+    OPTIONS.TissueSizes.brain = 4;
+    OPTIONS.TissueSizes.skull = 6;
+    OPTIONS.TissueSizes.scalp = 8;
+    % Delaunay follows the requested sizes most closely
+    OPTIONS.Algorithm = 'delaunay';
+    [node, elem, TissueLabels, Q] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+    assert(Q.Tissue(1).MeanEdge < Q.Tissue(3).MeanEdge, 'Brain elements are not smaller than scalp elements.');
+    err = abs(Q.Tissue(1).MeanEdge * 1000 - 4) / 4;
+    assert(err < 0.35, sprintf('Mean edge in brain is %.2f mm (target 4 mm).', Q.Tissue(1).MeanEdge * 1000));
+end
+
+%% ===== TEST: 3D ALGORITHMS =====
+function test_algorithms(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'});
+    OPTIONS = GetFastOptions();
+    for alg = {'delaunay', 'hxt', 'frontal'}
+        OPTIONS.Algorithm = alg{1};
+        [node, elem] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+        assert(isequal(unique(elem(:,5))', 1:3), ['Algorithm ' alg{1} ': labels are not 1..3.']);
+    end
+end
+
+%% ===== TEST: REJECT INVALID SURFACES =====
+function test_reject_bad_input(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'});
+    OPTIONS = GetFastOptions();
+    SurfsOpen = Surfs;
+    SurfsOpen(1).Faces(1,:) = [];
+    AssertError(@() process_fem_mesh_gmsh('MeshSurfaces', SurfsOpen, OPTIONS), 'open');
+    AssertError(@() process_fem_mesh_gmsh('MeshSurfaces', Surfs([2 1 3]), OPTIONS), 'not inside');
+end
+
+%% ===== TEST: LAYER TOO THIN =====
+function test_missing_layer(ctx)
+    Surfs = GetSphereSurfs([0.08, 0.0801, 0.09], {'brain', 'skull', 'scalp'});
+    OPTIONS = GetFastOptions();
+    OPTIONS.TissueSizes.skull = 5;
+    % gmsh can still mesh a very thin layer: the problem must be reported in the warnings
+    [node, elem, TissueLabels, Q] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+    assert(~isempty(Q.Warnings) && any(~cellfun(@isempty, strfind(Q.Warnings, 'skull'))), 'Thin skull layer not reported in the warnings.');
+end
+
+%% ===== TEST: REMESHED SURFACES THAT INTERSECT ARE REPLACED WITH THE ORIGINAL SURFACES =====
+function test_remesh_crossing(ctx)
+    % Two very close interfaces (0.15 mm) with different vertex positions, remeshed independently with large elements
+    Surfs = GetSphereSurfs([0.08, 0.08015, 0.09], {'brain', 'skull', 'scalp'});
+    [Surfs(1).Vertices, Surfs(1).Faces] = bst_gmsh('Sphere', 0.08, 2562);
+    [Surfs(2).Vertices, Surfs(2).Faces] = bst_gmsh('Sphere', 0.08015, 2562);
+    a = 0.3;
+    Surfs(1).Vertices = Surfs(1).Vertices * [cos(a) -sin(a) 0; sin(a) cos(a) 0; 0 0 1];
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', Surfs);
+    assert(isOk, ['Input surfaces should be valid: ' errMsg]);
+    OPTIONS = GetFastOptions();
+    OPTIONS.LayerSizes = [12, 12, 12];
+    [node, elem, TissueLabels, Q] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+    assert(isequal(unique(elem(:,5))', 1:3), 'Missing tissues.');
+    assert(any(~cellfun(@isempty, strfind(Q.Warnings, 'intersect'))), ['No warning about intersecting remeshed surfaces: ' strjoin(Q.Warnings, ' | ')]);
+end
+
+%% ===== TEST: EXPORT MSH =====
+function test_export_msh(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'});
+    OPTIONS = GetFastOptions();
+    OPTIONS.ExportMsh = 1;
+    [node, elem, TissueLabels, Q, MshFile] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+    assert(exist(MshFile, 'file') == 2, 'Exported .msh file not found.');
+    [nodeMsh, elemMsh] = bst_gmsh('ReadMsh', MshFile);
+    assert(size(elemMsh,1) == size(elem,1), 'Exported .msh does not contain the same elements.');
+    delete(MshFile);
+    % Meshing error: no temporary folder left, even if the export was requested
+    nTmpBefore = length(dir(bst_fullfile(bst_get('BrainstormTmpDir'), 'gmsh*')));
+    OPTIONS.Algorithm = 'unknown';
+    AssertError(@() process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS), 'Unknown 3D algorithm');
+    nTmpAfter = length(dir(bst_fullfile(bst_get('BrainstormTmpDir'), 'gmsh*')));
+    assert(nTmpAfter == nTmpBefore, 'Temporary folder left after a meshing error.');
+    % Copy of the .msh file impossible: reported
+    TmpFile = WriteText(fullfile(ctx.TestDir, 'export.msh'), 'test');
+    errMsg = process_fem_mesh_gmsh('SaveMsh', TmpFile, fullfile(ctx.TestDir, 'missing_folder', 'tess_fem.mat'));
+    assert(~isempty(strfind(errMsg, '.msh')), ['Export error not reported: ' errMsg]);
+    % Temporary files kept: the .msh file is also kept in the temporary folder
+    [iSubject, SurfFiles] = CreateSphereSubject('SpheresExport');
+    OPTIONS = GetFastOptions();
+    OPTIONS.ExportMsh = 1;
+    OPTIONS.KeepTmp   = 1;
+    TmpBefore = dir(bst_fullfile(bst_get('BrainstormTmpDir'), 'gmsh*'));
+    FemFile = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles, OPTIONS, 0);
+    TmpAfter = dir(bst_fullfile(bst_get('BrainstormTmpDir'), 'gmsh*'));
+    KeptName = setdiff({TmpAfter.name}, {TmpBefore.name});
+    assert(length(KeptName) == 1, 'Temporary folder not kept.');
+    KeptDir = bst_fullfile(bst_get('BrainstormTmpDir'), KeptName{1});
+    cleanKept = onCleanup(@() file_delete(KeptDir, 1, 1));
+    assert(file_exist(bst_fullfile(KeptDir, 'mesh.msh')), 'The .msh file was deleted from the folder to keep.');
+end
+
+%% ===== TEST: SECOND-ORDER ELEMENTS =====
+function test_order2(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'});
+    OPTIONS = GetFastOptions();
+    OPTIONS.Order = 2;
+    OPTIONS.ExportMsh = 1;
+    [node, elem, TissueLabels, Q, MshFile] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+    assert(size(elem,2) == 5 && all(Q.Volume > 0), 'First-order mesh not returned for order 2.');
+    assert(isequal(unique(elem(:,1:4))', 1:size(node,1)), 'Second-order nodes kept in the first-order mesh.');
+    strMsh = fileread(MshFile);
+    delete(MshFile);
+    assert(~isempty(regexp(strMsh, '(?m)^3 \d+ 11 \d+', 'once')), 'No 10-node tetrahedra in the exported .msh file.');
+end
+
+
+%% ==============================================================================================
+%  ===== TESTS: DATABASE AND PIPELINE ===========================================================
+%  ==============================================================================================
+
+%% ===== TEST: COMPUTE AND SAVE IN DATABASE =====
+function test_compute_db(ctx)
+    [iSubject, SurfFiles] = CreateSphereSubject('Spheres');
+    OPTIONS = GetFastOptions();
+    % Surfaces given in random order: scalp, inner skull, outer skull
+    [FemFile, errMsg] = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles([3 1 2]), OPTIONS, 0);
+    assert(isempty(errMsg), ['Compute failed: ' errMsg]);
+    assert(exist(file_fullpath(FemFile), 'file') == 2, 'FEM file not saved.');
+    FemMat = load(file_fullpath(FemFile));
+    assert(isequal(FemMat.TissueLabels, {'brain', 'skull', 'scalp'}), ['Wrong tissue labels: ' strjoin(FemMat.TissueLabels, ', ')]);
+    assert(~isempty(regexp(FemMat.Comment, '^FEM \d+V \(gmsh, 3 layers\)$', 'once')), ['Wrong comment: ' FemMat.Comment]);
+    assert(~isempty(regexp(FemFile, 'tess_fem_gmsh_\d+V', 'once')), ['Wrong file name: ' FemFile]);
+    assert(~isempty(FemMat.History), 'No history in the FEM file.');
+    assert(isequal(size(FemMat.Elements, 2), 4) && (length(FemMat.Tissue) == size(FemMat.Elements, 1)), 'Wrong FEM structure.');
+    % File registered in the database
+    sSubject = bst_get('Subject', iSubject);
+    assert(any(strcmp(file_win2unix(FemFile), cellfun(@file_win2unix, {sSubject.Surface.FileName}, 'UniformOutput', 0))), 'FEM file not registered in the subject.');
+end
+
+%% ===== TEST: SUBJECT USING THE DEFAULT ANATOMY =====
+% The mesh belongs to the default anatomy, shared by the subjects: it must be registered there
+function test_default_anat(ctx)
+    ProtocolName = bst_get('ProtocolInfo');
+    ProtocolName = ProtocolName.Comment;
+    cleanProtocol = onCleanup(@() DeleteTestProtocol([ctx.ProtocolName 'Default'], ProtocolName, ctx.TestDir));
+    gui_brainstorm('CreateProtocol', [ctx.ProtocolName 'Default'], 1, 0, ctx.DbDir);
+    % Three spheres in the default anatomy
+    sDefault = bst_get('Subject', 0);
+    SurfFiles = SaveSphereSurfaces(0, sDefault);
+    % Two subjects using the default anatomy
+    [sSubject, iSubject1] = db_add_subject('SubjectA', [], 1, 0);
+    [sSubject, iSubject2] = db_add_subject('SubjectB', [], 1, 0);
+    [FemFile, errMsg] = process_fem_mesh_gmsh('Compute', iSubject1, SurfFiles, GetFastOptions(), 0);
+    assert(~isempty(FemFile), ['Meshing failed: ' errMsg]);
+    for iSubject = [0, iSubject1, iSubject2]
+        sSubject = bst_get('Subject', iSubject);
+        assert(~isempty(sSubject.iFEM) && file_compare(sSubject.Surface(sSubject.iFEM).FileName, FemFile), sprintf('Subject #%d: the new mesh is not the default FEM mesh.', iSubject));
+    end
+    % The subject itself has no surface
+    ProtocolSubjects = bst_get('ProtocolSubjects');
+    assert(isempty(ProtocolSubjects.Subject(iSubject1).Surface), 'Mesh registered in the subject instead of the default anatomy.');
+end
+
+%% ===== TEST: PIPELINE PROCESS =====
+function test_process_pipeline(ctx)
+    [iSubject, SurfFiles] = CreateSphereSubject('SpheresPipe');
+    sSubject = bst_get('Subject', iSubject);
+    nSurfBefore = length(sSubject.Surface);
+    bst_process('CallProcess', 'process_fem_mesh_gmsh', [], [], ...
+        'subjectname', 'SpheresPipe', ...
+        'globalsize',  6, ...
+        'tissuesizes', 'brain=6, skull=6, scalp=6');
+    sSubject = bst_get('Subject', iSubject);
+    assert(length(sSubject.Surface) == nSurfBefore + 1, 'The process did not add a FEM mesh to the subject.');
+    assert(~isempty(strfind(sSubject.Surface(end).Comment, 'gmsh')), 'The new surface is not the gmsh FEM mesh.');
+    % Position in the menu "Import anatomy" not shared with another process
+    sProcGmsh = process_fem_mesh_gmsh('GetDescription');
+    sProcDti  = process_dwi2dti('GetDescription');
+    assert(sProcGmsh.Index ~= sProcDti.Index, 'Same index as process_dwi2dti.');
+end
+
+
+%% ==============================================================================================
 %  ===== HELPERS ================================================================================
 %  ==============================================================================================
 
@@ -577,11 +903,60 @@ function Surfs = GetSphereSurfs(Radii, Labels, nVert)
     end
 end
 
+%% ===== SUBJECT WITH SPHERE SURFACES =====
+% Create a subject with three nested spheres saved as inner skull, outer skull and scalp
+function [iSubject, SurfFiles] = CreateSphereSubject(SubjectName)
+    [sSubject, iSubject] = db_add_subject(SubjectName, [], 0, 0);
+    SurfFiles = SaveSphereSurfaces(iSubject, sSubject);
+end
+
+%% ===== SAVE SPHERE SURFACES =====
+function SurfFiles = SaveSphereSurfaces(iSubject, sSubject)
+    SubjDir = bst_fileparts(file_fullpath(sSubject.FileName));
+    Radii = [0.07, 0.08, 0.09];
+    Types = {'InnerSkull', 'OuterSkull', 'Scalp'};
+    Names = {'bem_innerskull', 'bem_outerskull', 'bem_head'};
+    SurfFiles = cell(1, 3);
+    for i = 1:3
+        sSurf = db_template('surfacemat');
+        [sSurf.Vertices, sSurf.Faces] = bst_gmsh('Sphere', Radii(i), 642);
+        sSurf.Comment = Names{i};
+        FileName = bst_fullfile(SubjDir, ['tess_' Names{i} '.mat']);
+        bst_save(FileName, sSurf, 'v7');
+        db_add_surface(iSubject, FileName, sSurf.Comment, Types{i});
+        SurfFiles{i} = file_short(FileName);
+    end
+end
+
+%% ===== DELETE TEST PROTOCOL =====
+% Delete a protocol created by a test and select the main test protocol again
+function DeleteTestProtocol(ProtocolName, MainProtocol, RunDir)
+    if IsRunProtocol(ProtocolName, RunDir)
+        gui_brainstorm('DeleteProtocol', ProtocolName);
+    end
+    gui_brainstorm('SetCurrentProtocol', bst_get('Protocol', MainProtocol));
+end
+
 %% ===== CUBE SURFACE =====
 function [Vertices, Faces] = GetCubeSurface(Origin, L)
     [x, y, z] = ndgrid(0:1, 0:1, 0:1);
     Vertices = bst_bsxfun(@plus, [x(:), y(:), z(:)] .* L, Origin);
     Faces = convhulln(Vertices);
+end
+
+%% ===== FAST MESHING OPTIONS =====
+% Coarse sizes to keep the tests short
+function OPTIONS = GetFastOptions()
+    OPTIONS = process_fem_mesh_gmsh('GetDefaultOptions');
+    OPTIONS.GlobalSize = 6;
+    for f = fieldnames(OPTIONS.TissueSizes)'
+        OPTIONS.TissueSizes.(f{1}) = 6;
+    end
+end
+
+%% ===== ENCLOSED VOLUME =====
+function vol = EnclosedVolume(Vertices, Faces)
+    vol = abs(sum(dot(Vertices(Faces(:,1),:), cross(Vertices(Faces(:,2),:), Vertices(Faces(:,3),:), 2), 2)) / 6);
 end
 
 %% ===== ASSERT ERROR =====
