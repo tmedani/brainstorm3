@@ -5,6 +5,7 @@ function varargout = process_fem_mesh_gmsh( varargin )
 %                                     OPTIONS = process_fem_mesh_gmsh('GetDefaultOptions')
 %                           [FemFile, errMsg] = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles=[default], OPTIONS=[], isInteractive=0)
 %                             [Surfs, errMsg] = process_fem_mesh_gmsh('LoadSurfaces', iSubject, SurfFiles=[default])
+%                                     NewFile = process_fem_mesh_gmsh('RemeshSurface', SurfFile, SizeMm=[ask], FeatureAngle=40)
 %        [node, elem, TissueLabels, Q, MshFile] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS)
 %                                  LayerSizes = process_fem_mesh_gmsh('GetLayerSizes', TissueLabels, OPTIONS)
 %
@@ -298,6 +299,72 @@ function [Surfs, errMsg] = LoadSurfaces(iSubject, SurfFiles)
     if ~isempty(Surfs) && strcmpi(Surfs(1).Label, 'csf') && ~ismember('white', Labels) && ~ismember('gray', Labels)
         Surfs(1).Label = 'brain';
     end
+end
+
+
+%% ===== REMESH SURFACE =====
+% Remesh one surface of the database with gmsh, save it as a new surface of the same type
+function NewFile = RemeshSurface(SurfFile, SizeMm, FeatureAngle)
+    NewFile = [];
+    if bst_get('ReadOnly')
+        error('Remesh with gmsh: the database is read-only.');
+    end
+    % Ask options
+    if (nargin < 2) || isempty(SizeMm)
+        res = java_dialog('input', {'Element size (mm):', 'Preserve edges sharper than (degrees):'}, 'Remesh with gmsh', [], {'3', '40'});
+        if isempty(res)
+            return;
+        end
+        SizeMm = str2double(res{1});
+        FeatureAngle = str2double(res{2});
+        if isnan(SizeMm) || (SizeMm <= 0) || isnan(FeatureAngle)
+            bst_error('Invalid values.', 'Remesh with gmsh', 0);
+            return;
+        end
+    elseif (nargin < 3) || isempty(FeatureAngle)
+        FeatureAngle = 40;
+    end
+    % Get surface in the database
+    [sSubject, iSubject, iSurface] = bst_get('SurfaceFile', SurfFile);
+    if isempty(iSurface)
+        error(['Surface not found in the database: ' SurfFile]);
+    end
+    isProgress = bst_progress('isVisible');
+    if ~isProgress
+        bst_progress('start', 'Remesh with gmsh', 'Remeshing surface (gmsh)...');
+    end
+    bst_progress('setpluginlogo', 'gmsh');
+    cleanProgress = onCleanup(@() CloseProgress(isProgress));
+    % Remesh in a temporary folder
+    sSurf = in_tess_bst(SurfFile);
+    TmpDir = NewTmpDir();
+    cleanTmp = onCleanup(@() file_delete(TmpDir, 1, 1));
+    StlFile = bst_fullfile(TmpDir, 'surf.stl');
+    bst_gmsh('WriteStl', StlFile, sSurf.Vertices, sSurf.Faces);
+    [Vertices, Faces, strWarning] = RemeshStl(StlFile, SizeMm, FeatureAngle);
+    if ~isempty(strWarning)
+        disp(['BST> gmsh: ' strrep(strWarning, '"surf"', ['"' sSurf.Comment '"'])]);
+    end
+    % New surface structure
+    sNew = db_template('surfacemat');
+    sNew.Vertices = Vertices;
+    sNew.Faces    = Faces;
+    % Same comment as tess_remesh (the tissue of a surface of type Other is detected from its comment: no "gmsh")
+    sNew.Comment  = sprintf('%s_remesh%dV', sSurf.Comment, size(Vertices,1));
+    sNew = bst_history('add', sNew, 'remesh', sprintf('gmsh: size=%g mm, feature angle=%g degrees, from %s', SizeMm, FeatureAngle, file_short(SurfFile)));
+    % Cortex: the new surface has no registration and no atlas, it must not replace the default cortex
+    % (no "cortex" in the file name: the type is detected from the file name when the subject is reloaded)
+    [fPath, fBase] = bst_fileparts(file_fullpath(SurfFile));
+    SurfaceType = sSubject.Surface(iSurface).SurfaceType;
+    if strcmpi(SurfaceType, 'Cortex')
+        SurfaceType = 'Other';
+        fBase = 'tess';
+    end
+    % Save and register in the database
+    NewFullFile = file_unique(bst_fullfile(fPath, sprintf('%s_gmsh%dV.mat', fBase, size(Vertices,1))));
+    bst_save(NewFullFile, sNew, 'v7');
+    db_add_surface(iSubject, NewFullFile, sNew.Comment, SurfaceType);
+    NewFile = file_short(NewFullFile);
 end
 
 

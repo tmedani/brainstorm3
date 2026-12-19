@@ -199,7 +199,8 @@ function AllTests = GetTestList()
                 'algorithms', 'reject_bad_input', ...
                 'missing_layer', 'remesh_crossing', 'export_msh', 'order2', ...
                 'compute_db', 'default_anat', 'process_pipeline', 'parse_tissue_sizes', ...
-                'mixed_subjects', 'duplicate_labels', 'csf_label', 'tmp_dir'};
+                'mixed_subjects', 'duplicate_labels', 'csf_label', 'tmp_dir', ...
+                'remesh_surface'};
 end
 
 
@@ -967,6 +968,52 @@ function test_process_pipeline(ctx)
     assert(sProcGmsh.Index ~= sProcDti.Index, 'Same index as process_dwi2dti.');
 end
 
+
+%% ==============================================================================================
+%  ===== TESTS: SURFACE REMESH AND FEM REFINE ===================================================
+%  ==============================================================================================
+
+%% ===== TEST: REMESH SURFACE =====
+function test_remesh_surface(ctx)
+    [iSubject, SurfFiles] = CreateSphereSubject('SpheresRemesh');
+    NewFile = process_fem_mesh_gmsh('RemeshSurface', SurfFiles{3}, 2, 40);
+    [sSubject, iSubj, iSurf] = bst_get('SurfaceFile', NewFile);
+    assert(~isempty(iSurf), 'Remeshed surface not registered in the database.');
+    assert(strcmpi(sSubject.Surface(iSurf).SurfaceType, 'Scalp'), 'Surface type not preserved.');
+    sSurf = in_tess_bst(NewFile);
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', struct('Vertices', sSurf.Vertices, 'Faces', sSurf.Faces, 'Label', 'scalp'));
+    assert(isOk, ['Remeshed surface is not closed: ' errMsg]);
+    edges = sort([sSurf.Faces(:,[1 2]); sSurf.Faces(:,[2 3]); sSurf.Faces(:,[3 1])], 2);
+    meanEdge = mean(sqrt(sum((sSurf.Vertices(edges(:,1),:) - sSurf.Vertices(edges(:,2),:)).^2, 2))) * 1000;
+    assert(abs(meanEdge - 2) / 2 < 0.3, sprintf('Mean edge of the remeshed surface is %.2f mm (target 2 mm).', meanEdge));
+    % Cortex: the remeshed surface has no registration and no atlas, the default cortex is not changed
+    CortexFile = bst_fullfile(bst_fileparts(file_fullpath(SurfFiles{1})), 'tess_cortex_test.mat');
+    sSurf = in_tess_bst(SurfFiles{1});
+    bst_save(CortexFile, struct('Vertices', sSurf.Vertices, 'Faces', sSurf.Faces, 'Comment', 'cortex'), 'v7');
+    db_add_surface(iSubject, CortexFile, 'cortex', 'Cortex');
+    process_fem_mesh_gmsh('RemeshSurface', file_short(CortexFile), 4, 40);
+    sSubject = bst_get('Subject', iSubject);
+    assert(file_compare(sSubject.Surface(sSubject.iCortex).FileName, file_short(CortexFile)), 'The default cortex was replaced with the remeshed surface.');
+    % Same after reloading the subject: the type of a surface is then detected from its file name
+    db_reload_subjects(iSubject);
+    sSubject = bst_get('Subject', iSubject);
+    assert(nnz(strcmpi({sSubject.Surface.SurfaceType}, 'Cortex')) == 1, 'The remeshed surface is a cortex after reloading the subject.');
+    % Scalp: the type is kept
+    NewFile = process_fem_mesh_gmsh('RemeshSurface', SurfFiles{3}, 4, 40);
+    db_reload_subjects(iSubject);
+    [sSubject, iSubject, iSurface] = bst_get('SurfaceFile', NewFile);
+    assert(strcmpi(sSubject.Surface(iSurface).SurfaceType, 'Scalp'), 'The type of the remeshed scalp is not kept.');
+    % Surface of type Other: the tissue is still detected from the comment of the remeshed surface
+    for Label = {'skull', 'scalp'}
+        OtherFile = bst_fullfile(bst_fileparts(file_fullpath(SurfFiles{2})), ['tess_other_' Label{1} '.mat']);
+        sSurf = in_tess_bst(SurfFiles{2});
+        bst_save(OtherFile, struct('Vertices', sSurf.Vertices, 'Faces', sSurf.Faces, 'Comment', Label{1}), 'v7');
+        db_add_surface(iSubject, OtherFile, Label{1}, 'Other');
+        NewFile = process_fem_mesh_gmsh('RemeshSurface', file_short(OtherFile), 6, 40);
+        [Surfs, errMsg] = process_fem_mesh_gmsh('LoadSurfaces', iSubject, {NewFile});
+        assert(isempty(errMsg) && strcmpi(Surfs(1).Label, Label{1}), ['Remeshed surface "' Label{1} '" (type Other) read as tissue "' Surfs(1).Label '".']);
+    end
+end
 
 %% ==============================================================================================
 %  ===== HELPERS ================================================================================
