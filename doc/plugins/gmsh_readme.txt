@@ -65,3 +65,96 @@ Linux:
 
 If gmsh cannot start, the error message names the missing library and gives
 the command to install it.
+
+
+USAGE
+-----
+Interactive (right-click in the database explorer):
+  - Selected BEM surfaces > Generate FEM mesh > method "Gmsh":
+      Opens the gmsh window: tissue label and element size of each layer,
+      surface remeshing, graded refinement near a surface (smaller elements
+      up to a given distance, tissue sizes unchanged beyond it; the tissue
+      surfaces are also refined if they are remeshed), 3D algorithm,
+      optimization, number of threads, preview of the surfaces, estimated
+      number of elements. Each label must be unique: with two CSF surfaces
+      (ventricles and outer CSF), rename one of them "ventricular_csf" (keeps the
+      conductivity of the CSF in DUNEuro).
+  - Any surface > Remesh with gmsh...: regular surface at a given element size.
+    A remeshed cortex has no registration and no atlas: it is saved with type
+    "Other", the default cortex of the subject is not changed.
+  - FEM mesh > Refine with gmsh...: re-mesh with a factor applied to the
+    current element size of each tissue (0.5 = elements twice smaller).
+    Tetrahedral, nested-shell meshes only, in any tissue order; DTI
+    conductivity tensors are not kept.
+
+Script (process "Generate FEM mesh (gmsh)"):
+  bst_process('CallProcess', 'process_fem_mesh_gmsh', [], [], ...
+      'subjectname', 'Subject01', ...
+      'globalsize',  3.5, ...                              % Element size of the tissues not listed below (mm)
+      'tissuesizes', 'brain=3.5, csf=2.5, skull=2.5, scalp=3.5', ...
+      'remesh',      1, ...                                % Remesh the input surfaces
+      'algorithm',   'hxt', ...                            % 'hxt', 'delaunay' or 'frontal'
+      'exportmsh',   0);                                   % Also save the .msh file
+Or the existing process "Generate FEM mesh" with 'method', 'gmsh': default
+gmsh options, mesh made from the BEM surfaces (no MRI needed). The options of
+the other methods are not used (a warning is displayed if the iso2mesh option
+'maxvol' is not the default value), but 'zneck' is still checked by the process
+(negative or zero).
+
+Inputs: closed, nested surfaces (each surface strictly inside the next one),
+e.g. the output of "Generate BEM surfaces". Intersecting surfaces are
+rejected with an explicit message: use iso2mesh-2026 or brain2mesh for them.
+If the remeshed surfaces intersect (very thin layers), the original surfaces
+are used and a warning is displayed.
+Checked before meshing: empty or open surfaces, faces with an inconsistent
+orientation, duplicated faces, surfaces crossing each other. Not checked: a surface that crosses itself, or two
+parts of a surface connected by one vertex. Gmsh is expected to stop with an
+error (not tested).
+
+
+FROM THE MESH TO THE FORWARD MODEL (DUNEURO)
+--------------------------------------------
+  1. Subject: MRI segmentation > Generate BEM surfaces (or import surfaces).
+  2. Select the three BEM surfaces > Generate FEM mesh > method "Gmsh".
+  3. Check the figures: tissues, and quality of the elements per tissue.
+  4. The new FEM mesh must be the default FEM mesh of the subject (displayed
+     in green in the database explorer; double-click on it to select it).
+  5. Right-click on the channel file > Compute head model > DUNEuro FEM.
+     The conductivity of each tissue is found from its label: keep the standard
+     labels (white, gray, brain, csf, skull, scalp) or check the values in
+     the DUNEuro options.
+The test "duneuro_forward" runs these computations on three spheres and compares
+the EEG leadfield with the analytical solution.
+
+
+DEFAULT OPTIONS AND CHOICES
+---------------------------
+  - 3D algorithm: HXT. On the ICBM152 head (3 layers), HXT produced 516k
+    elements in about 30 s with no flat elements (minimum quality 0.06-0.13
+    per tissue), while Delaunay produced 598k elements in 73 s with 12 flat
+    elements (minimum 0.0004). Delaunay follows the requested element sizes
+    and the graded refinement more closely.
+  - Element size (mm): brain 3.5, csf 2.5, skull 2.5, scalp 3.5, white/gray 3.
+    The mean edge length is about 1.3 times the requested size.
+  - Surfaces are remeshed with gmsh before meshing the volume. If a surface
+    cannot be remeshed while preserving its sharp edges, it is remeshed
+    without them, or used as is, with a warning.
+
+
+TESTS
+-----
+  test_gmsh('C:/tmp/test_gmsh', 'all')
+The comparison with DUNEuro is skipped if the plugin duneuro is not installed.
+The comparison with iso2mesh installs the plugin iso2mesh if it is missing.
+Each run creates a new folder "test_gmsh_<id>" in the given folder (test
+database and temporary files) and a protocol "TestGmsh_<id>", and deletes both
+at the end. The tests delete no other protocol and no file of your database or
+of the given folder. Notes:
+  - Missing plugins are installed, and the ICBM152 template is downloaded if
+    it is not available yet (default anatomy of every new protocol, imported
+    through the temporary folder of Brainstorm).
+  - When Brainstorm starts, it deletes the reports older than 15 days, as at
+    every start.
+  - If the tests start Brainstorm, your preferences file (database folder,
+    list of protocols) is restored at the end: do not change your protocols
+    in another Matlab session during the tests.
