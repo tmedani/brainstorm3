@@ -35,8 +35,9 @@ var Color = Java.type('java.awt.Color'), Font = Java.type('java.awt.Font'), Dime
     JavaString = Java.type('java.lang.String'), JavaThread = Java.type('java.lang.Thread'), UTF8 = Java.type('java.nio.charset.StandardCharsets').UTF_8;
 
 var COL = {
-    back: Color.WHITE, user: new Color(0xD9E8FB), assistant: new Color(0xF2F3F5), code: new Color(0xE6E8EC), card: new Color(0xFFF6DF),
-    cardLine: new Color(0xE0A82E), text: new Color(0x1F2328), soft: new Color(0x59636E), error: new Color(0xB3261E), ok: new Color(0x1A7F37)
+    back: Color.WHITE, user: new Color(0xE3EDFD), code: new Color(0xF3F5F8), codeLine: new Color(0xE1E5EB), card: new Color(0xFFF9EA), cardLine: new Color(0xEBCB7A),
+    text: new Color(0x1F2328), soft: new Color(0x66707B), error: new Color(0xB3261E), ok: new Color(0x1A7F37),
+    accent: new Color(0x2563EB), accentOver: new Color(0x1D4FD1), line: new Color(0xD5DAE1), over: new Color(0xF0F4FA), off: new Color(0xC3CAD4), thumb: new Color(0xC9CFD8)
 };
 var MAX_LINES = 25;     // Lines of code displayed before clicking on "Show all"
 
@@ -70,7 +71,12 @@ function safe(fcn) {
 function plural(n, name) { return n + ' ' + name + ((n > 1) ? 's' : ''); }
 function baseName(path) { return ('' + path).replace(/[\/\\]+$/, '').replace(/^.*[\/\\]/, ''); }
 function escapeHtml(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
-function font(style, delta) { return new Font(Font.SANS_SERIF, style || Font.PLAIN, ui.size + (delta || 0)); }
+// Fonts of Windows if they are available, otherwise standard fonts of Java
+// StyleContext: the characters missing in the font are displayed with another one (with "new Font": empty squares)
+function fontName(name, standard) { return (new Font(name, Font.PLAIN, 12).getFamily() == name) ? name : standard; }
+var FONT_TEXT = fontName('Segoe UI', Font.SANS_SERIF), FONT_CODE = fontName('Consolas', Font.MONOSPACED);
+function getFont(name, style, size) { return Java.type('javax.swing.text.StyleContext').getDefaultStyleContext().getFont(name, style, size); }
+function font(style, delta) { return getFont(FONT_TEXT, style || Font.PLAIN, ui.size + (delta || 0)); }
 function px(n) { return Math.round(n * ui.size / 12); }
 // Ask Matlab to do something: see panel_assistant>ChatAction
 function callMatlab(action) {
@@ -151,21 +157,27 @@ var boxLayout = new (Java.extend(LayoutManager, {
     }
 }))();
 
+// Rounded rectangle with the size of the component
+function paintRound(g, comp, background, line, radius) {
+    var g2 = g.create(), r = px(radius);
+    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+    if (background) {
+        g2.setColor(background);
+        g2.fillRoundRect(0, 0, comp.getWidth() - 1, comp.getHeight() - 1, r, r);
+    }
+    if (line) {
+        g2.setColor(line);
+        g2.drawRoundRect(0, 0, comp.getWidth() - 1, comp.getHeight() - 1, r, r);
+    }
+    g2.dispose();
+}
 // Panel with rounded corners (background=null: transparent)
 function box(kind, gap, background, line, pad) {
     var p = null;
     p = new (Java.extend(JPanel, {
         paintComponent: function (g) {
             if (background) {
-                var g2 = g.create(), r = px(12);
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(background);
-                g2.fillRoundRect(0, 0, p.getWidth() - 1, p.getHeight() - 1, r, r);
-                if (line) {
-                    g2.setColor(line);
-                    g2.drawRoundRect(0, 0, p.getWidth() - 1, p.getHeight() - 1, r, r);
-                }
-                g2.dispose();
+                paintRound(g, p, background, line, 14);
             }
         }
     }))(boxLayout);
@@ -219,7 +231,7 @@ function textPane(txt, color) { return htmlPane(escapeHtml(txt).replace(/\n/g, '
 
 function codeArea(code) {
     var area = new JTextArea(code);
-    area.setFont(new Font(Font.MONOSPACED, Font.PLAIN, ui.size));
+    area.setFont(getFont(FONT_CODE, Font.PLAIN, ui.size));
     area.setForeground(COL.text);
     area.setEditable(false);
     area.setOpaque(false);
@@ -227,13 +239,86 @@ function codeArea(code) {
     area.setTabSize(4);
     return area;
 }
-function button(label, fcn, isBold) {
-    var b = new JButton(label);
-    b.setFont(font(isBold ? Font.BOLD : Font.PLAIN));
+// Flat button with rounded corners. style: true or 'main' = blue, 'plain' = no border, otherwise white
+function button(label, fcn, style) {
+    var b = null, isMain = (style === true) || (style == 'main');
+    b = new (Java.extend(JButton, {
+        paintComponent: function (g) {
+            var isOver = b.getModel().isRollover() && b.isEnabled();
+            if (isMain) {
+                paintRound(g, b, !b.isEnabled() ? COL.off : (isOver ? COL.accentOver : COL.accent), null, 12);
+            } else {
+                paintRound(g, b, isOver ? COL.over : ((style == 'plain') ? null : COL.back), (style == 'plain') ? null : (isOver ? COL.accent : COL.line), 12);
+            }
+            Java.super(b).paintComponent(g);
+        }
+    }))(label);
+    b.setUI(new (Java.type('javax.swing.plaf.basic.BasicButtonUI'))());
+    b.setFont(font(isMain ? Font.BOLD : Font.PLAIN));
+    b.setForeground(isMain ? Color.WHITE : COL.text);
+    b.setOpaque(false);
+    b.setContentAreaFilled(false);
     b.setFocusPainted(false);
-    b.setMargin(new Insets(px(3), px(9), px(3), px(9)));
+    b.setRolloverEnabled(true);
+    b.setBorder(BorderFactory.createEmptyBorder(px(5), px(11), px(5), px(11)));
+    b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
     b.addActionListener(function (ev) { fcn(b); });
     return b;
+}
+// Menu without border: text and small arrow
+function flatMenu(combo) {
+    var ui_ = new (Java.extend(Java.type('javax.swing.plaf.basic.BasicComboBoxUI'), {
+        createArrowButton: function () {
+            var a = null;
+            a = new (Java.extend(JButton, {
+                paint: function (g) {
+                    var g2 = g.create(), x = a.getWidth() / 2, y = a.getHeight() / 2, d = px(3);
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.setStroke(new (Java.type('java.awt.BasicStroke'))(1.3));
+                    g2.setColor(combo.isEnabled() ? COL.soft : COL.off);
+                    g2.drawLine(x - d, y - d / 2, x, y + d / 2);
+                    g2.drawLine(x, y + d / 2, x + d, y - d / 2);
+                    g2.dispose();
+                }
+            }))();
+            a.setBorder(null);
+            return a;
+        },
+        paintCurrentValueBackground: function (g, bounds, hasFocus) {}
+    }))();
+    combo.setUI(ui_);
+    combo.setFont(font(Font.PLAIN, -1));    // After setUI, which resets the font
+    combo.setOpaque(false);
+    combo.setBackground(COL.back);
+    combo.setForeground(COL.soft);
+    combo.setBorder(BorderFactory.createEmptyBorder(px(2), px(3), px(2), 0));
+    combo.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+}
+// Thin scroll bar, without arrows
+function flatScroll(scroll) {
+    var bar = scroll.getVerticalScrollBar(), none = function () {
+        var b = new JButton();
+        b.setPreferredSize(new Dimension(0, 0));
+        return b;
+    };
+    bar.setUI(new (Java.extend(Java.type('javax.swing.plaf.basic.BasicScrollBarUI'), {
+        createIncreaseButton: none,
+        createDecreaseButton: none,
+        paintTrack: function (g, c, r) {},
+        paintThumb: function (g, c, r) {
+            if (c.isEnabled() && (bar.getMaximum() > bar.getVisibleAmount())) {
+                var g2 = g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(COL.thumb);
+                g2.fillRoundRect(r.x + px(1), r.y, r.width - px(3), r.height, px(6), px(6));
+                g2.dispose();
+            }
+        }
+    }))());
+    bar.setPreferredSize(new Dimension(px(9), 0));
+    bar.setBackground(COL.back);
+    bar.setBorder(null);
+    scroll.setBorder(null);
 }
 function link(label, fcn) {
     var b = new JLabel('<html><u>' + label + '</u>');
@@ -251,7 +336,7 @@ function row(comps) {
 // Code with the number of lines limited (the hidden lines are always announced), or complete if isFull=true
 function codeBox(code, title, isFull) {
     code = '' + code;
-    var p = box('column', 4, COL.code, null, 7), lines = code.split('\n'), nShow = isFull ? lines.length : MAX_LINES;
+    var p = box('column', 4, COL.code, COL.codeLine, 8), lines = code.split('\n'), nShow = isFull ? lines.length : MAX_LINES;
     var head = [link('Copy', function (b) {
         Java.type('java.awt.Toolkit').getDefaultToolkit().getSystemClipboard().setContents(new (Java.type('java.awt.datatransfer.StringSelection'))(code), null);
         b.setText('Copied');
@@ -403,7 +488,7 @@ function addNote(txt, color, comps) {
 function appendText(delta) {
     if (chat.text === null) {
         chat.steps = null;
-        chat.text = addItem(box('column', 5, COL.assistant, null, 8), 'assistant', '');
+        chat.text = addItem(box('column', 6, null, null, 2), 'assistant', '');
         chat.text.blocks = [];
         chat.text.comp.setVisible(false);
     }
@@ -847,14 +932,15 @@ function chooseFiles() {
     }
     ui.input.requestFocusInWindow();
 }
-// List of the files attached to the next message, above the message box
+// List of the files attached to the next message, at the top of the message box
 function showAttachments() {
     ui.attach.removeAll();
     chat.files.forEach(function (f) {
-        var label = new JLabel('Attached: ' + f.name + ' (' + fileSize(f.size) + ')');
+        var label = new JLabel(f.name + ' (' + fileSize(f.size) + ')');
         label.setFont(font(Font.PLAIN, -1));
         label.setToolTipText(f.path);
         var line = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, px(6), 0));
+        line.setOpaque(false);
         line.add(label);
         line.add(link('remove', function () {
             chat.files.splice(chat.files.indexOf(f), 1);
@@ -987,12 +1073,12 @@ function fillCombo(combo, list, selected) {
     combo.setSelectedIndex(Math.max(0, list.map(function (m) { return m.name; }).indexOf(selected || '')));
     ui.isFilling = false;
 }
-// Menus displayed above the message box: mode, effort, model (only those available for this program)
+// Menus displayed below the message box: mode, effort, model (only those available for this program)
 // The width is shared between the menus with these weights, whatever the length of their items
 function layoutOptions() {
     ui.options.removeAll();
     var n = 0;
-    [[ui.mode, 1.25], [ui.effort, 0.85], [ui.model, 1]].forEach(function (x) {
+    [[ui.mode, 1.1], [ui.effort, 0.8], [ui.model, 1.2]].forEach(function (x) {
         var c = x[0];
         if ((c !== ui.model) && (c.getItemCount() == 0)) {
             return;
@@ -1885,20 +1971,21 @@ function create(fontSize) {
                 getScrollableBlockIncrement: function (r, o, d) { return Math.max(px(24), r.height - px(40)); }
             }))(boxLayout);
             ui.column.putClientProperty('kind', 'column');
-            ui.column.putClientProperty('gap', px(8));
+            ui.column.putClientProperty('gap', px(10));
             ui.column.setBackground(COL.back);
             ui.column.setBorder(BorderFactory.createEmptyBorder(px(8), px(8), px(8), px(8)));
             ui.scroll = new JScrollPane(ui.column, ScrollPolicy.VERTICAL_SCROLLBAR_ALWAYS, ScrollPolicy.HORIZONTAL_SCROLLBAR_NEVER);
-            ui.scroll.setBorder(null);
+            flatScroll(ui.scroll);
             ui.scroll.getViewport().setBackground(COL.back);
             // Connection to Brainstorm
-            ui.banner = box('column', 4, null, null, 6);
+            ui.banner = box('column', 6, COL.over, null, 9);
             // Input
             ui.input = new (Java.extend(JTextArea, {
                 paintComponent: function (g) {
                     Java.super(ui.input).paintComponent(g);
                     if (ui.input.getDocument().getLength() == 0) {
-                        g.setColor(Color.GRAY);
+                        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                        g.setColor(COL.soft);
                         g.setFont(ui.input.getFont());
                         g.drawString('Type a message', ui.input.getInsets().left + 2, ui.input.getInsets().top + g.getFontMetrics().getAscent());
                     }
@@ -1924,7 +2011,12 @@ function create(fontSize) {
                     }
                 }
             }))());
+            ui.input.setForeground(COL.text);
+            ui.input.setOpaque(false);
             var scrollInput = new JScrollPane(ui.input);
+            flatScroll(scrollInput);
+            scrollInput.setOpaque(false);
+            scrollInput.getViewport().setOpaque(false);
             ui.button = button('Send', function () {
                 if (chat.busy) {
                     chat.isInterrupted = true;
@@ -1936,8 +2028,9 @@ function create(fontSize) {
                 }
             }, true);
             // Attach files
-            var attachButton = button('Attach', function () { if (proc !== null) { chooseFiles(); } }, false);
-            attachButton.setMargin(new Insets(px(3), px(5), px(3), px(5)));
+            var attachButton = button('Attach', function () { if (proc !== null) { chooseFiles(); } }, 'plain');
+            attachButton.setForeground(COL.soft);
+            attachButton.setBorder(BorderFactory.createEmptyBorder(px(5), px(6), px(5), px(6)));
             attachButton.setToolTipText('<html><b>Attach files</b> to the next message: images, PDF, scripts, data...<br>' +
                                         'Also possible: paste an image with Ctrl+V, or drop files on the chat');
             ui.attach = new JPanel(new java.awt.GridLayout(0, 1));
@@ -1968,19 +2061,37 @@ function create(fontSize) {
             ui.mode.setFocusable(false);
             setShortRenderer(ui.mode, function (i) { var m = ui.modes[i]; return m ? ['' + m.label, '' + m.short] : ['', '']; });
             ui.mode.addActionListener(function (ev) { selectMode(); });
+            [ui.model, ui.effort, ui.mode].forEach(flatMenu);
             ui.options = new JPanel(new GridBagLayout());
+            ui.options.setOpaque(false);
             ui.options.add(ui.model);
-            var top = new JPanel(new BorderLayout(px(4), px(2)));
-            top.add(ui.options, BorderLayout.NORTH);
-            top.add(ui.status, BorderLayout.CENTER);
-            top.add(ui.attach, BorderLayout.SOUTH);
-            var bottom = new JPanel(new BorderLayout(px(4), px(2)));
-            bottom.setBorder(BorderFactory.createEmptyBorder(px(2), px(4), px(4), px(4)));
-            bottom.add(top, BorderLayout.NORTH);
-            bottom.add(scrollInput, BorderLayout.CENTER);
-            bottom.add(ui.button, BorderLayout.EAST);
-            bottom.add(attachButton, BorderLayout.WEST);
+            // Message box: text, then the buttons. The border is blue when the keyboard is active in the box
+            var composer = null;
+            composer = new (Java.extend(JPanel, {
+                paintComponent: function (g) { paintRound(g, composer, COL.back, ui.input.hasFocus() ? COL.accent : COL.line, 16); }
+            }))(new BorderLayout(0, px(2)));
+            composer.setOpaque(false);
+            composer.setBorder(BorderFactory.createEmptyBorder(px(5), px(6), px(6), px(6)));
+            ui.input.addFocusListener(new (Java.extend(Java.type('java.awt.event.FocusAdapter'), {
+                focusGained: function (ev) { composer.repaint(); },
+                focusLost:   function (ev) { composer.repaint(); }
+            }))());
+            var actions = new JPanel(new BorderLayout());
+            actions.setOpaque(false);
+            actions.add(attachButton, BorderLayout.WEST);
+            actions.add(ui.button, BorderLayout.EAST);
+            composer.add(ui.attach, BorderLayout.NORTH);
+            composer.add(scrollInput, BorderLayout.CENTER);
+            composer.add(actions, BorderLayout.SOUTH);
+            ui.attach.setOpaque(false);
+            var bottom = new JPanel(new BorderLayout(0, px(3)));
+            bottom.setBackground(COL.back);
+            bottom.setBorder(BorderFactory.createEmptyBorder(px(2), px(7), px(5), px(7)));
+            bottom.add(ui.status, BorderLayout.NORTH);
+            bottom.add(composer, BorderLayout.CENTER);
+            bottom.add(ui.options, BorderLayout.SOUTH);
             ui.root = new JPanel(new BorderLayout());
+            ui.root.setBackground(COL.back);
             ui.root.add(ui.banner, BorderLayout.NORTH);
             ui.root.add(ui.scroll, BorderLayout.CENTER);
             ui.root.add(bottom, BorderLayout.SOUTH);
@@ -2033,11 +2144,16 @@ function setConnection(isConnected) {
     });
 }
 function showWelcome() {
-    var p = box('column', 8, null, null, 4);
-    p.add(htmlPane('<b>What would you like to do?</b>'));
+    var p = box('column', 7, null, null, 2), title = htmlPane('<b>How can I help?</b>');
+    title.setFont(font(Font.PLAIN, 4));
+    p.add(title);
     [['Import recordings', 'How do I import my recordings in Brainstorm?'], ['Compute sources', 'Which steps should I follow to compute the sources of my recordings?'],
      ['Look at my protocol', 'What is in my current protocol?']].forEach(function (q) {
-        p.add(row([button(q[0], function () { sendMessage(q[1]); })]));
+        var b = button('<html><b>' + q[0] + '</b>', function () { sendMessage(q[1]); });
+        b.setHorizontalAlignment(2);    // SwingConstants.LEFT
+        b.setToolTipText(q[1]);
+        b.setBorder(BorderFactory.createEmptyBorder(px(8), px(11), px(8), px(11)));
+        p.add(b);
     });
     p.add(textPane('Your messages and the files read by the assistant are sent to the provider of ' + conf.label + ': check that this is allowed for your data.', COL.soft));
     var item = addItem(p, 'welcome', '');

@@ -169,6 +169,8 @@ Tested with `claude` 2.1 and `codex` 0.178. **Codex and Copilot CLI describe the
 |---|---|
 | The instructions given to the AI | `doc/assistant/AGENTS.md` |
 | The colors of the chat | `COL`, at the top of `bst_chat.js` |
+| The fonts of the chat | `FONT_TEXT` and `FONT_CODE` in `bst_chat.js`. Always create them with `getFont()`: with `new Font()`, the characters missing in the font (example: ✓, Chinese) are displayed as empty squares |
+| The look of the buttons, menus and scroll bars | `button()`, `flatMenu()`, `flatScroll()`, `paintRound()` in `bst_chat.js` |
 | The starter buttons of the chat | `showWelcome()` in `bst_chat.js` |
 | The title and content of an approval card | `describeTool()` in `bst_chat.js` |
 | A chat button that calls Matlab | `callMatlab('name')` in `bst_chat.js`, and a `case 'name'` in `panel_assistant>ChatAction` |

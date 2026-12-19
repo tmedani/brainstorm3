@@ -98,7 +98,7 @@ Using the chat:
   Enter          Send the message
   Shift+Enter    New line
   Stop           Interrupt the current answer
-  Model menu     Above the message box, on the right: model used for the next messages. Claude Code:
+  Model menu     Below the message box, on the right: model used for the next messages. Claude Code:
                  Opus, Sonnet or Haiku (latest version of each). Codex, Gemini CLI, Copilot CLI: the models
                  of your account. Local model: the models downloaded in Ollama or LM Studio.
                  Saved for the next sessions, also used in the terminal. Default: the model configured in
@@ -120,10 +120,10 @@ Using the chat:
                  sessions, also used in the terminal. There is no mode without approvals.
                  Gemini CLI, Copilot CLI and local models: no effort or mode menu
   Button "+"     Start a new conversation
-  Attach         Left of the message box: attach files to the next message (images, PDF, scripts, data...).
+  Attach         In the message box: attach files to the next message (images, PDF, scripts, data...).
                  Also possible: paste an image with Ctrl+V (a screenshot, a figure), or drop files on the
-                 chat. The files are copied to the folder "attachments" of the workspace, and listed above
-                 the message box until you send the message ("remove": not sent). Claude Code reads the
+                 chat. The files are copied to the folder "attachments" of the workspace, and listed at the
+                 top of the message box until you send the message ("remove": not sent). Claude Code reads the
                  images and PDF directly; the other programs read the images if they can, and open the
                  other files from their name. Example: attach a paper and ask "Implement this method as a
                  Brainstorm process": check the result carefully, the method of a paper can be misread
