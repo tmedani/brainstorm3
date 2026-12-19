@@ -46,7 +46,7 @@ All the programs are defined in `bst_assistant>GetPrograms`. The identifier (`Cl
 | `toolbox/gui/panel_assistant.m` | The tab: toolbar, menus, start/stop, change of view |
 | `toolbox/core/bst_assistant.m` | Everything without interface: find the program, build its command line, find a conversation, connect, download the libraries |
 | `toolbox/core/bst_mcp.m` | The Brainstorm server (MCP over HTTP) |
-| `toolbox/core/bst_skills.m` | The skills: copy to the workspace, check of the names used in the guides |
+| `toolbox/core/bst_skills.m` | The skills: copy to the workspace, menu "Skills", skills added by the user, check of the names used in the guides |
 | `java/bst_chat.js` | The Chat: starts the program, reads its messages, draws the bubbles and the approval cards, attaches the files |
 | `java/bst_terminal.js` | The Terminal: controls JediTerm and pty4j |
 | `doc/assistant/AGENTS.md` | Instructions given to the AI: copied to the workspace every time the assistant starts |
@@ -127,7 +127,8 @@ A skill is a folder with a file `SKILL.md`. The AI always sees its description, 
 
 - `bst_skills('Update')` is called every time the assistant starts, and copies only what changed (about 0.2 s).
 - The copied folders contain the file `copied_by_brainstorm.txt`. Only these folders are replaced or deleted: the ones added by hand are never modified.
-- Same name: the skill of Brainstorm is used.
+- Same name: the skill of Brainstorm is used. `bst_skills('Install')` refuses a name that already exists.
+- A skill can contain programs, or instructions that the user does not want: `bst_skills('Add')` always displays its text and the list of its files before copying it. Keep this step.
 - `AGENTS.md` also lists the guides, by topic: without this list, a small model rarely opens them.
 
 ## Messages exchanged by the chat
@@ -262,8 +263,9 @@ Test with a copy of your data, with each program installed (`claude`, `codex`, `
 10. Attached files: an image and a PDF with the button, an image with Ctrl+V, files dropped on the chat; the assistant reads them; "remove" before sending; text copied from a document is still pasted as text.
 11. Effort and mode menus: change them during a conversation; "Plan only" changes nothing before the plan is approved; "Read only" (Codex) changes nothing.
 12. Separate window: move the assistant out and back, with the button and by closing the window; the conversation continues.
-13. Narrow tab: all the buttons of the toolbar and the three menus of the chat are visible.
+13. Skills: ask a question on one of the topics, the action "Use the skill: ..." is displayed (some programs read the file directly: "Read SKILL.md"). Menu "Skills": add a skill, start a new conversation, use it, delete its folder.
+14. Narrow tab: all the buttons of the toolbar and the three menus of the chat are visible.
 
 Without the program, the ACP backend can be tested with a simulated program: a small Node.js script that answers `initialize`, `session/new`, `session/load`, `session/prompt` (with a `session/request_permission`) and `session/set_config_option`, launched with `launch()` in place of `gemini --acp`.
 
-**Tested:** Windows 11, Matlab R2024a (`claude`, `codex`) and R2024b (`claude`). Effort and mode menus: Matlab R2024a, `claude` 2.1.351 and `codex` 0.178. Attached files: Matlab R2024a, `claude` (image, PDF, text file) and `codex` (image); drag and drop not tested automatically. ACP backend: simulated program only. **Not tested yet:** real `gemini` and `copilot`, `codex_local` with Ollama or LM Studio running, macOS, Linux, other versions of Matlab, compiled version, real sign-in procedure from the chat.
+**Tested:** Windows 11, Matlab R2024a (`claude`, `codex`) and R2024b (`claude`). Effort and mode menus: Matlab R2024a, `claude` 2.1.351 and `codex` 0.178. Attached files: Matlab R2024a, `claude` (image, PDF, text file) and `codex` (image); drag and drop not tested automatically. Skills: Matlab R2024a, `claude` in the chat, `codex` on the command line; window "Add the skill" tested with a simulated answer. ACP backend: simulated program only. **Not tested yet:** real `gemini` and `copilot`, `codex_local` with Ollama or LM Studio running, macOS, Linux, other versions of Matlab, compiled version, real sign-in procedure from the chat.

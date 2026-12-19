@@ -721,8 +721,10 @@ function describeTool(name, input) {
             return {step: 'Search the web: ' + input.query, title: 'Search the web?', code: input.query};
         case 'ExitPlanMode':
             return {step: 'Propose a plan', title: 'Start working on this plan?', code: input.plan};
+        case 'Skill':
+            return {step: 'Use the skill: ' + (input.skill || input.command || ''), title: 'Use this skill?', code: '' + (input.skill || input.command || '')};
         // Internal tools
-        case 'ToolSearch': case 'TodoWrite': case 'Skill': case 'AskUserQuestion': case 'TaskCreate': case 'TaskUpdate':
+        case 'ToolSearch': case 'TodoWrite': case 'AskUserQuestion': case 'TaskCreate': case 'TaskUpdate':
             return {step: '', title: 'Allow this action: ' + n + '?', code: JSON.stringify(input, null, 2)};
     }
     return {step: n, title: 'Allow this action: ' + n + '?', code: JSON.stringify(input, null, 2)};

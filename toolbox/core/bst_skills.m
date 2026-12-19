@@ -2,6 +2,10 @@ function varargout = bst_skills(varargin)
 % BST_SKILLS: Skills of the AI assistant: guides that the assistant opens only when it needs them.
 %
 % USAGE:            bst_skills('Update', WorkDir)      % Copy the skills to the workspace, where the programs read them
+%        sSkills = bst_skills('List', WorkDir)        % Skills available: array of structures (name, description, dir, isBrainstorm)
+%         errMsg = bst_skills('Install', SkillDir, WorkDir) % Add the skill of a folder to the skills of the user, without asking
+%                  bst_skills('Add')                   % Ask for a folder, show its contents, and add it if the user agrees
+%                  bst_skills('AddMenu', jMenu)        % Create the menu "Skills" of the Assistant tab
 %        errList = bst_skills('Check')                 % For the developers: find the functions, processes and options named in the skills that do not exist
 %
 % A skill is a folder with a text file SKILL.md: a header (name, description), then the instructions. It can contain other files.
@@ -74,6 +78,119 @@ function Update(WorkDir) %#ok<DEFNU>
             fclose(fid);
         end
     end
+end
+
+
+%% ===== LIST =====
+% Skills copied to the workspace by Update(), and folders added there by the user
+function sSkills = List(WorkDir)
+    sSkills = repmat(struct('name', '', 'description', '', 'dir', '', 'isBrainstorm', 0), 1, 0);
+    BstNames = cellfun(@GetDirName, ListDirs(bst_fullfile(bst_get('BrainstormDocDir'), 'assistant', 'skills')), 'UniformOutput', 0);
+    Dirs = ListDirs(bst_fullfile(WorkDir, '.claude', 'skills'));
+    for i = 1:length(Dirs)
+        [tmp, description] = ReadHeader(Dirs{i}); %#ok<ASGLU>
+        sSkills(i).name         = GetDirName(Dirs{i});
+        sSkills(i).description  = description;
+        sSkills(i).dir          = Dirs{i};
+        sSkills(i).isBrainstorm = ismember(sSkills(i).name, BstNames);
+    end
+end
+
+
+%% ===== INSTALL =====
+% The folder is copied to <workspace>/skills/. An existing skill with the same name is not replaced
+function errMsg = Install(SkillDir, WorkDir)
+    errMsg = CheckSkill(SkillDir, WorkDir);
+    if isempty(errMsg)
+        [isOk, msg] = copyfile(SkillDir, bst_fullfile(WorkDir, 'skills', GetDirName(SkillDir)), 'f');
+        if isOk
+            Update(WorkDir);
+        else
+            errMsg = ['Cannot copy the skill: ' msg];
+        end
+    end
+end
+
+function errMsg = CheckSkill(SkillDir, WorkDir)
+    errMsg = '';
+    SkillName = GetDirName(SkillDir);
+    if ~file_exist(bst_fullfile(SkillDir, 'SKILL.md'))
+        errMsg = ['This folder is not a skill: it does not contain a file SKILL.md.' 10 'If it contains several skills, select the folder of one of them.'];
+        return;
+    end
+    [name, description] = ReadHeader(SkillDir);
+    if isempty(regexp(SkillName, '^[a-z0-9]+(-[a-z0-9]+)*$', 'once')) || (length(SkillName) > 64)
+        errMsg = ['Invalid name: "' SkillName '".' 10 'The name of the folder must contain only lowercase letters, numbers and dashes.'];
+    elseif isempty(name) || isempty(description)
+        errMsg = ['The file SKILL.md must start with a header:' 10 '---' 10 'name: ' SkillName 10 'description: what the skill contains, and when to use it' 10 '---'];
+    elseif ~strcmp(name, SkillName)
+        errMsg = ['The name in the file SKILL.md ("' name '") must be the same as the name of the folder ("' SkillName '").'];
+    elseif any(strcmp(SkillName, {List(WorkDir).name})) || isdir(bst_fullfile(WorkDir, 'skills', SkillName))
+        errMsg = ['The skill "' SkillName '" already exists.' 10 'To replace it, delete first its folder in: ' bst_fullfile(WorkDir, 'skills')];
+    end
+end
+
+
+%% ===== ADD =====
+% A skill can contain instructions or programs that the user does not want: everything is displayed before copying it
+function Add() %#ok<DEFNU>
+    WorkDir = bst_get('UserAssistantDir');
+    SkillDir = java_getfile('open', 'Select the folder of the skill (it contains a file SKILL.md)', [], 'single', 'dirs', {{'*'}, 'Folder of a skill', 'SKILL'}, 1);
+    if isempty(SkillDir)
+        return;
+    end
+    SkillDir = regexprep(char(SkillDir), '[\\/]+$', '');
+    errMsg = CheckSkill(SkillDir, WorkDir);
+    if ~isempty(errMsg)
+        java_dialog('error', errMsg, 'Add a skill');
+        return;
+    end
+    % Text of the skill and list of the other files
+    Files = cellfun(@(f)f(length(SkillDir)+2:end), ListFiles(SkillDir, ''), 'UniformOutput', 0);
+    Files = Files(~strcmp(Files, 'SKILL.md'));
+    strFiles = '';
+    if ~isempty(Files)
+        strFiles = ['OTHER FILES OF THE SKILL (not displayed, they can contain programs):' 10 sprintf('  %s\n', Files{:}) 10];
+    end
+    jText = java_create('javax.swing.JTextArea', 'Ljava.lang.String;', [strFiles 'SKILL.md:' 10 10 ReadFile(bst_fullfile(SkillDir, 'SKILL.md'))]);
+    jText.setEditable(0);
+    jText.setLineWrap(1);
+    jText.setWrapStyleWord(1);
+    jText.setCaretPosition(0);
+    jScroll = java_create('javax.swing.JScrollPane', 'Ljava.awt.Component;', jText);
+    jScroll.setPreferredSize(java.awt.Dimension(700, 450));
+    jPanel = java_create('javax.swing.JPanel', 'Ljava.awt.LayoutManager;', java.awt.BorderLayout(0, 10));
+    jPanel.add(javax.swing.JLabel(['<HTML><B>The assistant will follow these instructions.</B> Read them, and add only the skills of people you trust.<BR>' ...
+        'Add this skill to the assistant?']), java.awt.BorderLayout.NORTH);
+    jPanel.add(jScroll, java.awt.BorderLayout.CENTER);
+    if ~java_dialog('confirm', jPanel, ['Add the skill: ' GetDirName(SkillDir)])
+        return;
+    end
+    errMsg = Install(SkillDir, WorkDir);
+    if ~isempty(errMsg)
+        java_dialog('error', errMsg, 'Add a skill');
+    else
+        java_dialog('msgbox', ['The skill "' GetDirName(SkillDir) '" was added.' 10 10 'It is available in the next conversation (button "+" of the Assistant tab).'], 'Add a skill');
+    end
+end
+
+
+%% ===== MENU =====
+function AddMenu(jMenu) %#ok<DEFNU>
+    import org.brainstorm.icon.*;
+    WorkDir = bst_get('UserAssistantDir');
+    Update(WorkDir);
+    sSkills = List(WorkDir);
+    jSub = gui_component('Menu', jMenu, [], 'Skills', IconLoader.ICON_EDIT, [], [], []);
+    for isBrainstorm = [1 0]
+        for s = sSkills([sSkills.isBrainstorm] == isBrainstorm)
+            gui_component('MenuItem', jSub, [], s.name, [], ['<HTML><TABLE WIDTH=400><TR><TD>' strrep(strrep(s.description, '&', '&amp;'), '<', '&lt;') '</TD></TR></TABLE>'], ...
+                @(h,ev)view_text(bst_fullfile(s.dir, 'SKILL.md'), ['Skill: ' s.name], 1));
+        end
+    end
+    jSub.addSeparator();
+    gui_component('MenuItem', jSub, [], 'Add a skill...', IconLoader.ICON_FOLDER_NEW, 'Give the assistant a guide written by you or your lab', @(h,ev)bst_call(@Add));
+    gui_component('MenuItem', jSub, [], 'Open the folder of my skills', IconLoader.ICON_FOLDER_OPEN, 'To modify or delete the skills that you added', @(h,ev)bst_which(bst_fullfile(WorkDir, 'skills'), 'explorer'));
 end
 
 
@@ -155,6 +272,24 @@ end
 
 
 %% ===== HELPERS =====
+% Name and description, at the beginning of the file SKILL.md. Empty if the header is not valid
+function [name, description] = ReadHeader(SkillDir)
+    name = '';
+    description = '';
+    header = regexp(ReadFile(bst_fullfile(SkillDir, 'SKILL.md')), '^\s*---\n(.*?)\n---', 'tokens', 'once');
+    if ~isempty(header)
+        % The description can continue on the next lines, if they start with spaces
+        val = regexp(header{1}, '(?:^|\n)name: *([^\n]*)', 'tokens', 'once');
+        if ~isempty(val)
+            name = regexprep(strtrim(val{1}), '^["'']|["'']$', '');
+        end
+        val = regexp(header{1}, '(?:^|\n)description: *(?:[>|]-?)?([^\n]*(?:\n +[^\n]*)*)', 'tokens', 'once');
+        if ~isempty(val)
+            description = regexprep(strtrim(regexprep(val{1}, '\s+', ' ')), '^["'']|["'']$', '');
+        end
+    end
+end
+
 % Folders that contain a file SKILL.md
 function Dirs = ListDirs(RootDir)
     Dirs = {};
@@ -177,7 +312,7 @@ function Files = ListFiles(RootDir, ext)
     d = dir(RootDir);
     for i = 1:length(d)
         FileName = bst_fullfile(RootDir, d(i).name);
-        if d(i).isdir && (d(i).name(1) ~= '.')
+        if d(i).isdir && ~any(strcmp(d(i).name, {'.', '..'}))
             Files = [Files, ListFiles(FileName, ext)]; %#ok<AGROW>
         elseif ~d(i).isdir && (isempty(ext) || ((length(d(i).name) > length(ext)) && strcmp(d(i).name(end-length(ext)+1:end), ext)))
             Files{end+1} = FileName; %#ok<AGROW>

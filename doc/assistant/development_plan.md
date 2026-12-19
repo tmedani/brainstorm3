@@ -215,7 +215,7 @@ Not planned, to discuss:
 - **Brainstorm:** "Ask the assistant" button in the error messages and in the process reports (with the online assistant of phase 1, it would work for all the users)
 - **Models at the university**, on the servers of the institution, for data that cannot be sent to a provider (models on the computer: already possible with "Codex with a local model")
 
-Done since the first version of this plan: model menu, choice of the program, Gemini CLI, Copilot CLI and local models, effort and mode menus, separate window, attached files (images, PDF, other files).
+Done since the first version of this plan: model menu, choice of the program, Gemini CLI, Copilot CLI and local models, effort and mode menus, separate window, attached files (images, PDF, other files), first version of the skills, with a menu to read them and add new ones.
 - **Distribution of the terminal libraries:** see the options in [embedded_terminal.md](embedded_terminal.md)
 
 ## Risks
@@ -237,5 +237,7 @@ Done since the first version of this plan: model menu, choice of the program, Ge
 5. Do we propose the online assistant in Brainstorm (phase 1), and who pays if its budget is too small?
 
 ## Next step
+
+**Skills:** one expert reviews each of the five skills (30 minutes each), and updates the table in [skills/README.md](skills/README.md).
 
 Phase 0, the link of phase 1 (1a) and phase 2 can start now, in parallel: give the first version to a few test users, add the link to the online assistant, contact OSA about 1b, and ask an expert to review the 20 questions.

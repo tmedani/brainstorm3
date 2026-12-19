@@ -402,6 +402,7 @@ function ShowOptionsMenu() %#ok<DEFNU>
     jPopup = java_create('javax.swing.JPopupMenu');
     gui_component('MenuItem', jPopup, [], 'Start in a system terminal', IconLoader.ICON_TERMINAL, [], @(h,ev)bst_call(@StartSystem));
     gui_component('MenuItem', jPopup, [], 'Open the workspace folder', IconLoader.ICON_FOLDER_OPEN, [], @(h,ev)bst_call(@OpenWorkspace));
+    bst_skills('AddMenu', jPopup);
     % Program: all the programs supported. Not installed: opens the installation instructions
     jPopup.addSeparator();
     sAll = bst_assistant('FindAllCli');
