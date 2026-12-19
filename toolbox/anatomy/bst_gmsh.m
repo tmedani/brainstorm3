@@ -9,7 +9,10 @@ function varargout = bst_gmsh( varargin )
 %                           bst_gmsh('WriteStl', StlFile, Vertices, Faces)      % Vertices in meters, written in mm
 % [isOk, errMsg, Surfs] = bst_gmsh('CheckSurfaces', Surfs)                    % Surfs(i): .Vertices, .Faces, .Label (inner to outer)
 %       [node,elem,tri] = bst_gmsh('ReadMsh', MshFile)                         % MSH 4.1 ASCII, node in meters
+%                   elem = bst_gmsh('FixOrientation', node, elem)
 %           [node, elem] = bst_gmsh('RemoveUnusedNodes', node, elem)
+%                      Q = bst_gmsh('MeshQuality', node, elem)
+%                   hFig = bst_gmsh('ShowQuality', Q, TissueLabels)
 %      [Vertices, Faces] = bst_gmsh('Sphere', Radius, nVert)                   % Icosphere (no iso2mesh)
 %
 % NOTES:
@@ -505,6 +508,20 @@ function CheckLength(v, iLast, Name, MshFile)
 end
 
 
+%% ===== FIX ORIENTATION =====
+% Swap two nodes of the tetrahedra with a negative volume
+% Tetrahedra with a null volume (flat elements) cannot be fixed: error
+function elem = FixOrientation(node, elem)
+    vol = GetTetraVolume(node, elem);
+    nFlat = nnz(abs(vol) <= 1e-9 * median(abs(vol)));
+    if (nFlat > 0)
+        error('The mesh contains %d tetrahedra with a null volume (flat elements): try a smaller element size or another 3D algorithm.', nFlat);
+    end
+    iNeg = find(vol < 0);
+    elem(iNeg, [3 4]) = elem(iNeg, [4 3]);
+end
+
+
 %% ===== REMOVE UNUSED NODES =====
 function [node, elem] = RemoveUnusedNodes(node, elem)
     iUsed = unique(reshape(elem(:,1:4), [], 1));
@@ -512,6 +529,64 @@ function [node, elem] = RemoveUnusedNodes(node, elem)
     newIndex(iUsed) = 1:length(iUsed);
     node = node(iUsed, :);
     elem(:,1:4) = newIndex(elem(:,1:4));
+end
+
+
+%% ===== MESH QUALITY =====
+% Volume and normalized radius ratio (gamma = 3*r_in/r_circ, 1 for a regular tetrahedron)
+function Q = MeshQuality(node, elem)
+    a = node(elem(:,1),:);
+    b = node(elem(:,2),:) - a;
+    c = node(elem(:,3),:) - a;
+    d = node(elem(:,4),:) - a;
+    Q.Volume = dot(b, cross(c, d, 2), 2) ./ 6;
+    % Inradius: 3V / total face area
+    area = @(u,v) sqrt(sum(cross(u, v, 2).^2, 2)) ./ 2;
+    faceArea = area(b, c) + area(b, d) + area(c, d) + area(c - b, d - b);
+    rIn = 3 .* abs(Q.Volume) ./ faceArea;
+    % Circumradius: distance from the first vertex to the circumcenter
+    num = bst_bsxfun(@times, sum(b.^2,2), cross(c, d, 2)) + bst_bsxfun(@times, sum(c.^2,2), cross(d, b, 2)) + bst_bsxfun(@times, sum(d.^2,2), cross(b, c, 2));
+    rCirc = sqrt(sum(num.^2, 2)) ./ abs(12 .* Q.Volume);
+    Q.Gamma = 3 .* rIn ./ rCirc;
+    % Mean edge length per element
+    edgeLen = [sqrt(sum(b.^2,2)), sqrt(sum(c.^2,2)), sqrt(sum(d.^2,2)), sqrt(sum((c-b).^2,2)), sqrt(sum((d-b).^2,2)), sqrt(sum((d-c).^2,2))];
+    Q.MeanEdgeElem = mean(edgeLen, 2);
+    Q.TissueOfElem = elem(:,5);
+    % Statistics per tissue
+    allLabels = unique(elem(:,5))';
+    Q.Tissue = repmat(struct('Label', [], 'nElem', [], 'TotalVolume', [], 'MinGamma', [], 'MeanGamma', [], 'MeanEdge', []), 1, length(allLabels));
+    for t = 1:length(allLabels)
+        iElem = (elem(:,5) == allLabels(t));
+        Q.Tissue(t).Label       = allLabels(t);
+        Q.Tissue(t).nElem       = nnz(iElem);
+        Q.Tissue(t).TotalVolume = sum(abs(Q.Volume(iElem)));
+        Q.Tissue(t).MinGamma    = min(Q.Gamma(iElem));
+        Q.Tissue(t).MeanGamma   = mean(Q.Gamma(iElem));
+        Q.Tissue(t).MeanEdge    = mean(Q.MeanEdgeElem(iElem));
+    end
+end
+
+
+%% ===== SHOW QUALITY =====
+% Display the quality histograms and statistics per tissue
+function hFig = ShowQuality(Q, TissueLabels)
+    nTissue = length(Q.Tissue);
+    hFig = figure('Name', 'FEM mesh quality (gmsh)', 'NumberTitle', 'off', 'Color', [1 1 1]);
+    for t = 1:nTissue
+        iLabel = Q.Tissue(t).Label;
+        if (nargin >= 2) && (iLabel <= length(TissueLabels))
+            strLabel = TissueLabels{iLabel};
+        else
+            strLabel = num2str(iLabel);
+        end
+        subplot(nTissue, 1, t);
+        hist(Q.Gamma(GetTissueMask(Q, iLabel)), 50);
+        xlim([0 1]);
+        title(sprintf('%s: %d elements, %.1f cm^3, edge %.2f mm, quality min %.3f / mean %.3f', strLabel, ...
+              Q.Tissue(t).nElem, Q.Tissue(t).TotalVolume * 1e6, Q.Tissue(t).MeanEdge * 1000, Q.Tissue(t).MinGamma, Q.Tissue(t).MeanGamma), ...
+              'Interpreter', 'none', 'FontSize', 9);
+    end
+    xlabel('Normalized radius ratio (1 = regular tetrahedron)');
 end
 
 
@@ -586,6 +661,12 @@ function n = GetElemNodes(elemType)
     end
 end
 
+%% ===== TETRAHEDRA VOLUMES =====
+function vol = GetTetraVolume(node, elem)
+    a = node(elem(:,1),:);
+    vol = dot(node(elem(:,2),:) - a, cross(node(elem(:,3),:) - a, node(elem(:,4),:) - a, 2), 2) ./ 6;
+end
+
 %% ===== ENCLOSED VOLUME OF A CLOSED SURFACE =====
 function vol = GetEnclosedVolume(Vertices, Faces)
     vol = sum(dot(Vertices(Faces(:,1),:), cross(Vertices(Faces(:,2),:), Vertices(Faces(:,3),:), 2), 2)) ./ 6;
@@ -636,4 +717,9 @@ function [Vertices, Faces] = WeldVertices(Vertices, Faces)
     [iFirst, tmp, iMap] = unique(iMap);
     Vertices = Vertices(iFirst, :);
     Faces = reshape(iMap(Faces), size(Faces));
+end
+
+%% ===== TISSUE MASK =====
+function iElem = GetTissueMask(Q, iLabel)
+    iElem = (Q.TissueOfElem == iLabel);
 end

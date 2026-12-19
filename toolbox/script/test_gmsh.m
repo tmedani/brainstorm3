@@ -194,7 +194,7 @@ end
 %% ===== TEST LIST =====
 function AllTests = GetTestList()
     AllTests = {'db_guard', 'protocol_guard', 'install', 'run_spaces', 'run_error', 'find_exe', 'run_folder', 'quote_path', 'startup_error', ...
-                'stl_roundtrip', 'check_surfaces', 'check_crossing', 'read_msh'};
+                'stl_roundtrip', 'check_surfaces', 'check_crossing', 'read_msh', 'orientation_quality'};
 end
 
 
@@ -544,6 +544,22 @@ function test_read_msh(ctx)
     MshFile = WriteText(fullfile(ctx.TestDir, 'nan.msh'), strrep(strMsh, [char(10) '1 1 1' char(10)], [char(10) 'NaN 1 1' char(10)]));
     AssertError(@() bst_gmsh('ReadMsh', MshFile), 'non-finite value in section $Nodes');
 end
+
+%% ===== TEST: ORIENTATION AND QUALITY =====
+function test_orientation_quality(ctx)
+    node = [1 1 1; 1 -1 -1; -1 1 -1; -1 -1 1] * 0.01;
+    elem = [1 2 3 4 1; 1 2 4 3 1];
+    elem = bst_gmsh('FixOrientation', node, elem);
+    Q = bst_gmsh('MeshQuality', node, elem);
+    assert(all(Q.Volume > 0), 'Negative volumes after FixOrientation.');
+    assert(all(abs(Q.Gamma - 1) < 1e-9), 'Quality of a regular tetrahedron is not 1.');
+    assert(Q.Tissue(1).nElem == 2, 'Wrong number of elements per tissue.');
+    % Flat element (four coplanar nodes): cannot be fixed, must be rejected
+    node(5,:) = (node(1,:) + node(2,:) + node(3,:)) / 3;
+    elem(3,:) = [1 2 3 5 1];
+    AssertError(@() bst_gmsh('FixOrientation', node, elem), 'null volume');
+end
+
 
 %% ==============================================================================================
 %  ===== HELPERS ================================================================================
