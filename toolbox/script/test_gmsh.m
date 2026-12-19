@@ -200,7 +200,8 @@ function AllTests = GetTestList()
                 'missing_layer', 'remesh_crossing', 'export_msh', 'order2', ...
                 'compute_db', 'default_anat', 'process_pipeline', 'parse_tissue_sizes', ...
                 'mixed_subjects', 'duplicate_labels', 'csf_label', 'tmp_dir', ...
-                'remesh_surface'};
+                'remesh_surface', 'refine_fem', 'refine_reject_nonnested', ...
+                'refine_factor', 'refine_tissue_order', 'refine_reject_hexa', 'refine_readonly'};
 end
 
 
@@ -873,8 +874,15 @@ function test_export_msh(ctx)
     TmpFile = WriteText(fullfile(ctx.TestDir, 'export.msh'), 'test');
     errMsg = process_fem_mesh_gmsh('SaveMsh', TmpFile, fullfile(ctx.TestDir, 'missing_folder', 'tess_fem.mat'));
     assert(~isempty(strfind(errMsg, '.msh')), ['Export error not reported: ' errMsg]);
-    % Temporary files kept: the .msh file is also kept in the temporary folder
+    % Refine with export: .msh saved next to the new FEM file
     [iSubject, SurfFiles] = CreateSphereSubject('SpheresExport');
+    FemFile = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles, GetFastOptions(), 0);
+    NewFem = process_fem_mesh_gmsh('RefineFem', FemFile, struct('RefineFactor', 1, 'ExportMsh', 1));
+    [FemDir, FemBase] = bst_fileparts(file_fullpath(NewFem));
+    assert(exist(bst_fullfile(FemDir, [FemBase '.msh']), 'file') == 2, 'Refine with gmsh: .msh file not exported.');
+    nTmpEnd = length(dir(bst_fullfile(bst_get('BrainstormTmpDir'), 'gmsh*')));
+    assert(nTmpEnd == nTmpBefore, 'Temporary files left after Refine with gmsh.');
+    % Temporary files kept: the .msh file is also kept in the temporary folder
     OPTIONS = GetFastOptions();
     OPTIONS.ExportMsh = 1;
     OPTIONS.KeepTmp   = 1;
@@ -1015,6 +1023,102 @@ function test_remesh_surface(ctx)
     end
 end
 
+%% ===== TEST: REFINE FEM MESH =====
+function test_refine_fem(ctx)
+    [iSubject, SurfFiles] = CreateSphereSubject('SpheresRefine');
+    OPTIONS = GetFastOptions();
+    OPTIONS.TissueSizes.scalp = 8;
+    FemFile = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles, OPTIONS, 0);
+    FemMat = load(file_fullpath(FemFile));
+    % Refine with smaller elements
+    OPTIONS.GlobalSize = 4;
+    OPTIONS.TissueSizes = struct('brain', 4, 'skull', 4, 'scalp', 4);
+    NewFem = process_fem_mesh_gmsh('RefineFem', FemFile, OPTIONS);
+    NewMat = load(file_fullpath(NewFem));
+    assert(size(NewMat.Elements, 1) > size(FemMat.Elements, 1), 'The refined mesh does not have more elements.');
+    assert(isequal(NewMat.TissueLabels, FemMat.TissueLabels), 'Tissue labels changed.');
+    assert(isequal(unique(NewMat.Tissue)', 1:3), 'Wrong tissue indices in the refined mesh.');
+end
+
+%% ===== TEST: REFINE BY A FACTOR OF THE CURRENT ELEMENT SIZE =====
+function test_refine_factor(ctx)
+    [iSubject, SurfFiles] = CreateSphereSubject('SpheresRefineFactor');
+    FemFile = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles, GetFastOptions(), 0);
+    FemMat = load(file_fullpath(FemFile));
+    NewFem = process_fem_mesh_gmsh('RefineFem', FemFile, struct('RefineFactor', 0.6));
+    NewMat = load(file_fullpath(NewFem));
+    Q0 = bst_gmsh('MeshQuality', FemMat.Vertices, [FemMat.Elements, FemMat.Tissue]);
+    Q1 = bst_gmsh('MeshQuality', NewMat.Vertices, [NewMat.Elements, NewMat.Tissue]);
+    for t = 1:3
+        ratio = Q1.Tissue(t).MeanEdge / Q0.Tissue(t).MeanEdge;
+        assert((ratio > 0.4) && (ratio < 0.8), sprintf('Tissue %d: edge ratio %.2f (expected about 0.6).', t, ratio));
+    end
+end
+
+%% ===== TEST: REFINE A MESH WITH TISSUES NUMBERED FROM OUTSIDE TO INSIDE =====
+function test_refine_tissue_order(ctx)
+    [iSubject, SurfFiles] = CreateSphereSubject('SpheresRefineOrder');
+    FemFile = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles, GetFastOptions(), 0);
+    % Reverse the tissue numbering: 1=scalp, 2=skull, 3=brain
+    FemMat = load(file_fullpath(FemFile));
+    FemMat.Tissue = 4 - FemMat.Tissue;
+    FemMat.TissueLabels = FemMat.TissueLabels(end:-1:1);
+    FemMat.Comment = 'FEM reversed';
+    RevFile = bst_fullfile(bst_fileparts(file_fullpath(FemFile)), 'tess_fem_reversed.mat');
+    bst_save(RevFile, FemMat, 'v7');
+    db_add_surface(iSubject, RevFile, FemMat.Comment);
+    NewFem = process_fem_mesh_gmsh('RefineFem', file_short(RevFile), struct('RefineFactor', 1));
+    NewMat = load(file_fullpath(NewFem));
+    assert(isequal(sort(NewMat.TissueLabels), sort(FemMat.TissueLabels)), 'Tissue labels changed.');
+    % The innermost tissue (closest to the center) must be the brain
+    c = (NewMat.Vertices(NewMat.Elements(:,1),:) + NewMat.Vertices(NewMat.Elements(:,2),:) + NewMat.Vertices(NewMat.Elements(:,3),:) + NewMat.Vertices(NewMat.Elements(:,4),:)) / 4;
+    r = sqrt(sum(c.^2, 2));
+    [tmp, iMin] = min(r);
+    assert(strcmp(NewMat.TissueLabels{NewMat.Tissue(iMin)}, 'brain'), 'Wrong tissue at the center of the refined mesh.');
+end
+
+%% ===== TEST: REFINE DOES NOT WRITE IN A READ-ONLY DATABASE =====
+function test_refine_readonly(ctx)
+    [iSubject, SurfFiles] = CreateSphereSubject('SpheresReadOnly');
+    FemFile = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles, GetFastOptions(), 0);
+    bst_set('ReadOnly', 1);
+    cleanRO = onCleanup(@() bst_set('ReadOnly', 0));
+    AssertError(@() process_fem_mesh_gmsh('RefineFem', FemFile, struct('RefineFactor', 1)), 'read-only');
+    AssertError(@() process_fem_mesh_gmsh('RemeshSurface', SurfFiles{3}, 4, 40), 'read-only');
+    [NewFem, errMsg] = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles, GetFastOptions(), 0);
+    assert(isempty(NewFem) && ~isempty(strfind(errMsg, 'read-only')), ['Compute in a read-only database: ' errMsg]);
+end
+
+%% ===== TEST: REFINE REJECTS HEXAHEDRAL MESHES =====
+function test_refine_reject_hexa(ctx)
+    [iSubject, SurfFiles] = CreateSphereSubject('SpheresRefineHexa');
+    FemFile = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles, GetFastOptions(), 0);
+    FemMat = load(file_fullpath(FemFile));
+    FemMat.Elements = [FemMat.Elements, FemMat.Elements];
+    FemMat.Comment = 'FEM hexa';
+    HexFile = bst_fullfile(bst_fileparts(file_fullpath(FemFile)), 'tess_fem_hexa.mat');
+    bst_save(HexFile, FemMat, 'v7');
+    db_add_surface(iSubject, HexFile, FemMat.Comment);
+    AssertError(@() process_fem_mesh_gmsh('RefineFem', file_short(HexFile), struct('RefineFactor', 1)), 'tetrahedral');
+end
+
+%% ===== TEST: REFINE REJECTS NON-NESTED MESHES =====
+function test_refine_reject_nonnested(ctx)
+    % Two adjacent cubes (side by side, not nested)
+    [sSubject, iSubject] = db_add_subject('Cubes', [], 0, 0);
+    FemMat = db_template('femmat');
+    [FemMat.Vertices, elem] = GetTwoCubesMesh(0.05);
+    FemMat.Elements     = elem(:,1:4);
+    FemMat.Tissue       = elem(:,5);
+    FemMat.TissueLabels = {'brain', 'skull'};
+    FemMat.Comment      = 'FEM cubes';
+    FemFile = bst_fullfile(bst_fileparts(file_fullpath(sSubject.FileName)), 'tess_fem_cubes.mat');
+    bst_save(FemFile, FemMat, 'v7');
+    db_add_surface(iSubject, FemFile, FemMat.Comment);
+    AssertError(@() process_fem_mesh_gmsh('RefineFem', FemFile, GetFastOptions()), 'nested-shell meshes only');
+end
+
+
 %% ==============================================================================================
 %  ===== HELPERS ================================================================================
 %  ==============================================================================================
@@ -1070,6 +1174,29 @@ function [Vertices, Faces] = GetCubeSurface(Origin, L)
     [x, y, z] = ndgrid(0:1, 0:1, 0:1);
     Vertices = bst_bsxfun(@plus, [x(:), y(:), z(:)] .* L, Origin);
     Faces = convhulln(Vertices);
+end
+
+%% ===== TWO ADJACENT CUBES =====
+% Tetrahedral mesh of two cubes of side L sharing a face: cube 1 = tissue 1, cube 2 = tissue 2
+function [node, elem] = GetTwoCubesMesh(L)
+    [x, y, z] = ndgrid(0:2, 0:1, 0:1);
+    node = [x(:), y(:), z(:)];
+    findNode = @(p) find(all(abs(bst_bsxfun(@minus, node, p)) < 1e-9, 2));
+    elem = zeros(0, 5);
+    P = perms(1:3);
+    for iCube = 1:2
+        for iPerm = 1:size(P,1)
+            v = [iCube - 1, 0, 0];
+            tet = findNode(v);
+            for k = 1:3
+                v(P(iPerm,k)) = v(P(iPerm,k)) + 1;
+                tet(end+1) = findNode(v);
+            end
+            elem(end+1,:) = [tet, iCube];
+        end
+    end
+    node = node .* L;
+    elem = bst_gmsh('FixOrientation', node, elem);
 end
 
 %% ===== FAST MESHING OPTIONS =====

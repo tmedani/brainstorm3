@@ -6,6 +6,7 @@ function varargout = process_fem_mesh_gmsh( varargin )
 %                           [FemFile, errMsg] = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles=[default], OPTIONS=[], isInteractive=0)
 %                             [Surfs, errMsg] = process_fem_mesh_gmsh('LoadSurfaces', iSubject, SurfFiles=[default])
 %                                     NewFile = process_fem_mesh_gmsh('RemeshSurface', SurfFile, SizeMm=[ask], FeatureAngle=40)
+%                                      NewFem = process_fem_mesh_gmsh('RefineFem', FemFile, OPTIONS=[ask])
 %        [node, elem, TissueLabels, Q, MshFile] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS)
 %                                  LayerSizes = process_fem_mesh_gmsh('GetLayerSizes', TissueLabels, OPTIONS)
 %
@@ -368,6 +369,112 @@ function NewFile = RemeshSurface(SurfFile, SizeMm, FeatureAngle)
 end
 
 
+%% ===== REFINE FEM MESH =====
+% Re-mesh an existing FEM mesh (nested-shell meshes only) with smaller elements
+function NewFem = RefineFem(FemFile, OPTIONS)
+    NewFem = [];
+    isInteractive = (nargin < 2) || isempty(OPTIONS);
+    if bst_get('ReadOnly')
+        error('Refine with gmsh: the database is read-only.');
+    end
+    % Get FEM file in the database
+    [sSubject, iSubject, iSurface] = bst_get('SurfaceFile', FemFile);
+    if isempty(iSurface)
+        error(['FEM mesh not found in the database: ' FemFile]);
+    end
+    FemMat = load(file_fullpath(FemFile));
+    if (size(FemMat.Elements, 2) ~= 4)
+        error('Refine with gmsh supports tetrahedral meshes only.');
+    end
+    % Ask options: factor applied to the current element size of each tissue
+    if isInteractive
+        res = java_dialog('input', 'Factor applied to the current element size of each tissue (0.5 = elements twice smaller):', 'Refine with gmsh', [], '0.5');
+        if isempty(res)
+            return;
+        end
+        factor = str2double(res);
+        if isnan(factor) || (factor <= 0)
+            bst_error('Invalid factor.', 'Refine with gmsh', 0);
+            return;
+        end
+        OPTIONS = struct('RefineFactor', factor);
+    end
+    OPTIONS = struct_copy_fields(OPTIONS, GetDefaultOptions(), 0);
+    % Order the tissues from inner to outer: maximum distance of their nodes to the center of the mesh
+    nTissue = length(FemMat.TissueLabels);
+    Center = mean(FemMat.Vertices, 1);
+    rMax = zeros(1, nTissue);
+    for t = 1:nTissue
+        iNodes = unique(FemMat.Elements(FemMat.Tissue == t, :));
+        if ~isempty(iNodes)
+            rMax(t) = max(sqrt(sum(bsxfun(@minus, FemMat.Vertices(iNodes,:), Center).^2, 2)));
+        end
+    end
+    [tmp, iOrder] = sort(rMax);
+    % Outer boundary of each tissue (union of the tissue and all the tissues inside it)
+    Surfs = repmat(struct('Vertices', [], 'Faces', [], 'Label', ''), 1, nTissue);
+    for k = 1:nTissue
+        [Surfs(k).Vertices, Surfs(k).Faces] = GetBoundarySurface(FemMat.Vertices, FemMat.Elements(ismember(FemMat.Tissue, iOrder(1:k)), :));
+        Surfs(k).Label = FemMat.TissueLabels{iOrder(k)};
+    end
+    % Element sizes: factor applied to the current mean edge length of each tissue
+    % (the mean edge length of the gmsh meshes is about 1.3 times the requested size)
+    if ~isempty(OPTIONS.RefineFactor)
+        Q = bst_gmsh('MeshQuality', FemMat.Vertices, [FemMat.Elements, FemMat.Tissue]);
+        MeanEdge = zeros(1, nTissue) + mean([Q.Tissue.MeanEdge]);
+        MeanEdge([Q.Tissue.Label]) = [Q.Tissue.MeanEdge];
+        OPTIONS.LayerSizes = MeanEdge(iOrder) .* 1000 .* OPTIONS.RefineFactor ./ 1.3;
+    end
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', Surfs);
+    if ~isOk
+        error(['Refine with gmsh supports nested-shell meshes only (tissues must be strictly nested).' 10 errMsg]);
+    end
+    % Conductivity tensors are lost
+    if isfield(FemMat, 'Tensors') && ~isempty(FemMat.Tensors)
+        strWarning = 'The conductivity tensors of the input mesh are not copied to the refined mesh: compute them again.';
+        disp(['BST> Warning: ' strWarning]);
+        if isInteractive
+            java_dialog('warning', strWarning, 'Refine with gmsh');
+        end
+    end
+    % Generate mesh
+    isProgress = bst_progress('isVisible');
+    if ~isProgress
+        bst_progress('start', 'Refine with gmsh', 'Refining FEM mesh (gmsh)...');
+    end
+    bst_progress('setpluginlogo', 'gmsh');
+    cleanProgress = onCleanup(@() CloseProgress(isProgress));
+    [node, elem, TissueLabels, Q, MshFile] = MeshSurfaces(Surfs, OPTIONS);
+    if ~isempty(MshFile) && OPTIONS.ExportMsh && ~OPTIONS.KeepTmp
+        cleanMsh = onCleanup(@() DeleteMsh(MshFile));
+    end
+    % Save new FEM file
+    NewMat = db_template('femmat');
+    NewMat.Comment      = sprintf('%s | refined gmsh', FemMat.Comment);
+    NewMat.Vertices     = node;
+    NewMat.Elements     = elem(:,1:4);
+    NewMat.Tissue       = elem(:,5);
+    NewMat.TissueLabels = TissueLabels;
+    NewMat = bst_history('add', NewMat, 'process_fem_mesh_gmsh', GetHistoryOptions(OPTIONS, {file_short(FemFile)}));
+    NewFullFile = file_unique(bst_fullfile(bst_fileparts(file_fullpath(FemFile)), sprintf('tess_fem_gmsh_%dV.mat', size(node,1))));
+    bst_save(NewFullFile, NewMat, 'v7');
+    db_add_surface(iSubject, NewFullFile, NewMat.Comment);
+    NewFem = file_short(NewFullFile);
+    if OPTIONS.ExportMsh
+        Q.Warnings{end+1} = SaveMsh(MshFile, NewFullFile);
+    end
+    % Display the warnings
+    strWarning = strjoin(Q.Warnings(~cellfun(@isempty, Q.Warnings)), char(10));
+    if ~isempty(strWarning)
+        disp(['BST> Warning: ' strrep(strWarning, char(10), [10 'BST> Warning: '])]);
+        if isInteractive
+            bst_progress('stop');
+            java_dialog('warning', strWarning, 'Refine with gmsh');
+        end
+    end
+end
+
+
 %% ===== DEFAULT OPTIONS =====
 function OPTIONS = GetDefaultOptions()
     OPTIONS = struct(...
@@ -389,6 +496,7 @@ function OPTIONS = GetDefaultOptions()
         'NumThreads',      feature('numcores'), ... % Number of threads
         'TissueLabels',    {{}}, ...           % Compute: Labels replacing the default tissue labels (sorted inner to outer)
         'LayerSizes',      [], ...             % Element size of each layer (mm), replaces TissueSizes if not empty
+        'RefineFactor',    [], ...             % RefineFem: factor applied to the current mean edge length of each tissue
         'ExportMsh',       0, ...              % Keep a copy of the .msh file
         'KeepTmp',         0);                 % Keep the temporary folder (debugging)
 end
