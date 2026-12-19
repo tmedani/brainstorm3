@@ -179,6 +179,30 @@ function PlugDesc = GetSupported(SelPlug, UserDefVerbose)
     PlugDesc(end).LoadFolders    = {'ct2mrireg'};
     PlugDesc(end).DeleteFiles    = {'fmri_analysis', 'for_clio', 'mixed_atlas', 'process_script', 'reg_prepost', 'visualize_channels', '.gitignore', 'README.md'};
     
+    % === ANATOMY: GMSH ===
+    PlugDesc(end+1)              = GetStruct('gmsh');
+    PlugDesc(end).Version        = '4.15.2';
+    PlugDesc(end).Category       = 'Anatomy';
+    PlugDesc(end).AutoUpdate     = 0;
+    PlugDesc(end).MinMatlabVer   = 801;   % 2013a
+    switch(OsType)
+        case 'linux64'
+            PlugDesc(end).URLzip   = ['https://gmsh.info/bin/Linux/gmsh-' PlugDesc(end).Version '-Linux64-sdk.tgz'];
+            PlugDesc(end).TestFile = ['libgmsh.so.' PlugDesc(end).Version];
+        case 'mac64'
+            PlugDesc(end).URLzip   = ['https://gmsh.info/bin/MacOSX/gmsh-' PlugDesc(end).Version '-MacOSX-sdk.tgz'];
+            PlugDesc(end).TestFile = ['libgmsh.' PlugDesc(end).Version '.dylib'];
+        case 'mac64arm'
+            PlugDesc(end).URLzip   = ['https://gmsh.info/bin/MacOSX/gmsh-' PlugDesc(end).Version '-MacOSARM-sdk.tgz'];
+            PlugDesc(end).TestFile = ['libgmsh.' PlugDesc(end).Version '.dylib'];
+        case 'win64'
+            PlugDesc(end).URLzip   = ['https://gmsh.info/bin/Windows/gmsh-' PlugDesc(end).Version '-Windows64-sdk.zip'];
+            PlugDesc(end).TestFile = 'gmsh.exe';
+    end
+    PlugDesc(end).URLinfo        = 'https://gmsh.info';
+    PlugDesc(end).CompiledStatus = 1;
+    PlugDesc(end).LoadFolders    = {'bin', 'lib'};
+
     % === ANATOMY: ISO2MESH ===
     PlugDesc(end+1)              = GetStruct('iso2mesh');
     PlugDesc(end).Version        = 'github-master';
