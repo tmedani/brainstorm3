@@ -1295,6 +1295,7 @@ switch (lower(action))
                     if ~bst_get('ReadOnly')
                         gui_component('MenuItem', jPopup, [], 'Less vertices...', IconLoader.ICON_DOWNSAMPLE, [], @(h,ev)tess_downsize(filenameFull, [], []));
                         gui_component('MenuItem', jPopup, [], 'Remesh...', IconLoader.ICON_FLIP, [], @(h,ev)bst_call(@tess_remesh, filenameFull));
+                        gui_component('MenuItem', jPopup, [], 'Remesh with gmsh...', IconLoader.ICON_FLIP, [], @(h,ev)bst_call(@process_fem_mesh_gmsh, 'RemeshSurface', filenameFull));
                         gui_component('MenuItem', jPopup, [], 'Swap faces', IconLoader.ICON_FLIP, [], @(h,ev)SurfaceSwapFaces_Callback(filenameFull));
                         if strcmpi(nodeType, 'scalp')
                             gui_component('MenuItem', jPopup, [], 'Fill holes', IconLoader.ICON_RECYCLE, [], @(h,ev)SurfaceFillHoles_Callback(filenameFull));
@@ -1349,6 +1350,9 @@ switch (lower(action))
                     AddSeparator(jPopup);
                     gui_component('MenuItem', jPopup, [], 'Compute FEM tensors', IconLoader.ICON_FEM, [], @(h,ev)bst_call(@process_fem_tensors, 'ComputeInteractive', iSubject, filenameFull));
                     gui_component('MenuItem', jPopup, [], 'Refine FEM mesh', IconLoader.ICON_FEM, [], @(h,ev)bst_call(@process_fem_refine, 'Compute', filenameRelative));
+                    if ~bst_get('ReadOnly')
+                        gui_component('MenuItem', jPopup, [], 'Refine with gmsh...', IconLoader.ICON_FEM, [], @(h,ev)bst_call(@process_fem_mesh_gmsh, 'RefineFem', filenameFull, []));
+                    end
                     gui_component('MenuItem', jPopup, [], 'Rename FEM elements', IconLoader.ICON_FEM, [], @(h,ev)bst_call(@fem_rename_elem, filenameRelative));
                      % If there are tensors to display
                     varInfo = whos('-file', filenameFull, 'Tensors');
