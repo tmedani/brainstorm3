@@ -203,7 +203,7 @@ function AllTests = GetTestList()
                 'remesh_surface', 'refine_fem', 'refine_reject_nonnested', ...
                 'refine_factor', 'refine_tissue_order', 'refine_reject_hexa', 'refine_readonly', ...
                 'estimate_elements', 'tissue_labels_override', 'panel_smoke', ...
-                'fem_mesh_method'};
+                'remesh_head_surface', 'fem_mesh_method', 'real_head_vs_iso2mesh'};
 end
 
 
@@ -1177,6 +1177,21 @@ end
 %  ===== TESTS: INTEGRATION WITH BRAINSTORM =====================================================
 %  ==============================================================================================
 
+%% ===== TEST: REMESH A REAL HEAD SURFACE =====
+% Smooth BEM surfaces can be split into patches that gmsh cannot parametrize (ICBM152 outer skull, 40 degrees)
+function test_remesh_head_surface(ctx)
+    iSubject = CreateHeadSubject('HeadRemesh');
+    sSubject = bst_get('Subject', iSubject);
+    sSurf = in_tess_bst(sSubject.Surface(sSubject.iOuterSkull).FileName);
+    StlFile = bst_fullfile(ctx.TestDir, 'outerskull.stl');
+    bst_gmsh('WriteStl', StlFile, sSurf.Vertices, sSurf.Faces);
+    [Vertices, Faces, strWarning] = process_fem_mesh_gmsh('RemeshStl', StlFile, 2.5, 40);
+    assert(size(Faces,1) > 1000, 'Remeshed outer skull has too few faces.');
+    [isOk, errMsg] = bst_gmsh('CheckSurfaces', struct('Vertices', Vertices, 'Faces', Faces, 'Label', 'skull'));
+    assert(isOk, ['Remeshed outer skull is not closed: ' errMsg]);
+    fprintf('      Remesh warning: "%s"\n', strWarning);
+end
+
 %% ===== TEST: GMSH METHOD IN PROCESS_FEM_MESH =====
 function test_fem_mesh_method(ctx)
     global GlobalData;
@@ -1209,6 +1224,44 @@ function test_fem_mesh_method(ctx)
     [isOk, errMsg] = process_fem_mesh('Compute', iSubject, [], 0, OPTIONS);
     assert(~isOk && ~isempty(strfind(errMsg, 'read-only')), ['process_fem_mesh (gmsh) in a read-only database: ' errMsg]);
 end
+
+%% ===== TEST: REAL HEAD, COMPARISON WITH ISO2MESH (REPORT ONLY) =====
+function test_real_head_vs_iso2mesh(ctx)
+    iSubject = CreateHeadSubject('HeadCompare');
+    sSubject = bst_get('Subject', iSubject);
+    BemFiles = {sSubject.Surface([sSubject.iInnerSkull, sSubject.iOuterSkull, sSubject.iScalp]).FileName};
+    Methods = {'gmsh', 'iso2mesh-2021'};
+    for iMethod = 1:length(Methods)
+        tic;
+        if strcmp(Methods{iMethod}, 'gmsh')
+            [FemFile, errMsg] = process_fem_mesh_gmsh('Compute', iSubject, BemFiles, [], 0);
+            assert(~isempty(FemFile), ['gmsh failed on the real head: ' errMsg]);
+        else
+            [isInstalled, errInstall] = bst_plugin('Install', 'iso2mesh', 0);
+            if ~isInstalled
+                error('test_gmsh:Skipped', 'iso2mesh not available, comparison skipped: %s', errInstall);
+            end
+            OPTIONS = process_fem_mesh('GetDefaultOptions');
+            OPTIONS.Method   = 'iso2mesh-2021';
+            OPTIONS.BemFiles = BemFiles;
+            [isOk, errMsg] = process_fem_mesh('Compute', iSubject, [], 0, OPTIONS);
+            if ~isOk
+                error('test_gmsh:Skipped', 'iso2mesh failed, comparison skipped: %s', errMsg);
+            end
+            sSubject = bst_get('Subject', iSubject);
+            FemFile = sSubject.Surface(end).FileName;
+        end
+        tRun = toc;
+        FemMat = load(file_fullpath(FemFile));
+        Q = bst_gmsh('MeshQuality', FemMat.Vertices, [FemMat.Elements, FemMat.Tissue]);
+        fprintf('      %-14s %8d nodes %9d elements %7.1f s\n', Methods{iMethod}, size(FemMat.Vertices,1), size(FemMat.Elements,1), tRun);
+        for t = 1:length(Q.Tissue)
+            fprintf('         %-8s %9d elem   quality min %.3f mean %.3f   edge %.2f mm\n', FemMat.TissueLabels{Q.Tissue(t).Label}, ...
+                    Q.Tissue(t).nElem, Q.Tissue(t).MinGamma, Q.Tissue(t).MeanGamma, Q.Tissue(t).MeanEdge * 1000);
+        end
+    end
+end
+
 
 %% ==============================================================================================
 %  ===== HELPERS ================================================================================
