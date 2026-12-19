@@ -308,6 +308,12 @@ function OPTIONS = GetDefaultOptions()
         'TissueSizes',     struct('white', 3, 'gray', 3, 'brain', 3.5, 'csf', 2.5, 'skull', 2.5, 'scalp', 3.5), ... % Element size per tissue label (mm)
         'Remesh',          1, ...              % Remesh the input surfaces with gmsh before the volume meshing
         'FeatureAngle',    40, ...             % Remesh: Angle (degrees) above which edges are preserved
+        'RefineSurfFile',  '', ...             % Graded refinement: surface file (vertices used as refinement points)
+        'RefineVertices',  [], ...             % Graded refinement: [N x 3] points in meters (used if RefineSurfFile is empty)
+        'RefineMin',       1, ...              % Graded refinement: element size near the points (mm)
+        'RefineMax',       [], ...             % Graded refinement: element size at RefineDistMax (mm), empty = largest tissue size
+        'RefineDistMin',   2, ...              % Graded refinement: distance below which the size is RefineMin (mm)
+        'RefineDistMax',   20, ...             % Graded refinement: distance above which the tissue sizes are not changed (mm)
         'Algorithm',       'hxt', ...          % 3D algorithm: {'hxt', 'delaunay', 'frontal'} (HXT: fastest, fewest flat elements on real heads)
         'Optimize',        1, ...              % Optimize the tetrahedra with gmsh
         'OptimizeNetgen',  0, ...              % Optimize the tetrahedra with Netgen
@@ -332,6 +338,10 @@ function [node, elem, TissueLabels, Q, MshFile] = MeshSurfaces(Surfs, OPTIONS)
         error(errMsg);
     end
     LayerSizes = GetLayerSizes(TissueLabels, OPTIONS);
+    [OPTIONS, errMsg] = CheckRefineOptions(OPTIONS, LayerSizes);
+    if ~isempty(errMsg)
+        error(errMsg);
+    end
     % Check the input surfaces before calling gmsh (written for gmsh as checked: vertices closer than 1 micrometer merged)
     [isOk, errMsg, Surfs] = bst_gmsh('CheckSurfaces', Surfs);
     if ~isOk
@@ -342,6 +352,18 @@ function [node, elem, TissueLabels, Q, MshFile] = MeshSurfaces(Surfs, OPTIONS)
     % Deleted when the function exits, also after an error
     if ~OPTIONS.KeepTmp
         cleanTmp = onCleanup(@() file_delete(TmpDir, 1, 1));
+    end
+
+    % ===== REFINEMENT POINTS =====
+    RefinePoints = OPTIONS.RefineVertices;
+    if ~isempty(OPTIONS.RefineSurfFile)
+        sRefine = in_tess_bst(OPTIONS.RefineSurfFile);
+        RefinePoints = sRefine.Vertices;
+    end
+    % Limit the number of points in the distance field
+    nMaxPoints = 5000;
+    if (size(RefinePoints, 1) > nMaxPoints)
+        RefinePoints = RefinePoints(round(linspace(1, size(RefinePoints,1), nMaxPoints)), :);
     end
 
     % ===== WRITE SURFACES =====
@@ -355,7 +377,7 @@ function [node, elem, TissueLabels, Q, MshFile] = MeshSurfaces(Surfs, OPTIONS)
         if OPTIONS.Remesh
             SurfSize = min(LayerSizes(i:min(i+1, nLayers)));
             try
-                [RemeshSurfs(i).Vertices, RemeshSurfs(i).Faces, strWarning] = RemeshStl(StlFiles{i}, SurfSize, OPTIONS.FeatureAngle);
+                [RemeshSurfs(i).Vertices, RemeshSurfs(i).Faces, strWarning] = RemeshStl(StlFiles{i}, SurfSize, OPTIONS.FeatureAngle, RefinePoints, OPTIONS);
             catch e
                 strWarning = sprintf('Surface "%s" could not be remeshed with gmsh, the original surface was used: %s', Surfs(i).Label, strtok(e.message, char(10)));
             end
@@ -379,7 +401,7 @@ function [node, elem, TissueLabels, Q, MshFile] = MeshSurfaces(Surfs, OPTIONS)
     % ===== WRITE GEO SCRIPT =====
     MshFile = bst_fullfile(TmpDir, 'mesh.msh');
     GeoFile = bst_fullfile(TmpDir, 'mesh.geo');
-    WriteMeshGeo(GeoFile, nLayers, LayerSizes, OPTIONS);
+    WriteMeshGeo(GeoFile, nLayers, LayerSizes, RefinePoints, OPTIONS);
 
     % ===== CALL GMSH =====
     try
@@ -513,6 +535,7 @@ end
 function sHist = GetHistoryOptions(OPTIONS, SurfFiles)
     sHist = OPTIONS;
     sHist.TissueSizes = FormatTissueSizes(OPTIONS.TissueSizes);
+    sHist.RefineVertices = size(OPTIONS.RefineVertices, 1);
     sHist.LayerSizes = num2str(OPTIONS.LayerSizes, '%g ');
     sHist.Surfaces = SurfFiles;
     sHist = rmfield(sHist, 'KeepTmp');
@@ -556,12 +579,44 @@ function LayerSizes = GetLayerSizes(TissueLabels, OPTIONS)
 end
 
 
+%% ===== CHECK REFINE OPTIONS =====
+% Graded refinement: check the sizes and distances, set the default maximum size
+function [OPTIONS, errMsg] = CheckRefineOptions(OPTIONS, LayerSizes)
+    errMsg = '';
+    if isempty(OPTIONS.RefineVertices) && isempty(OPTIONS.RefineSurfFile)
+        return;
+    end
+    if isempty(OPTIONS.RefineMax)
+        OPTIONS.RefineMax = max(LayerSizes);
+    end
+    allValues = {OPTIONS.RefineMin, OPTIONS.RefineMax, OPTIONS.RefineDistMin, OPTIONS.RefineDistMax};
+    isValid = cellfun(@(c) isnumeric(c) && isreal(c) && (numel(c) == 1) && all(isfinite(c)), allValues);
+    if ~all(isValid) || (OPTIONS.RefineMin <= 0) || (OPTIONS.RefineDistMin < 0)
+        errMsg = 'Graded refinement: the sizes and distances must be positive values.';
+    elseif (OPTIONS.RefineMin > OPTIONS.RefineMax)
+        errMsg = sprintf('Graded refinement: the size near the surface (%g mm) must be smaller than the size far from it (%g mm).', OPTIONS.RefineMin, OPTIONS.RefineMax);
+    elseif (OPTIONS.RefineDistMax <= OPTIONS.RefineDistMin)
+        errMsg = 'Graded refinement: the maximum distance must be larger than the minimum distance.';
+    end
+end
+
+
 %% ===== REMESH STL =====
 % Remesh a closed STL surface with gmsh at a given element size (mm), preserving sharp features
 % If gmsh cannot parametrize the patches delimited by the sharp edges (frequent on smooth BEM surfaces),
 % the surface is remeshed again without preserving the sharp edges, and strWarning explains it.
-function [Vertices, Faces, strWarning] = RemeshStl(StlFile, SizeMm, FeatureAngle)
+% Optional: graded refinement around RefinePoints, with the same parameters as in the volume (OPTIONS.Refine*)
+function [Vertices, Faces, strWarning] = RemeshStl(StlFile, SizeMm, FeatureAngle, RefinePoints, OPTIONS)
     strWarning = '';
+    % Element size: uniform, or smaller around the refinement points
+    if (nargin < 5) || isempty(RefinePoints)
+        SizeMin = 0.8 * SizeMm;
+        geoRefine = {};
+    else
+        SizeMin = min(0.8 * SizeMm, OPTIONS.RefineMin);
+        geoRefine = [GetRefineField(1, RefinePoints, OPTIONS), ...
+                     {'Background Field = 2;', 'Mesh.MeshSizeExtendFromBoundary = 0; Mesh.MeshSizeFromPoints = 0;'}];
+    end
     [StlDir, StlBase] = bst_fileparts(StlFile);
     GeoFile = bst_fullfile(StlDir, [StlBase '_remesh.geo']);
     MshFile = bst_fullfile(StlDir, [StlBase '_remesh.msh']);
@@ -572,9 +627,10 @@ function [Vertices, Faces, strWarning] = RemeshStl(StlFile, SizeMm, FeatureAngle
             sprintf('Merge "%s.stl";', StlBase), ...
             sprintf('ClassifySurfaces{%g*Pi/180, 1, 1, Pi};', AngleList(iAngle)), ...
             'CreateGeometry;', ...
-            sprintf('Mesh.MeshSizeMin = %g;', 0.8 * SizeMm), ...
+            sprintf('Mesh.MeshSizeMin = %g;', SizeMin), ...
             sprintf('Mesh.MeshSizeMax = %g;', SizeMm), ...
             'Mesh.MeshSizeFromCurvature = 0;'}, ...
+            geoRefine, ...
             {'Mesh 2;', ...
             sprintf('Save "%s_remesh.msh";', StlBase)}]);
         try
@@ -597,8 +653,26 @@ function [Vertices, Faces, strWarning] = RemeshStl(StlFile, SizeMm, FeatureAngle
 end
 
 
+%% ===== GET REFINE FIELD =====
+% Script lines for the graded refinement around points: field iField = distance to the points, field iField+1 = element size
+function geo = GetRefineField(iField, RefinePoints, OPTIONS)
+    nPoints = size(RefinePoints, 1);
+    geo = cell(1, nPoints);
+    for k = 1:nPoints
+        geo{k} = sprintf('Point(iPoint0 + %d) = {%.6f, %.6f, %.6f};', k - 1, RefinePoints(k,:) .* 1000);
+    end
+    % First point: first tag not used by the geometry
+    geo = [{'iPoint0 = newp;'}, geo];
+    geo{end+1} = sprintf('Field[%d] = Distance; Field[%d].PointsList = {iPoint0:iPoint0 + %d};', iField, iField, nPoints - 1);
+    geo{end+1} = sprintf('Field[%d] = Threshold; Field[%d].InField = %d; Field[%d].SizeMin = %g; Field[%d].SizeMax = %g; Field[%d].DistMin = %g; Field[%d].DistMax = %g;', ...
+                         iField + 1, iField + 1, iField, iField + 1, OPTIONS.RefineMin, iField + 1, OPTIONS.RefineMax, iField + 1, OPTIONS.RefineDistMin, iField + 1, OPTIONS.RefineDistMax);
+    % Beyond DistMax: no constraint from this field (the element size of each tissue applies)
+    geo{end+1} = sprintf('Field[%d].StopAtDistMax = 1;', iField + 1);
+end
+
+
 %% ===== WRITE MESH GEO =====
-function WriteMeshGeo(GeoFile, nLayers, LayerSizes, OPTIONS)
+function WriteMeshGeo(GeoFile, nLayers, LayerSizes, RefinePoints, OPTIONS)
     switch lower(OPTIONS.Algorithm)
         case 'delaunay',  alg3d = 1;
         case 'frontal',   alg3d = 4;
@@ -625,6 +699,11 @@ function WriteMeshGeo(GeoFile, nLayers, LayerSizes, OPTIONS)
         geo{end+1} = sprintf('Field[%d] = Constant; Field[%d].VolumesList = {%d}; Field[%d].VIn = %g; Field[%d].VOut = 1e22;', i, i, i, i, LayerSizes(i), i);
     end
     iFields = 1:nLayers;
+    % Graded refinement around points
+    if ~isempty(RefinePoints)
+        geo = [geo, GetRefineField(nLayers + 1, RefinePoints, OPTIONS)];
+        iFields = [iFields, nLayers + 2];
+    end
     iMin = max(iFields) + 1;
     geo{end+1} = sprintf('Field[%d] = Min; Field[%d].FieldsList = {%s}; Background Field = %d;', iMin, iMin, strjoin(arrayfun(@num2str, iFields, 'UniformOutput', 0), ', '), iMin);
     geo{end+1} = 'Mesh.MeshSizeExtendFromBoundary = 0; Mesh.MeshSizeFromPoints = 0; Mesh.MeshSizeFromCurvature = 0;';
@@ -645,6 +724,28 @@ function WriteMeshGeo(GeoFile, nLayers, LayerSizes, OPTIONS)
     end
     geo{end+1} = 'Save "mesh.msh";';
     WriteText(GeoFile, geo);
+end
+
+
+%% ===== BOUNDARY SURFACE =====
+% Faces of a set of tetrahedra that belong to only one tetrahedron, oriented outwards
+function [Vertices, Faces] = GetBoundarySurface(node, elem)
+    allFaces = [elem(:,[1 2 3]); elem(:,[1 2 4]); elem(:,[1 3 4]); elem(:,[2 3 4])];
+    oppNode  = [elem(:,4); elem(:,3); elem(:,2); elem(:,1)];
+    [uFaces, iFirst, iFace] = unique(sort(allFaces, 2), 'rows');
+    iBoundary = iFirst(accumarray(iFace, 1) == 1);
+    Faces = allFaces(iBoundary, :);
+    % Orient each face away from the opposite node of its tetrahedron
+    a = node(Faces(:,1),:);
+    n = cross(node(Faces(:,2),:) - a, node(Faces(:,3),:) - a, 2);
+    iFlip = (dot(n, node(oppNode(iBoundary),:) - a, 2) > 0);
+    Faces(iFlip, :) = Faces(iFlip, [1 3 2]);
+    % Keep only the vertices used by the boundary
+    iUsed = unique(Faces(:));
+    newIndex = zeros(size(node,1), 1);
+    newIndex(iUsed) = 1:length(iUsed);
+    Vertices = node(iUsed, :);
+    Faces = newIndex(Faces);
 end
 
 

@@ -195,7 +195,7 @@ end
 function AllTests = GetTestList()
     AllTests = {'db_guard', 'protocol_guard', 'install', 'run_spaces', 'run_error', 'find_exe', 'run_folder', 'quote_path', 'startup_error', ...
                 'stl_roundtrip', 'check_surfaces', 'check_crossing', 'read_msh', 'orientation_quality', ...
-                'mesh_spheres', 'mesh_seam', 'user_options', 'tissue_sizes', ...
+                'mesh_spheres', 'mesh_seam', 'user_options', 'tissue_sizes', 'graded_refine', 'graded_refine_far', 'graded_refine_surface', ...
                 'algorithms', 'reject_bad_input', ...
                 'missing_layer', 'remesh_crossing', 'export_msh', 'order2', ...
                 'compute_db', 'default_anat', 'process_pipeline', 'parse_tissue_sizes', ...
@@ -723,6 +723,87 @@ function test_tissue_sizes(ctx)
     assert(err < 0.35, sprintf('Mean edge in brain is %.2f mm (target 4 mm).', Q.Tissue(1).MeanEdge * 1000));
 end
 
+%% ===== TEST: GRADED REFINEMENT =====
+function test_graded_refine(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'});
+    OPTIONS = GetFastOptions();
+    [OPTIONS.RefineVertices, tmp] = bst_gmsh('Sphere', 0.05, 162);
+    OPTIONS.RefineMin     = 2;
+    OPTIONS.RefineDistMin = 2;
+    OPTIONS.RefineDistMax = 10;
+    % Delaunay: strong refinement; HXT (default): weaker, but in the right direction
+    AlgList = {'delaunay', 'hxt'};
+    MaxRatio = [0.6, 0.85];
+    for iAlg = 1:length(AlgList)
+        OPTIONS.Algorithm = AlgList{iAlg};
+        [node, elem, TissueLabels, Q] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+        % Distance between element centroids and the refinement sphere
+        centroid = (node(elem(:,1),:) + node(elem(:,2),:) + node(elem(:,3),:) + node(elem(:,4),:)) ./ 4;
+        d = abs(sqrt(sum(centroid.^2, 2)) - 0.05);
+        edgeNear = mean(Q.MeanEdgeElem(d < 0.003));
+        edgeFar  = mean(Q.MeanEdgeElem(d > 0.015 & elem(:,5) == 1));
+        assert(edgeNear < MaxRatio(iAlg) * edgeFar, sprintf('No refinement (%s): edge near %.2f mm, far %.2f mm.', AlgList{iAlg}, edgeNear*1000, edgeFar*1000));
+    end
+end
+
+%% ===== TEST: GRADED REFINEMENT DOES NOT CHANGE THE ELEMENTS FAR FROM THE POINTS =====
+function test_graded_refine_far(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'});
+    OPTIONS = GetFastOptions();
+    OPTIONS.Algorithm   = 'delaunay';
+    OPTIONS.GlobalSize  = 3;
+    OPTIONS.TissueSizes = struct('brain', 6, 'skull', 6, 'scalp', 10);
+    % Reference: no refinement
+    [node, elem, TissueLabels, Q0] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+    % Refinement around a sphere of radius 50 mm, up to 10 mm: the scalp (80-90 mm) is not affected
+    [OPTIONS.RefineVertices, tmp] = bst_gmsh('Sphere', 0.05, 162);
+    OPTIONS.RefineMin     = 2;
+    OPTIONS.RefineDistMin = 2;
+    OPTIONS.RefineDistMax = 10;
+    [node, elem, TissueLabels, Q1] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+    ratio = Q1.Tissue(3).MeanEdge / Q0.Tissue(3).MeanEdge;
+    assert(ratio > 0.85, sprintf('Scalp elements changed by a refinement 30 mm away: edge ratio %.2f.', ratio));
+    % Invalid distance range
+    OPTIONS.RefineDistMax = 1;
+    AssertError(@() process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS), 'distance');
+    % Elements smaller far from the points, or a refinement size larger than all the tissue sizes
+    OPTIONS.RefineDistMax = 10;
+    OPTIONS.RefineMax = 0.5;
+    AssertError(@() process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS), 'smaller than');
+    OPTIONS.RefineMax = [];
+    OPTIONS.RefineMin = 20;
+    AssertError(@() process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS), 'smaller than');
+    OPTIONS.RefineMin = Inf;
+    AssertError(@() process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS), 'Graded refinement');
+    % Missing value, or several values
+    OPTIONS.RefineMin = 2;
+    OPTIONS.RefineDistMax = [];
+    AssertError(@() process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS), 'Graded refinement');
+    OPTIONS.RefineDistMax = [10, 20];
+    AssertError(@() process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS), 'Graded refinement');
+end
+
+%% ===== TEST: GRADED REFINEMENT OF THE SURFACES =====
+function test_graded_refine_surface(ctx)
+    Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'}, 2562);
+    OPTIONS = GetFastOptions();
+    % Reference: no refinement
+    [node, elem] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+    [tmp, edgeFar0] = GetScalpEdges(node, elem);
+    % Refinement around one point of the scalp, as for an electrode
+    OPTIONS.RefineVertices = [0, 0, 0.09];
+    OPTIONS.RefineMin      = 1.5;
+    OPTIONS.RefineDistMin  = 8;
+    OPTIONS.RefineDistMax  = 25;
+    for alg = {'delaunay', 'hxt'}
+        OPTIONS.Algorithm = alg{1};
+        [node, elem] = process_fem_mesh_gmsh('MeshSurfaces', Surfs, OPTIONS);
+        [edgeNear, edgeFar] = GetScalpEdges(node, elem);
+        assert(edgeNear < 1.3 * OPTIONS.RefineMin, sprintf('Scalp triangles not refined (%s): edge %.2f mm (target %.2f mm).', alg{1}, edgeNear, OPTIONS.RefineMin));
+        assert(abs(edgeFar / edgeFar0 - 1) < 0.1, sprintf('Scalp triangles changed far from the point (%s): edge %.2f mm instead of %.2f mm.', alg{1}, edgeFar, edgeFar0));
+    end
+end
+
 %% ===== TEST: 3D ALGORITHMS =====
 function test_algorithms(ctx)
     Surfs = GetSphereSurfs([0.07, 0.08, 0.09], {'brain', 'skull', 'scalp'});
@@ -952,6 +1033,19 @@ function OPTIONS = GetFastOptions()
     for f = fieldnames(OPTIONS.TissueSizes)'
         OPTIONS.TissueSizes.(f{1}) = 6;
     end
+end
+
+%% ===== EDGES OF THE SCALP TRIANGLES =====
+% Median edge length (mm) of the outer surface of the mesh, near (< 7 mm) and far (> 40 mm) from the point [0, 0, 90] mm
+function [edgeNear, edgeFar] = GetScalpEdges(node, elem)
+    [Vertices, Faces] = process_fem_mesh_gmsh('GetBoundarySurface', node, elem);
+    edges = unique(sort([Faces(:,[1 2]); Faces(:,[2 3]); Faces(:,[3 1])], 2), 'rows');
+    P1 = Vertices(edges(:,1),:) * 1000;
+    P2 = Vertices(edges(:,2),:) * 1000;
+    len  = sqrt(sum((P1 - P2).^2, 2));
+    dist = sqrt(sum(bst_bsxfun(@minus, (P1 + P2) / 2, [0 0 90]).^2, 2));
+    edgeNear = median(len(dist < 7));
+    edgeFar  = median(len(dist > 40));
 end
 
 %% ===== ENCLOSED VOLUME =====
