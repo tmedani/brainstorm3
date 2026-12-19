@@ -1,0 +1,372 @@
+function test_gmsh(TestDir, TestNames)
+% TEST_GMSH: Unit and integration tests for the gmsh mesh generation plugin.
+%
+% USAGE:  test_gmsh(TestDir, TestNames='all')
+%
+% INPUTS:
+%    - TestDir   : Folder where the tests create a new sub-folder "test_gmsh_<id>" for the test database and
+%                  the temporary files (deleted at the end of the run)
+%    - TestNames : Name or cell array of names of tests to run (without the "test_" prefix), or 'all'
+%
+% EXAMPLE (headless):
+%    Start Matlab in the brainstorm3 folder, then:
+%    matlab -batch "addpath('toolbox/script'); test_gmsh(fullfile(tempdir, 'bst_test_gmsh'), 'all')"
+
+% @=============================================================================
+% This function is part of the Brainstorm software:
+% https://neuroimage.usc.edu/brainstorm
+%
+% Copyright (c) University of Southern California & McGill University
+% This software is distributed under the terms of the GNU General Public License
+% as published by the Free Software Foundation. Further details on the GPLv3
+% license can be found at http://www.gnu.org/copyleft/gpl.html.
+%
+% FOR RESEARCH PURPOSES ONLY. THE SOFTWARE IS PROVIDED "AS IS," AND THE
+% UNIVERSITY OF SOUTHERN CALIFORNIA AND ITS COLLABORATORS DO NOT MAKE ANY
+% WARRANTY, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF
+% MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE, NOR DO THEY ASSUME ANY
+% LIABILITY OR RESPONSIBILITY FOR THE USE OF THIS SOFTWARE.
+%
+% For more information type "brainstorm license" at command prompt.
+% =============================================================================@
+%
+% Authors: Takfarinas Medani, 2026
+
+
+%% ===== PARSE INPUTS =====
+if (nargin < 1) || isempty(TestDir)
+    error('You must specify a test folder in input.');
+end
+if (nargin < 2) || isempty(TestNames)
+    TestNames = 'all';
+end
+% List of all the tests, in execution order
+AllTests = GetTestList();
+if ischar(TestNames) && strcmpi(TestNames, 'all')
+    TestNames = AllTests;
+elseif ischar(TestNames)
+    TestNames = {TestNames};
+end
+iUnknown = find(~ismember(TestNames, AllTests));
+if ~isempty(iUnknown)
+    error(['Unknown test(s): ' strjoin(TestNames(iUnknown), ', ')]);
+end
+
+%% ===== START BRAINSTORM =====
+% New folder (database and temporary files) and protocol name for each run: nothing else is modified or deleted
+if ~isdir(TestDir)
+    mkdir(TestDir);
+end
+BrainstormHomeDir = fileparts(fileparts(fileparts(which(mfilename))));
+RunDir = PrepareRunDir(TestDir);
+BrainstormDbDir = fullfile(RunDir, 'brainstorm_db');
+mkdir(BrainstormDbDir);
+[tmp, RunName] = fileparts(RunDir);
+ProtocolName = ['TestGmsh_' strrep(RunName, 'test_gmsh_', '')];
+% Start Brainstorm without GUI, if it is not already running
+% The user preferences (brainstorm.mat: database folder, list of protocols) are restored at the end
+% Use the copy of Brainstorm that contains this script, and add all its folders to the path
+addpath(BrainstormHomeDir);
+isStarted = ~brainstorm('status');
+UserDbFile = '';
+BackupDbFile = '';
+UserProtocol = '';
+if isStarted
+    brainstorm setpath;
+    UserDbFile = bst_fullfile(bst_get('BrainstormUserDir'), 'brainstorm.mat');
+    if file_exist(UserDbFile)
+        BackupDbFile = [tempname(TestDir) '_brainstorm_user_backup.mat'];
+        copyfile(UserDbFile, BackupDbFile, 'f');
+    end
+elseif (bst_get('iProtocol') > 0)
+    % Brainstorm already running: protocol selected by the user (by name: the list of protocols can change)
+    UserProtocol = bst_get('ProtocolInfo');
+    UserProtocol = UserProtocol.Comment;
+end
+% Cleanup at the end, even if the tests are interrupted
+cleanTests = onCleanup(@() CleanupTests(isStarted, ProtocolName, RunDir, UserProtocol, UserDbFile, BackupDbFile));
+if isStarted
+    bst_startup(BrainstormHomeDir, -1, BrainstormDbDir);
+end
+if ~isempty(bst_get('Protocol', ProtocolName))
+    error(['A protocol "' ProtocolName '" already exists.']);
+end
+gui_brainstorm('CreateProtocol', ProtocolName, 0, 0, BrainstormDbDir);
+
+%% ===== RUN TESTS =====
+ctx.TestDir = RunDir;
+ctx.DbDir = BrainstormDbDir;
+ctx.ProtocolName = ProtocolName;
+isFailed = false(1, length(TestNames));
+isSkipped = false(1, length(TestNames));
+for iTest = 1:length(TestNames)
+    tStart = tic;
+    try
+        feval(['test_' TestNames{iTest}], ctx);
+        fprintf('PASS %s (%.1f s)\n', TestNames{iTest}, toc(tStart));
+    catch e
+        if strcmp(e.identifier, 'test_gmsh:Skipped')
+            isSkipped(iTest) = 1;
+            fprintf('SKIP %s: %s\n', TestNames{iTest}, e.message);
+            continue;
+        end
+        isFailed(iTest) = 1;
+        fprintf('FAIL %s: %s\n', TestNames{iTest}, e.message);
+        for iStack = 1:min(length(e.stack), 5)
+            fprintf('       at %s (line %d)\n', e.stack(iStack).name, e.stack(iStack).line);
+        end
+    end
+end
+fprintf('\ntest_gmsh: %d passed, %d failed, %d skipped\n', nnz(~isFailed & ~isSkipped), nnz(isFailed), nnz(isSkipped));
+if any(isFailed)
+    error('test_gmsh: %d test(s) failed: %s', nnz(isFailed), strjoin(TestNames(isFailed), ', '));
+end
+end
+
+
+%% ===== PREPARE FOLDER OF THE RUN =====
+% Creates a new empty folder TestDir/test_gmsh_<unique id> for the test database and the temporary files
+% Existing folders are never deleted
+function RunDir = PrepareRunDir(TestDir)
+    [tmp, UniqueId] = fileparts(tempname(TestDir));
+    RunDir = fullfile(TestDir, ['test_gmsh_' UniqueId]);
+    if isdir(RunDir)
+        error(['Folder already exists: ' RunDir]);
+    end
+    mkdir(RunDir);
+end
+
+%% ===== CLEANUP =====
+% Delete the test protocol (only if it is in the folder of the run) and the folder created by this run
+% Brainstorm started by the tests: stopped, preferences of the user restored
+% Brainstorm already running: the protocol of the user is selected again
+function CleanupTests(isStarted, ProtocolName, RunDir, UserProtocol, UserDbFile, BackupDbFile)
+    if brainstorm('status')
+        if IsRunProtocol(ProtocolName, RunDir)
+            gui_brainstorm('DeleteProtocol', ProtocolName);
+        end
+        if ~isempty(UserProtocol) && ~isempty(bst_get('Protocol', UserProtocol))
+            gui_brainstorm('SetCurrentProtocol', bst_get('Protocol', UserProtocol));
+        end
+    end
+    if isStarted
+        if brainstorm('status')
+            brainstorm stop;
+        end
+        if ~isempty(BackupDbFile)
+            copyfile(BackupDbFile, UserDbFile, 'f');
+            delete(BackupDbFile);
+        elseif file_exist(UserDbFile)
+            % First start of Brainstorm on this computer: no preferences to restore
+            delete(UserDbFile);
+        end
+    end
+    if isdir(RunDir)
+        rmdir(RunDir, 's');
+    end
+end
+
+
+%% ===== IS PROTOCOL OF THE RUN =====
+% Returns 1 if the protocol exists and its folders are in the folder of the run
+function isRun = IsRunProtocol(ProtocolName, RunDir)
+    global GlobalData;
+    isRun = 0;
+    iProtocol = bst_get('Protocol', ProtocolName);
+    if isempty(iProtocol)
+        return;
+    end
+    sProtocol = GlobalData.DataBase.ProtocolInfo(iProtocol);
+    RunDir = [GetCanonicalPath(RunDir) '/'];
+    if ispc
+        isRun = strncmpi(GetCanonicalPath(sProtocol.SUBJECTS), RunDir, length(RunDir)) && strncmpi(GetCanonicalPath(sProtocol.STUDIES), RunDir, length(RunDir));
+    else
+        isRun = strncmp(GetCanonicalPath(sProtocol.SUBJECTS), RunDir, length(RunDir)) && strncmp(GetCanonicalPath(sProtocol.STUDIES), RunDir, length(RunDir));
+    end
+end
+
+% Absolute path without "." or "..", with "/" separators
+function p = GetCanonicalPath(p)
+    p = file_win2unix(char(java.io.File(p).getCanonicalPath()));
+end
+
+
+%% ===== TEST LIST =====
+function AllTests = GetTestList()
+    AllTests = {'db_guard', 'protocol_guard', 'install', 'run_spaces', 'run_error', 'find_exe', 'quote_path', 'startup_error'};
+end
+
+
+%% ==============================================================================================
+%  ===== TESTS: PLUGIN AND RUNNER ===============================================================
+%  ==============================================================================================
+
+%% ===== TEST: INSTALL =====
+function test_install(ctx)
+    [isOk, errMsg] = bst_plugin('Install', 'gmsh', 0);
+    assert(isOk, ['Plugin installation failed: ' errMsg]);
+    exe = bst_gmsh('GetExe');
+    assert(exist(exe, 'file') == 2, ['gmsh executable not found: ' exe]);
+    PlugDesc = bst_plugin('GetSupported', 'gmsh');
+    ver = bst_gmsh('Version');
+    assert(strcmp(strtrim(ver), PlugDesc.Version), ['Installed gmsh version ' ver ' instead of ' PlugDesc.Version '.']);
+    assert(isequal(PlugDesc.MinMatlabVer, 801), 'Minimum Matlab version of the plugin is not R2013a (801).');
+    % Native binaries: downloaded by the compiled version too (not bundled), test file found in the plugin folders
+    assert(PlugDesc.CompiledStatus == 1, 'gmsh must be downloaded at runtime by the compiled Brainstorm (CompiledStatus=1).');
+    assert(~isempty(strfind(which(PlugDesc.TestFile), [filesep 'plugins' filesep 'gmsh' filesep])), ['Test file not found in the plugin: ' PlugDesc.TestFile]);
+    % Brainstorm readme displayed after installation (requirements, usage)
+    ReadmeFile = bst_plugin('GetReadmeFile', PlugDesc);
+    assert(~isempty(strfind(ReadmeFile, 'gmsh_readme.txt')), ['Wrong readme file: ' ReadmeFile]);
+end
+
+%% ===== TEST: A DATABASE FOLDER NOT CREATED BY THE TESTS IS NEVER DELETED =====
+function test_db_guard(ctx)
+    GuardDir = tempname(ctx.TestDir);
+    % Folder with user data in the test folder (e.g. database of an earlier version of the tests): never modified
+    UserFile = fullfile(GuardDir, 'brainstorm_db_test_gmsh', 'Protocol01', 'data.mat');
+    mkdir(fileparts(UserFile));
+    fid = fopen(UserFile, 'w'); fclose(fid);
+    % Each run creates a new empty folder
+    RunDir1 = PrepareRunDir(GuardDir);
+    RunDir2 = PrepareRunDir(GuardDir);
+    assert(isdir(RunDir1) && isdir(RunDir2) && ~strcmp(RunDir1, RunDir2), 'No new folder for each run.');
+    assert(length(dir(RunDir1)) == 2, 'Folder of the run not empty.');
+    assert(exist(UserFile, 'file') == 2, 'User data deleted.');
+    rmdir(GuardDir, 's');
+end
+
+%% ===== TEST: THE TEST PROTOCOL HAS ITS OWN NAME AND ITS OWN FOLDER =====
+% A protocol of the user with any name is never deleted or modified by the tests
+function test_protocol_guard(ctx)
+    sProtocol = bst_get('ProtocolInfo');
+    assert(strcmp(sProtocol.Comment, ctx.ProtocolName) && strncmp(ctx.ProtocolName, 'TestGmsh_', 9), ['Test protocol without a unique name: ' sProtocol.Comment]);
+    DbDir = file_win2unix(ctx.DbDir);
+    assert(strncmp(file_win2unix(sProtocol.SUBJECTS), [DbDir '/'], length(DbDir) + 1), 'Test protocol outside of its own database folder.');
+    % Temporary files of the tests: in the folder created by this run
+    [tmp, RunName] = fileparts(ctx.TestDir);
+    assert(strncmp(RunName, 'test_gmsh_', 10) && strncmp(DbDir, file_win2unix(ctx.TestDir), length(ctx.TestDir)), ['Temporary files outside of the folder of the run: ' ctx.TestDir]);
+    % Protocols deleted at the end only if they are in the folder of the run
+    assert(IsRunProtocol(ctx.ProtocolName, ctx.TestDir), 'Test protocol not recognized as a protocol of the run.');
+    % Protocols created by this test in a new folder: deleted only if they are in the given folder
+    GuardDir = tempname;
+    assert(~exist(GuardDir, 'file'), ['Folder already exists: ' GuardDir]);
+    [tmp, GuardName] = fileparts(GuardDir);
+    GuardName = ['TestGmshGuard_' GuardName];
+    UpName = [GuardName '_up'];
+    assert(isempty(bst_get('Protocol', GuardName)) && isempty(bst_get('Protocol', UpName)), ['A protocol "' GuardName '" already exists.']);
+    mkdir(fullfile(GuardDir, 'other'));
+    mkdir(fullfile(GuardDir, 'run'));
+    mkdir(fullfile(GuardDir, 'up'));
+    cleanGuard = onCleanup(@() DeleteGuardProtocols({GuardName, UpName}, GuardDir));
+    gui_brainstorm('CreateProtocol', GuardName, 0, 0, fullfile(GuardDir, 'other'));
+    gui_brainstorm('CreateProtocol', UpName, 0, 0, fullfile(GuardDir, 'run', '..', 'up'));
+    gui_brainstorm('SetCurrentProtocol', bst_get('Protocol', ctx.ProtocolName));
+    assert(IsRunProtocol(GuardName, GuardDir), 'Protocol in the folder not recognized.');
+    assert(~IsRunProtocol(GuardName, ctx.TestDir) && ~IsRunProtocol('DoesNotExist', ctx.TestDir), 'Protocol outside of the folder of the run recognized as a protocol of the run.');
+    % Folder followed by "..": not in the folder
+    assert(~IsRunProtocol(UpName, fullfile(GuardDir, 'run')), 'Protocol in "<folder>/../up" recognized as a protocol of the folder.');
+end
+
+% Delete the protocols and the new folder created by test_protocol_guard
+function DeleteGuardProtocols(GuardNames, GuardDir)
+    for i = 1:length(GuardNames)
+        if IsRunProtocol(GuardNames{i}, GuardDir)
+            gui_brainstorm('DeleteProtocol', GuardNames{i});
+        end
+    end
+    if isdir(GuardDir)
+        rmdir(GuardDir, 's');
+    end
+end
+
+%% ===== TEST: PATH WITH SPACES =====
+function test_run_spaces(ctx)
+    GeoDir = fullfile(ctx.TestDir, 'dir with space');
+    if ~isdir(GeoDir)
+        mkdir(GeoDir);
+    end
+    GeoFile = WriteText(fullfile(GeoDir, 'point.geo'), 'Point(1) = {0, 0, 0};');
+    status = bst_gmsh('Run', GeoFile, '');
+    assert(status == 0, 'gmsh returned a non-zero status.');
+end
+
+%% ===== TEST: ERROR REPORTING =====
+function test_run_error(ctx)
+    GeoFile = WriteText(fullfile(ctx.TestDir, 'error.geo'), 'Merge "does_not_exist.stl";');
+    try
+        bst_gmsh('Run', GeoFile, '');
+        isError = 0;
+    catch e
+        isError = 1;
+        assert(~isempty(strfind(e.message, 'does_not_exist')), 'Error message does not contain the gmsh log.');
+        assert(~isempty(strfind(e.message, GeoFile)), 'Error message does not contain the .geo file path.');
+    end
+    assert(isError, 'bst_gmsh(''Run'') did not raise an error on a gmsh failure.');
+end
+
+
+%% ===== TEST: LOCATION OF THE EXECUTABLE =====
+% SDK in a versioned subfolder, next to other folders
+function test_find_exe(ctx)
+    PlugDir = tempname(ctx.TestDir);
+    cleanDir = onCleanup(@() rmdir(PlugDir, 's'));
+    mkdir(fullfile(PlugDir, 'a_other', 'bin'));
+    assert(isempty(bst_gmsh('FindExe', PlugDir, '', 'gmsh_test')), 'Executable found in an empty folder.');
+    mkdir(fullfile(PlugDir, 'gmsh-4-sdk', 'bin'));
+    ExeFile = WriteText(fullfile(PlugDir, 'gmsh-4-sdk', 'bin', 'gmsh_test'), 'test');
+    assert(file_compare(bst_gmsh('FindExe', PlugDir, '', 'gmsh_test'), ExeFile), 'Executable not found in the versioned folder.');
+    assert(file_compare(bst_gmsh('FindExe', PlugDir, 'gmsh-4-sdk', 'gmsh_test'), ExeFile), 'Executable not found in the plugin subfolder.');
+end
+
+%% ===== TEST: SPECIAL CHARACTERS IN THE PATHS =====
+function test_quote_path(ctx)
+    assert(strcmp(bst_gmsh('QuotePath', 'C:\My $dir\a.geo', 1), '"C:\My $dir\a.geo"'), 'Windows: wrong quotes.');
+    assert(strcmp(bst_gmsh('QuotePath', '/home/my $dir/a.geo', 0), '''/home/my $dir/a.geo'''), 'Unix: "$" not protected.');
+    assert(strcmp(bst_gmsh('QuotePath', '/home/l''eeg/a.geo', 0), '''/home/l''\''''eeg/a.geo'''), 'Unix: quote not protected.');
+end
+
+%% ===== TEST: GMSH CANNOT START (MISSING SYSTEM LIBRARIES) =====
+function test_startup_error(ctx)
+    % Linux: missing system library
+    msg = bst_gmsh('GetStartupError', 127, '/home/u/gmsh: error while loading shared libraries: libGLU.so.1: cannot open shared object file: No such file or directory');
+    assert(~isempty(strfind(msg, 'libGLU.so.1')), 'Linux: missing library not named.');
+    assert(~isempty(strfind(msg, 'apt install')) && ~isempty(strfind(msg, 'dnf install')), 'Linux: install commands missing.');
+    % Linux: libstdc++ too old
+    msg = bst_gmsh('GetStartupError', 1, '/home/u/gmsh: /usr/lib64/libstdc++.so.6: version `GLIBCXX_3.4.21'' not found');
+    assert(~isempty(strfind(msg, 'GLIBCXX_3.4.21')), 'Linux: missing symbol version not named.');
+    % macOS: library not loaded, or blocked by Gatekeeper
+    msg = bst_gmsh('GetStartupError', 134, 'dyld[123]: Library not loaded: @rpath/libgmsh.4.15.dylib');
+    assert(~isempty(strfind(msg, 'libgmsh.4.15.dylib')) && ~isempty(strfind(msg, 'xattr')), 'macOS: library or quarantine hint missing.');
+    msg = bst_gmsh('GetStartupError', 137, 'zsh: Killed: 9');
+    assert(~isempty(strfind(msg, 'xattr')), 'macOS: quarantine hint missing for a killed program.');
+    % Windows: DLL not found (STATUS_DLL_NOT_FOUND = 0xC0000135)
+    msg = bst_gmsh('GetStartupError', -1073741515, '');
+    assert(~isempty(strfind(msg, 'gmsh-4.15.dll')) || ~isempty(strfind(msg, 'DLL')), 'Windows: DLL hint missing.');
+    % Normal gmsh errors are not startup errors
+    assert(isempty(bst_gmsh('GetStartupError', 1, 'Error   : Wrong topology of boundary mesh for parametrization')), 'gmsh error reported as a startup error.');
+    assert(isempty(bst_gmsh('GetStartupError', 0, '')), 'Success reported as a startup error.');
+end
+
+
+%% ==============================================================================================
+%  ===== HELPERS ================================================================================
+%  ==============================================================================================
+
+%% ===== ASSERT ERROR =====
+% Check that a function raises an error whose message contains a given text
+function AssertError(fcn, strExpected)
+    try
+        fcn();
+    catch e
+        assert(~isempty(strfind(e.message, strExpected)), ['Unexpected error message: ' e.message]);
+        return;
+    end
+    error(['No error raised (expected: "' strExpected '").']);
+end
+
+%% ===== WRITE TEXT FILE =====
+function FileName = WriteText(FileName, strText)
+    fid = fopen(FileName, 'w');
+    fwrite(fid, strText);
+    fclose(fid);
+end
