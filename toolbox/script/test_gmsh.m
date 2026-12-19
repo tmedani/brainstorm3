@@ -203,7 +203,7 @@ function AllTests = GetTestList()
                 'remesh_surface', 'refine_fem', 'refine_reject_nonnested', ...
                 'refine_factor', 'refine_tissue_order', 'refine_reject_hexa', 'refine_readonly', ...
                 'estimate_elements', 'tissue_labels_override', 'panel_smoke', ...
-                'remesh_head_surface', 'fem_mesh_method', 'real_head_vs_iso2mesh'};
+                'remesh_head_surface', 'fem_mesh_method', 'duneuro_forward', 'real_head_vs_iso2mesh'};
 end
 
 
@@ -1223,6 +1223,64 @@ function test_fem_mesh_method(ctx)
     OPTIONS.Method = 'gmsh';
     [isOk, errMsg] = process_fem_mesh('Compute', iSubject, [], 0, OPTIONS);
     assert(~isOk && ~isempty(strfind(errMsg, 'read-only')), ['process_fem_mesh (gmsh) in a read-only database: ' errMsg]);
+end
+
+%% ===== TEST: EEG FORWARD MODEL WITH DUNEURO =====
+% Leadfield computed by DUNEuro on a gmsh mesh of three spheres, compared with the analytical solution
+function test_duneuro_forward(ctx)
+    if isempty(bst_plugin('GetInstalled', 'duneuro'))
+        error('test_gmsh:Skipped', 'plugin duneuro not installed.');
+    end
+    % FEM mesh
+    [iSubject, SurfFiles] = CreateSphereSubject('SpheresDuneuro');
+    OPTIONS = GetFastOptions();
+    OPTIONS.LayerSizes = [6, 3.5, 5];
+    [FemFile, errMsg] = process_fem_mesh_gmsh('Compute', iSubject, SurfFiles, OPTIONS, 0);
+    assert(~isempty(FemFile), ['Meshing failed: ' errMsg]);
+    % Electrodes on the outer sphere, dipoles in the inner sphere
+    Radii = [0.07, 0.08, 0.09];
+    Cond  = [0.33, 0.0042, 0.33];
+    [ElecLoc, tmp] = bst_gmsh('Sphere', Radii(3), 12);
+    GridLoc = [0 0 0.01; 0 0 0.03; 0.02 0.02 0.03; 0 -0.05 0; 0.055 0 0];
+    nElec = size(ElecLoc, 1);
+    Channel = repmat(db_template('channeldesc'), 1, nElec);
+    for i = 1:nElec
+        Channel(i).Name = sprintf('E%02d', i);
+        Channel(i).Type = 'EEG';
+        Channel(i).Loc  = ElecLoc(i,:)';
+    end
+    % DUNEuro
+    cfg = duneuro_defaults();
+    cfg.Interactive   = 0;
+    cfg.EEGMethod     = 'duneuro';
+    cfg.MEGMethod     = '';
+    cfg.ECOGMethod    = '';
+    cfg.SEEGMethod    = '';
+    cfg.Channel       = Channel;
+    cfg.iEeg          = 1:nElec;
+    cfg.iMeg          = [];
+    cfg.iEcog         = [];
+    cfg.iSeeg         = [];
+    cfg.FemFile       = FemFile;
+    cfg.FemCond       = Cond;
+    cfg.FemSelect     = [1 1 1];
+    cfg.UseTensor     = 0;
+    cfg.HeadModelType = 'volume';
+    cfg.GridLoc       = GridLoc;
+    [Gain, errMsg] = bst_duneuro(cfg);
+    assert(isempty(errMsg) && isequal(size(Gain), [nElec, 3 * size(GridLoc,1)]), ['DUNEuro failed: ' errMsg]);
+    % Analytical solution (average reference)
+    GainRef = bst_eeg_sph(GridLoc, ElecLoc, [0 0 0], Radii, Cond);
+    Gain    = bst_bsxfun(@minus, Gain,    mean(Gain, 1));
+    GainRef = bst_bsxfun(@minus, GainRef, mean(GainRef, 1));
+    % Relative error and magnitude ratio of each dipole
+    normGain = sqrt(sum(Gain.^2, 1));
+    normRef  = sqrt(sum(GainRef.^2, 1));
+    RDM = sqrt(sum((bst_bsxfun(@rdivide, Gain, normGain) - bst_bsxfun(@rdivide, GainRef, normRef)).^2, 1));
+    MAG = normGain ./ normRef;
+    fprintf('      DUNEuro / analytical: RDM max %.3f, MAG %.3f - %.3f\n', max(RDM), min(MAG), max(MAG));
+    assert(max(RDM) < 0.05, sprintf('Topographies different from the analytical solution: RDM %.3f.', max(RDM)));
+    assert(all(abs(MAG - 1) < 0.05), sprintf('Magnitudes different from the analytical solution: MAG %.3f - %.3f.', min(MAG), max(MAG)));
 end
 
 %% ===== TEST: REAL HEAD, COMPARISON WITH ISO2MESH (REPORT ONLY) =====
