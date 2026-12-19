@@ -202,7 +202,8 @@ function AllTests = GetTestList()
                 'mixed_subjects', 'duplicate_labels', 'csf_label', 'tmp_dir', ...
                 'remesh_surface', 'refine_fem', 'refine_reject_nonnested', ...
                 'refine_factor', 'refine_tissue_order', 'refine_reject_hexa', 'refine_readonly', ...
-                'estimate_elements', 'tissue_labels_override', 'panel_smoke'};
+                'estimate_elements', 'tissue_labels_override', 'panel_smoke', ...
+                'fem_mesh_method'};
 end
 
 
@@ -1173,6 +1174,43 @@ end
 
 
 %% ==============================================================================================
+%  ===== TESTS: INTEGRATION WITH BRAINSTORM =====================================================
+%  ==============================================================================================
+
+%% ===== TEST: GMSH METHOD IN PROCESS_FEM_MESH =====
+function test_fem_mesh_method(ctx)
+    global GlobalData;
+    iSubject = CreateHeadSubject('HeadGmsh');
+    sSubject = bst_get('Subject', iSubject);
+    nSurfBefore = length(sSubject.Surface);
+    bst_report('Reset');
+    % Options of the other methods are not checked (Zeffiro resolution out of range)
+    bst_process('CallProcess', 'process_fem_mesh', [], [], ...
+        'subjectname',       'HeadGmsh', ...
+        'method',            'gmsh', ...
+        'maxvol',            0.03, ...
+        'zefMeshResolution', 10);
+    sSubject = bst_get('Subject', iSubject);
+    assert(length(sSubject.Surface) == nSurfBefore + 1, 'process_fem_mesh (gmsh) did not add a FEM mesh.');
+    FemMat = load(file_fullpath(sSubject.Surface(end).FileName), 'TissueLabels', 'Comment', 'History');
+    assert(isequal(FemMat.TissueLabels, {'brain', 'skull', 'scalp'}), ['Wrong tissue labels: ' strjoin(FemMat.TissueLabels, ', ')]);
+    assert(~isempty(strfind(FemMat.Comment, 'gmsh')), ['Wrong comment: ' FemMat.Comment]);
+    % History: options used by gmsh
+    assert(any(strcmpi(FemMat.History(:,2), 'process_fem_mesh_gmsh')), 'Options of gmsh not saved in the history of the FEM mesh.');
+    % Warnings in the process report: maxvol ignored
+    Reports = GlobalData.ProcessReports.Reports;
+    strWarnings = strjoin(Reports(strcmpi(Reports(:,1), 'warning'), 4)', ' | ');
+    assert(~isempty(strfind(strWarnings, 'maxvol')), ['Ignored option maxvol not reported: ' strWarnings]);
+    % Read-only database
+    bst_set('ReadOnly', 1);
+    cleanRO = onCleanup(@() bst_set('ReadOnly', 0));
+    OPTIONS = process_fem_mesh('GetDefaultOptions');
+    OPTIONS.Method = 'gmsh';
+    [isOk, errMsg] = process_fem_mesh('Compute', iSubject, [], 0, OPTIONS);
+    assert(~isOk && ~isempty(strfind(errMsg, 'read-only')), ['process_fem_mesh (gmsh) in a read-only database: ' errMsg]);
+end
+
+%% ==============================================================================================
 %  ===== HELPERS ================================================================================
 %  ==============================================================================================
 
@@ -1220,6 +1258,22 @@ function DeleteTestProtocol(ProtocolName, MainProtocol, RunDir)
         gui_brainstorm('DeleteProtocol', ProtocolName);
     end
     gui_brainstorm('SetCurrentProtocol', bst_get('Protocol', MainProtocol));
+end
+
+%% ===== SUBJECT WITH ICBM152 ANATOMY AND BEM SURFACES =====
+function iSubject = CreateHeadSubject(SubjectName)
+    [sSubject, iSubject] = db_add_subject(SubjectName, [], 0, 0);
+    sTemplates = bst_get('AnatomyDefaults');
+    db_set_template(iSubject, sTemplates(strcmpi({sTemplates.Name}, 'ICBM152')), 0);
+    bst_process('CallProcess', 'process_generate_bem', [], [], ...
+        'subjectname', SubjectName, ...
+        'nscalp',      1922, ...
+        'nouter',      1922, ...
+        'ninner',      1922, ...
+        'thickness',   4, ...
+        'method',      'brainstorm');
+    sSubject = bst_get('Subject', iSubject);
+    assert(~isempty(sSubject.iInnerSkull) && ~isempty(sSubject.iOuterSkull) && ~isempty(sSubject.iScalp), 'BEM surfaces not created.');
 end
 
 %% ===== CUBE SURFACE =====

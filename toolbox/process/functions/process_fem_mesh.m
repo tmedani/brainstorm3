@@ -59,8 +59,9 @@ function sProcess = GetDescription() %#ok<DEFNU>
                                        '<B>SimNIBS 3.x</B>:<BR>Call SimNIBS/headreco to segment and mesh the <B>T1</B> (and <B>T2</B>) <B>MRI</B>.', ...
                                        '<B>SimNIBS 4.x</B>:<BR>Call SimNIBS/charm to segment and mesh the <B>T1</B> (and <B>T2</B>) <B>MRI</B>.', ...
                                        '<B>FieldTrip</B>:<BR> Call FieldTrip to create hexahedral mesh of the <B>T1 MRI</B>.', ...
-                                       '<B>Zeffiro</B>:<BR> Call Zeffiro to create a tetrahedral mesh from the <B>BEM surfaces<BR>'; ...
-                                       'iso2mesh-2021', 'iso2mesh','iso2mesh-2026','brain2mesh', 'simnibs3', 'simnibs4', 'fieldtrip', 'zeffiro'};
+                                       '<B>Zeffiro</B>:<BR> Call Zeffiro to create a tetrahedral mesh from the <B>BEM surfaces<BR>', ...
+                                       '<B>Gmsh</B>:<BR> Call gmsh to create a tetrahedral mesh from the <B>BEM surfaces</B> (default options)<BR>'; ...
+                                       'iso2mesh-2021', 'iso2mesh','iso2mesh-2026','brain2mesh', 'simnibs3', 'simnibs4', 'fieldtrip', 'zeffiro', 'gmsh'};
     sProcess.options.method.Type    = 'radio_label';
     sProcess.options.method.Value   = 'iso2mesh';
     % Iso2mesh options: 
@@ -161,9 +162,21 @@ function OutputFiles = Run(sProcess, sInputs) %#ok<DEFNU>
     % Method
     OPTIONS.Method = sProcess.options.method.Value;
     if isempty(OPTIONS.Method) || ~ischar(OPTIONS.Method) || ~ismember(OPTIONS.Method,...
-            {'iso2mesh-2021','iso2mesh','iso2mesh-2026','brain2mesh','simnibs3','simnibs4','fieldtrip','zeffiro'})
+            {'iso2mesh-2021','iso2mesh','iso2mesh-2026','brain2mesh','simnibs3','simnibs4','fieldtrip','zeffiro','gmsh'})
         bst_report('Error', sProcess, [], 'Invalid method.');
         return
+    end
+    % Gmsh: the options of the other methods are not used (element sizes: process "Generate FEM mesh (gmsh)")
+    if strcmpi(OPTIONS.Method, 'gmsh')
+        OPTIONS.MaxVol = sProcess.options.maxvol.Value{1};
+        [isOk, errMsg] = Compute(iSubject, [], 0, OPTIONS);
+        if ~isOk
+            bst_report('Error', sProcess, [], errMsg);
+        elseif ~isempty(errMsg)
+            bst_report('Warning', sProcess, [], errMsg);
+        end
+        OutputFiles = {'import'};
+        return;
     end
     % Iso2mesh: Merge method
     OPTIONS.MergeMethod = sProcess.options.mergemethod.Value;
@@ -271,6 +284,17 @@ function [isOk, errMsg] = Compute(iSubject, iMris, isInteractive, OPTIONS)
     % Replace old option 'simnibs' with 'simnibs3'
     if strcmpi(OPTIONS.Method, 'simnibs')
         OPTIONS.Method = 'simnibs3';
+    end
+
+    % ===== GMSH =====
+    % Mesh of the BEM surfaces with the default gmsh options, saved by process_fem_mesh_gmsh (no MRI needed)
+    if strcmpi(OPTIONS.Method, 'gmsh')
+        [FemFile, errMsg] = process_fem_mesh_gmsh('Compute', iSubject, OPTIONS.BemFiles, [], isInteractive);
+        isOk = ~isempty(FemFile);
+        if isOk && ~isempty(OPTIONS.MaxVol) && (OPTIONS.MaxVol ~= 0.1)
+            errMsg = strtrim([errMsg, 10, 'Option maxvol (iso2mesh) is ignored by Gmsh: set the element sizes with process "Generate FEM mesh (gmsh)".']);
+        end
+        return;
     end
 
     % ===== GET T1/T2 MRI =====
@@ -1385,7 +1409,7 @@ function ComputeInteractive(iSubject, iMris, BemFiles) %#ok<DEFNU>
     OPTIONS.BemFiles = BemFiles;
     % If BEM surfaces are selected, the possible methods are "iso2mesh" or  "zeffiro"
     if ~isempty(BemFiles) && iscell(BemFiles)
-        FemMethods = {'Iso2mesh-2021','Iso2mesh','Iso2mesh-2026', 'Zeffiro'};
+        FemMethods = {'Iso2mesh-2021','Iso2mesh','Iso2mesh-2026', 'Zeffiro', 'Gmsh'};
         DefMethod = 'Iso2mesh-2021';
     % More than 2 MRI selected: error
     elseif (length(iMris) > 2)
@@ -1402,7 +1426,7 @@ function ComputeInteractive(iSubject, iMris, BemFiles) %#ok<DEFNU>
     % Otherwise: Use the defaults from the folder: Ask for method to use
     else
         FemMethods = {'Iso2mesh-2021','Iso2mesh','iso2mesh-2026',...
-                        'Brain2mesh','SimNIBS3','SimNIBS4','ROAST','FieldTrip', 'Zeffiro'};
+                        'Brain2mesh','SimNIBS3','SimNIBS4','ROAST','FieldTrip', 'Zeffiro', 'Gmsh'};
         DefMethod = 'Iso2mesh-2021';
     end
     
@@ -1457,7 +1481,12 @@ function ComputeInteractive(iSubject, iMris, BemFiles) %#ok<DEFNU>
                 case 'Zeffiro'
                     strQuestion = [strQuestion, ...
                         '<B>Zeffiro</B>:<BR>Call Zeffiro to create a tetrahedral mesh from the <B>BEM surfaces.<BR>' ...
-                        '<FONT COLOR="#707070"><I>Zeffiro is downloaded automatically as a plugin.</I></FONT><BR><BR>'];           end
+                        '<FONT COLOR="#707070"><I>Zeffiro is downloaded automatically as a plugin.</I></FONT><BR><BR>'];
+                case 'Gmsh'
+                    strQuestion = [strQuestion, ...
+                        '<B>Gmsh</B>:<BR>Generate a tetrahedral mesh from <B>nested BEM surfaces</B> using gmsh.<BR>' ...
+                        '<FONT COLOR="#707070"><I>Gmsh is downloaded automatically as a plugin.</I></FONT><BR><BR>'];
+            end
         end
         % Ask the user to select a method
         res = java_dialog('question', strQuestion, 'FEM mesh generation method', [], FemMethods, DefMethod);
@@ -1465,6 +1494,11 @@ function ComputeInteractive(iSubject, iMris, BemFiles) %#ok<DEFNU>
             return
         end
         OPTIONS.Method = lower(res);
+    end
+    % Gmsh: options are set in a dedicated window
+    if strcmpi(OPTIONS.Method, 'gmsh')
+        process_fem_mesh_gmsh('ComputeInteractive', iSubject, BemFiles);
+        return;
     end
 
     % Other options: Switch depending on the method
