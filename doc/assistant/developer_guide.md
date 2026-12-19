@@ -129,6 +129,7 @@ A skill is a folder with a file `SKILL.md`. The AI always sees its description, 
 - The copied folders contain the file `copied_by_brainstorm.txt`. Only these folders are replaced or deleted: the ones added by hand are never modified.
 - Same name: the skill of Brainstorm is used. `bst_skills('Install')` refuses a name that already exists.
 - A skill can contain programs, or instructions that the user does not want: `bst_skills('Add')` always displays its text and the list of its files before copying it. Keep this step.
+- The user explanation is section 9 of `assistant_help.txt`. The menu **Skills > What are skills?** displays only this section (`bst_skills('Help')`): its title must start with `SKILLS`.
 - `AGENTS.md` also lists the guides, by topic: without this list, a small model rarely opens them.
 
 ## Messages exchanged by the chat

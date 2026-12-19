@@ -12,8 +12,9 @@ analysis, or let it write and run code for you.
   6. Your data
   7. Common problems
   8. Limitations
-  9. Additional information: what is included in Brainstorm?
- 10. Plan and future development
+  9. Skills: guides for the assistant
+ 10. Additional information: what is included in Brainstorm?
+ 11. Plan and future development
 
 
 1. QUICK START
@@ -129,37 +130,13 @@ Using the chat:
                  Brainstorm process": check the result carefully, the method of a paper can be misread
   Two windows    Move the assistant to a separate window (larger, or on another screen). To move it back:
                  click again, or close the separate window. The conversation is not interrupted
-  Arrow menu     System terminal, workspace folder, skills (see below), program to use ("Program: ...",
+  Arrow menu     System terminal, workspace folder, skills (section 9), program to use ("Program: ...",
                  or "Install: ..." for the programs that are not installed), user guide
 
 You can write the next message while the assistant is working: it is sent after the current answer.
 The chat stays available while Brainstorm is computing.
 
-Skills (guides for the assistant):
-  A skill is a short guide that the assistant opens by itself when your question needs it. You have nothing to
-  do. To be sure that it is used, name it in your message: "Use the skill brainstorm-sources".
-  The skills work in the Chat and in the Terminal. They are included in Brainstorm:
-    brainstorm-scripting      Find the functions, write scripts, check the results
-    brainstorm-data-safety    What can delete or replace your data
-    brainstorm-preprocessing  Filters, artifacts, epochs, averages
-    brainstorm-sources        Head models, noise covariance, sources
-    brainstorm-seeg           MRI, CT, implantation, position of the contacts
-  To read them: arrow menu > Skills. This is a first version, not reviewed by experts yet: check the advice
-  with the tutorials.
-
-  To add your own skill (for example the analysis steps of your lab):
-    1. Create a folder. Its name can contain only lowercase letters, numbers and dashes. Example: my-lab-eeg
-    2. Create a text file SKILL.md in this folder. It starts with these four lines, then your instructions:
-         ---
-         name: my-lab-eeg
-         description: Analysis steps of our lab for EEG. Use it for all the EEG recordings.
-         ---
-    3. Arrow menu > Skills > "Add a skill...", and select the folder
-    4. Click on "+" to start a new conversation
-  You can also ask the assistant to write this file for you.
-  Add only the skills of people you trust: the assistant follows their instructions, and they can contain
-  programs. Brainstorm displays the text before adding it: read it. Do not write patient data in a skill.
-  To modify or delete your skills: arrow menu > Skills > "Open the folder of my skills".
+The assistant also has guides for Brainstorm, called skills: see section 9.
 
 
 4. CONNECT TO BRAINSTORM
@@ -291,8 +268,72 @@ The assistant opens in a separate terminal window
   - Gemini CLI and Copilot CLI: tested only with a simulated program, not with the real programs yet.
 
 
-9. ADDITIONAL INFORMATION: WHAT IS INCLUDED IN BRAINSTORM?
-==========================================================
+9. SKILLS: GUIDES FOR THE ASSISTANT
+===================================
+What is a skill?
+  A short text written for the assistant: the recommended steps for a topic, the common mistakes, and how to
+  check the result. The assistant is a general AI model: the skills teach it how to work with Brainstorm.
+  A skill is not a program and does not change Brainstorm. It does not train the AI model.
+
+How does it work?
+  1. When the assistant starts, Brainstorm gives it the list of the skills, with one description for each.
+  2. You ask a question, as usual. You have nothing to select.
+  3. If a description corresponds to your question, the assistant opens this skill and reads it. The chat
+     displays "Use the skill: ...", or "Read SKILL.md", in the list of its actions.
+  4. It answers, or writes a script, with the advice of the skill and the code of Brainstorm.
+
+  Example: "I placed 8 electrodes by hand, can I run GARDEL?"
+  The assistant opens brainstorm-seeg, and warns you that GARDEL deletes these electrodes.
+
+  To be sure that a skill is used, name it: "Use the skill brainstorm-sources to check this script".
+  The skills work in the Chat and in the Terminal, connected to Brainstorm or not. Reading a skill normally
+  does not need your approval. For the other actions, nothing changes: see section 5.
+
+Which skills are included?
+  Name                     | The assistant opens it for
+  -------------------------+----------------------------------------------------------------
+  brainstorm-scripting     | Writing or checking a script, finding a function or a tutorial
+  brainstorm-data-safety   | Anything that can delete or replace your data
+  brainstorm-preprocessing | Filters, artifacts, SSP, ICA, epochs, averages
+  brainstorm-sources       | Head models, noise covariance, sources, dipoles
+  brainstorm-seeg          | MRI, CT, implantation, position of the contacts
+
+  To read them: arrow menu > Skills, and click on a name.
+  This is a first version, not reviewed by experts yet: the assistant can still be wrong. Check its advice
+  with the tutorials.
+
+How to add your own skill?
+  Example: the analysis steps of your lab.
+  1. Create a folder. Its name can contain only lowercase letters, numbers and dashes: my-lab-eeg
+  2. In this folder, create a text file with the name SKILL.md:
+
+       ---
+       name: my-lab-eeg
+       description: Analysis steps of our lab for EEG. Use it for all the EEG recordings.
+       ---
+       1. Notch filter at 60 Hz, then high-pass filter at 0.5 Hz.
+       2. Mark the bad channels, then use the average reference.
+       3. Epochs from -200 ms to 800 ms. Ask me before rejecting a trial.
+
+     The first four lines are required. The name is the same as the folder. The description says when to use
+     the skill: the assistant reads only this line to decide if it opens the skill.
+  3. Arrow menu > Skills > "Add a skill...", and select the folder. Brainstorm displays the text: read it,
+     then confirm.
+  4. Click on "+" to start a new conversation: the skill is available.
+
+  You can also ask the assistant to write the file for you: "Write a skill with the steps we just did".
+  To modify or delete your skills: arrow menu > Skills > "Open the folder of my skills". The changes are used
+  in the next conversation. The skills included in Brainstorm cannot be modified there.
+
+Is it safe?
+  - Add only the skills of people you trust: the assistant follows their instructions, and they can contain
+    programs.
+  - Do not write patient data in a skill: its text is sent to the provider of the assistant, like your
+    messages (except with a local model).
+
+
+10. ADDITIONAL INFORMATION: WHAT IS INCLUDED IN BRAINSTORM?
+===========================================================
                              | Included in Brainstorm?
   ---------------------------+--------------------------------------------------------------
   Chat                       | Yes
@@ -320,7 +361,7 @@ Is it safe?
     approval first: read the code before approving (see sections 5 and 6).
 
 
-10. PLAN AND FUTURE DEVELOPMENT
+11. PLAN AND FUTURE DEVELOPMENT
 ===============================
 The assistant uses a general AI model. It receives instructions about Brainstorm and can read its source code,
 but it is not trained for Brainstorm, and it does not train itself on your work.

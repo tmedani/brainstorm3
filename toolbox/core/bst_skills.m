@@ -6,6 +6,7 @@ function varargout = bst_skills(varargin)
 %         errMsg = bst_skills('Install', SkillDir, WorkDir) % Add the skill of a folder to the skills of the user, without asking
 %                  bst_skills('Add')                   % Ask for a folder, show its contents, and add it if the user agrees
 %                  bst_skills('AddMenu', jMenu)        % Create the menu "Skills" of the Assistant tab
+%                  bst_skills('Help')                  % Display the section "Skills" of the user guide
 %        errList = bst_skills('Check')                 % For the developers: find the functions, processes and options named in the skills that do not exist
 %
 % A skill is a folder with a text file SKILL.md: a header (name, description), then the instructions. It can contain other files.
@@ -189,8 +190,22 @@ function AddMenu(jMenu) %#ok<DEFNU>
         end
     end
     jSub.addSeparator();
+    gui_component('MenuItem', jSub, [], 'What are skills?', IconLoader.ICON_EDIT, 'How they work, and how to write your own', @(h,ev)bst_call(@Help));
     gui_component('MenuItem', jSub, [], 'Add a skill...', IconLoader.ICON_FOLDER_NEW, 'Give the assistant a guide written by you or your lab', @(h,ev)bst_call(@Add));
     gui_component('MenuItem', jSub, [], 'Open the folder of my skills', IconLoader.ICON_FOLDER_OPEN, 'To modify or delete the skills that you added', @(h,ev)bst_which(bst_fullfile(WorkDir, 'skills'), 'explorer'));
+end
+
+
+%% ===== HELP =====
+function Help()
+    HelpFile = bst_fullfile(bst_get('BrainstormDocDir'), 'assistant', 'assistant_help.txt');
+    % Section of the user guide, until the title of the next one
+    txt = regexp(strrep(ReadFile(HelpFile), char(13), ''), '\n\d+\. (SKILLS.*?)\n+\d+\. [A-Z ]{4}', 'tokens', 'once');
+    if ~isempty(txt)
+        view_text(txt{1}, 'Brainstorm assistant: Skills');
+    else
+        view_text(HelpFile, 'Brainstorm assistant: User guide', 1);
+    end
 end
 
 
