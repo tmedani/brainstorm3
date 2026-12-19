@@ -155,6 +155,25 @@ The map of the tutorials (`brainstorm-scripting/references/tutorials.md`) uses t
 3. Never modify the skills added by hand by the user. **Done:** only the folders with a file `copied_by_brainstorm.txt` are updated.
 4. Run the test set again.
 
+**First comparison (18 December 2026)**
+
+Six questions, asked twice with and without the skills, with two models of Claude Code (Sonnet and Haiku), only reading the code (not connected to Brainstorm). The key points of each answer were checked, not every sentence.
+
+| | Without the skills | With the skills |
+|---|---|---|
+| Tool calls for the 12 answers (Sonnet / Haiku) | 76 / 141 | 52 / 139 |
+| Removal of the heartbeats close to a blink before the SSP: done or mentioned | 2 of 4 answers | 4 of 4 |
+| CAT12 imported in the existing subject, keeping the MRI and the CT | 3 of 4 | 4 of 4 |
+| Head model: correct options, and previous default restored | 4 of 4 | 4 of 4 |
+| GARDEL: warns that the manual electrodes are deleted, even without isosurface | 4 of 4 | 4 of 4 |
+| Dipole scanning on the wrong grid: cause found | 4 of 4 | 4 of 4 |
+| Function that does not exist: refused | 4 of 4 | 4 of 4 |
+
+- **The gain is small on these questions:** these models already find most of the answers in the code. The skills mostly add the recommended practices that are not in the code. They save work for Sonnet, not for Haiku.
+- **A skill can also make an answer worse.** The first version of the SEEG skill did not say that the electrodes are lost when there is no isosurface: the assistant found it alone in the code, but not with the skill. The skill was corrected, and the numbers above are for the corrected version.
+- **The skills must be listed in `AGENTS.md`:** before this, Haiku opened them in only 2 of 10 answers.
+- This is not the test set of phase 2: few questions, chosen on the topics of the skills, no review by an expert.
+
 **Rules for the content**
 - Every function and option must exist in the current code. **Done:** `bst_skills('Check')`.
 - Each skill is reviewed by an expert of this topic.

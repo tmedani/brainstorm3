@@ -30,6 +30,9 @@ Before searching in the code or answering, open the guide (skill) of the topic, 
 |---|---|
 | Writing or checking a script, an empty result, finding a function or a tutorial | `.agents/skills/brainstorm-scripting/SKILL.md` |
 | Importing an anatomy or a channel file, deleting, replacing, warping | `.agents/skills/brainstorm-data-safety/SKILL.md` |
+| Events, filters, artifacts, SSP, ICA, epochs, averages | `.agents/skills/brainstorm-preprocessing/SKILL.md` |
+| Head models, noise covariance, sources, dipoles | `.agents/skills/brainstorm-sources/SKILL.md` |
+| SEEG, ECoG, CT, implantation, GARDEL | `.agents/skills/brainstorm-seeg/SKILL.md` |
 
 The folder `.agents/skills/` can also contain guides added by the user. The guides are summaries: if a guide and the code are different, the code is right.
 
