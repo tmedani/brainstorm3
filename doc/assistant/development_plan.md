@@ -143,14 +143,11 @@ A **skill** is a folder with a text file `SKILL.md`: a short description, then i
 | `brainstorm-sources` | Head models, noise covariance, inverse methods, and how to check them |
 | `brainstorm-seeg` | MRI, CT, implantation, position of the contacts |
 
-**Starting point:** the personal skill `brainstorm-mcp` of Takfarinas Medani (about 8000 words). To adapt:
+**Status:** first version of the five skills written. None of them has been reviewed by an expert yet: see the table in [skills/README.md](skills/README.md).
 
-| Keep | Remove |
-|---|---|
-| Verified function calls, calls that delete data or open dialogs, head models, SEEG workflow, map of the tutorials | Paths of his computer, names of his projects, computation times of his computer |
-| | Everything about starting other Matlab sessions (`matlab -batch`, parallel agents): **forbidden** in the assistant, it can corrupt the database of the user |
+They are general: no name, path, project or data of a real user, and nothing about starting other Matlab sessions (**forbidden** in the assistant, it can corrupt the database of the user).
 
-The map of the tutorials is partly adapted from the project [OSA](https://github.com/OpenScience-Collective/osa): check its license and cite it, or write a new one.
+The map of the tutorials (`brainstorm-scripting/references/tutorials.md`) uses the list of pages that the Brainstorm team provided to the project [OSA](https://github.com/OpenScience-Collective/osa): it can be published with Brainstorm.
 
 **Development**
 1. Write the skills in `doc/assistant/skills/<name>/SKILL.md`, so that they follow the version of Brainstorm.

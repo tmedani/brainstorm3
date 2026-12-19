@@ -26,6 +26,11 @@ Brainstorm is installed in: `@@BRAINSTORM_HOME@@` (version @@BRAINSTORM_VERSION@
 ## First step: open the guide of the topic
 Before searching in the code or answering, open the guide (skill) of the topic, with your skill tool or by reading the file in this workspace. Several guides can be needed.
 
+| Question about | File to read |
+|---|---|
+| Writing or checking a script, an empty result, finding a function or a tutorial | `.agents/skills/brainstorm-scripting/SKILL.md` |
+| Importing an anatomy or a channel file, deleting, replacing, warping | `.agents/skills/brainstorm-data-safety/SKILL.md` |
+
 The folder `.agents/skills/` can also contain guides added by the user. The guides are summaries: if a guide and the code are different, the code is right.
 
 ## Main rule: use the existing Brainstorm functions

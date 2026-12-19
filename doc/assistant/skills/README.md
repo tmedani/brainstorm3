@@ -4,6 +4,8 @@ Each folder is a **skill**: a guide that the assistant opens only when the quest
 
 | Skill | Content | Reviewed by an expert |
 |---|---|---|
+| `brainstorm-scripting` | Find the functions, structure of a script, check the results | Not yet |
+| `brainstorm-data-safety` | Calls that delete or replace data, calls that open a dialog window | Not yet |
 
 ## Add or modify a skill
 1. Create the folder `brainstorm-<topic>/` with a file `SKILL.md`. The header contains the `name` (same as the folder: lowercase letters, numbers and dashes) and the `description`. The assistant always sees the description, and uses it to decide when to open the skill: write what the skill contains **and when to use it**.
