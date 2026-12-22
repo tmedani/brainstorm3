@@ -8,7 +8,7 @@ import { call, quit, restart } from '../api/connection';
 import { toList } from '../api/decode';
 import type { MenuItem } from '../api/types';
 import { run, unloadAll } from '../state/actions';
-import { useStore } from '../state/store';
+import { getState, setState, useStore } from '../state/store';
 import { toggleTheme, useTheme } from '../state/theme';
 import { Icon } from '../text/Icon';
 import { Menu, type Place } from './Menu';
@@ -42,9 +42,23 @@ export function MenuBar() {
 
   const show = (index: number) => {
     const i = (index + MENUS.length) % MENUS.length;
-    const box = bar.current!.querySelectorAll('.menubar-button')[i]!.getBoundingClientRect();
+    const box = bar.current!.querySelectorAll('nav .menubar-button')[i]!.getBoundingClientRect();
     const items = call<{ items: MenuItem[] }>('menu.main', { name: MENUS[i] }).then((r) => addPageItems(MENUS[i]!, toList(r.items)));
     setOpen({ index: i, place: { x: box.left, y: box.bottom + 2 }, items });
+  };
+
+  const showLayout = () => {
+    const box = bar.current!.querySelector('.is-layout')!.getBoundingClientRect();
+    const { active, maximized } = getState();
+    const isFull = maximized !== null;
+    setOpen(open?.index === -1 ? null : {
+      index: -1,
+      place: { x: box.left, y: box.bottom + 2 },
+      items: Promise.resolve<MenuItem[]>([
+        { kind: 'check', isRadio: true, text: 'Tiled', icon: 'iconLayoutTile', checked: !isFull, run: () => setState({ maximized: null }) },
+        { kind: 'check', isRadio: true, text: 'Full area', icon: 'iconLayoutFullarea', checked: isFull, enabled: active !== null, run: () => setState({ maximized: active }) },
+      ]),
+    });
   };
 
   return (
@@ -71,10 +85,11 @@ export function MenuBar() {
       {isSlow && <div className="menubar-busy" role="status"><span className="spinner" />MATLAB is working</div>}
       <div className="toolbar">
         <button type="button" className="tool-button" title="Edit preferences: not available in the browser yet" disabled><Icon name="iconProperties" /></button>
+        <button type="button" className="tool-button menubar-button is-layout" onClick={showLayout} title="Window layout options" aria-label="Window layout options" aria-haspopup="menu"><Icon name="iconLayoutSelect" /></button>
         <button type="button" className="tool-button" onClick={toggleTheme} title={theme === 'light' ? 'Dark theme' : 'Light theme'} aria-label={theme === 'light' ? 'Dark theme' : 'Light theme'}>
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.3" /><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" /></svg>
         </button>
-        <button type="button" className="tool-button" onClick={() => void unloadAll()} title="Close all figures and clear memory" aria-label="Close all figures and clear memory"><Icon name="iconReset" /></button>
+        <button type="button" className="tool-button" onClick={() => void unloadAll()} title="Close all figures and clear memory" aria-label="Close all figures and clear memory"><Icon name="iconDelete" /></button>
       </div>
       {open && <Menu key={open.index} items={open.items} place={open.place} onClose={close} onLeft={() => show(open.index - 1)} onRight={() => show(open.index + 1)} />}
     </header>

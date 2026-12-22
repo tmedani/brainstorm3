@@ -44,6 +44,8 @@ export interface ProcessWindow {
   files: string[];
   processes: ProcessInfo[] | null;
   form: ProcessForm | null;
+  /** Values of the form, after an error */
+  values?: Record<string, unknown>;
 }
 
 export interface State {

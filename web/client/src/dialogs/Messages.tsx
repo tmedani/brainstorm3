@@ -18,14 +18,14 @@ export function Messages() {
     <>
       {notice && (
         <Dialog key={notice.id} title={plainText(notice.title)} className={`is-small is-${notice.level}`} onClose={() => closeNotice(notice.id)}
-          footer={<button type="button" className="button is-primary" autoFocus onClick={() => closeNotice(notice.id)}>OK</button>}>
+          footer={<button type="button" className="button is-primary" onClick={() => closeNotice(notice.id)}>OK</button>}>
           <p className="dialog-text"><Label text={notice.message} /></p>
           {notice.details && <details><summary>Details</summary><pre>{notice.details}</pre></details>}
         </Dialog>
       )}
       {text && !notice && (
         <Dialog title={text.title} className="text-dialog" onClose={() => setState({ text: null })}
-          footer={<button type="button" className="button is-primary" autoFocus onClick={() => setState({ text: null })}>Close</button>}>
+          footer={<button type="button" className="button is-primary" onClick={() => setState({ text: null })}>Close</button>}>
           <pre>{text.text}</pre>
         </Dialog>
       )}

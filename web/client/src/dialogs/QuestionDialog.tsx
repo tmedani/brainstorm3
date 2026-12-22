@@ -51,7 +51,7 @@ function SimpleQuestion({ question, onAnswer }: { question: Question; onAnswer: 
     const buttons = toList(question.buttons);
     return (
       <Dialog title={title} className="is-small" onClose={() => onAnswer(null)} footer={buttons.map((b) => (
-        <button key={b} type="button" className={`button${b === question.default ? ' is-primary' : ''}`} autoFocus={b === question.default} onClick={() => onAnswer(b)}>{b}</button>
+        <button key={b} type="button" className={`button${b === question.default ? ' is-primary' : ''}`} onClick={() => onAnswer(b)}>{b}</button>
       ))}>
         <p className="dialog-text"><Label text={question.message || labels.join('\n')} /></p>
       </Dialog>
@@ -78,7 +78,7 @@ function SimpleQuestion({ question, onAnswer }: { question: Question; onAnswer: 
         {type === 'input' && labels.map((label, i) => (
           <label key={i} className="dialog-field">
             <Label text={label} />
-            <input type="text" value={values[i]} autoFocus={i === 0} onFocus={(e) => e.target.select()} onChange={(e) => setValues(values.map((v, k) => (k === i ? e.target.value : v)))} />
+            <input type="text" value={values[i]} onFocus={(e) => e.target.select()} onChange={(e) => setValues(values.map((v, k) => (k === i ? e.target.value : v)))} />
           </label>
         ))}
         {type === 'checkbox' && choices.map((c, i) => (
@@ -88,13 +88,13 @@ function SimpleQuestion({ question, onAnswer }: { question: Question; onAnswer: 
           <label key={i} className="dialog-choice"><input type="radio" name="choice" checked={choice === i} onChange={() => setChoice(i)} /><span><Label text={c} /></span></label>
         ))}
         {type === 'combo' && (
-          <select value={choice} autoFocus onChange={(e) => setChoice(Number(e.target.value))}>
+          <select value={choice} onChange={(e) => setChoice(Number(e.target.value))}>
             {choices.map((c, i) => <option key={i} value={i}>{plainText(c)}</option>)}
           </select>
         )}
         {type === 'color' && <input type="color" aria-label="Color" value={color} onChange={(e) => setColor(e.target.value)} />}
         {type === 'hotkey' && (
-          <input type="text" readOnly autoFocus aria-label="Press a key" placeholder="Press a key" onKeyDown={(e) => {
+          <input type="text" readOnly aria-label="Press a key" placeholder="Press a key" onKeyDown={(e) => {
             if (['Tab', 'Escape', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
             e.preventDefault();
             onAnswer(e.key.toLowerCase());

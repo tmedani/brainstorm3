@@ -32,7 +32,7 @@ export function ProcessDialog() {
     }>
       <ProcessList processes={window.processes} current={window.form?.name} />
       <div className="process-form">
-        {window.form ? <Form key={window.form.name} form={window.form} />
+        {window.form ? <Form key={window.form.name} form={window.form} values={window.values} />
           : <p className="tab-note">Select the process to run on {window.files.length === 1 ? 'this file' : `these ${window.files.length} files`}.</p>}
       </div>
     </Dialog>
@@ -55,7 +55,7 @@ function ProcessList({ processes, current }: { processes: ProcessInfo[] | null; 
   }, [processes, search, isAll]);
   return (
     <div className="process-list">
-      <input type="search" placeholder="Search a process" aria-label="Search a process" autoFocus value={search} onChange={(e) => setSearch(e.target.value)} />
+      <input type="search" placeholder="Search a process" aria-label="Search a process" value={search} onChange={(e) => setSearch(e.target.value)} />
       <div className="process-names">
         {!processes && <p className="tab-note"><span className="spinner" />Reading the list…</p>}
         {processes && groups.length === 0 && <p className="tab-note">No process with this name.</p>}
@@ -73,9 +73,9 @@ function ProcessList({ processes, current }: { processes: ProcessInfo[] | null; 
   );
 }
 
-function Form({ form }: { form: ProcessForm }) {
+function Form({ form, values: lastValues }: { form: ProcessForm; values: OptionValues | undefined }) {
   const options = useMemo(() => toList(form.options), [form]);
-  const [values, setValues] = useState<OptionValues>(() => getValues(options));
+  const [values, setValues] = useState<OptionValues>(() => lastValues ?? getValues(options));
   const disabled = getDisabledClasses(options, values);
   const isSent = useRef(false);
   const set = (name: string, value: unknown) => setValues((v) => ({ ...v, [name]: value }));
@@ -170,7 +170,7 @@ function Option({ option: o, value, onChange }: { option: ProcessOption; value: 
       );
     }
     case 'button':
-      return <button type="button" className="button" disabled title="Not available in the browser yet">{value as string}</button>;
+      return <button type="button" className="button" disabled title="Not available in the browser yet"><Label text={o.comment} /></button>;
     default:
       return <p className="option-text">{comment} not available in the browser yet</p>;
   }

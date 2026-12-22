@@ -212,7 +212,7 @@ export function SurfaceFigure({ figure }: { figure: Figure }) {
     <div className="surface-figure" ref={box} tabIndex={-1} onKeyDown={onKeyDown}>
       <canvas ref={canvas} aria-label={`3D view: ${figure.title}`} onPointerDown={onPointerDown} onContextMenu={(e) => e.preventDefault()} />
       {isMap && !figure.isStatic && <div className="figure-time" ref={label} />}
-      {isMap && map && limits && map.displayColorbar && <Colorbar map={map} limits={limits} figure={figure} />}
+      {isMap && map && limits && map.displayColorbar && <Colorbar map={map} limits={limits} threshold={options.threshold} figure={figure} />}
       {!surface && !error && <div className="figure-wait"><span className="spinner" />Loading the surface…</div>}
       {error && <FigureError message={error} />}
       {menu && <Menu items={menu.items} place={menu.place} onClose={closeMenu} />}
@@ -220,15 +220,19 @@ export function SurfaceFigure({ figure }: { figure: Figure }) {
   );
 }
 
-function Colorbar({ map, limits, figure }: { map: Colormap; limits: Limits; figure: Figure }) {
+function Colorbar({ map, limits, threshold, figure }: { map: Colormap; limits: Limits; threshold: number; figure: Figure }) {
   const min = limits[0] * figure.factor;
   const max = limits[1] * figure.factor;
   const ticks = getTicks(min, max, 6);
+  // The values under this line are hidden
+  const isSymmetric = !map.isAbsoluteValues && min === -max;
+  const marks = threshold === 0 ? [] : isSymmetric ? [threshold * max, -threshold * max] : [min + threshold * (max - min)];
   return (
     <div className="colorbar" aria-label={`Colormap from ${min.toPrecision(3)} to ${max.toPrecision(3)} ${formatUnits(figure.units)}`}>
       <div className="colorbar-units">{formatUnits(figure.units)}</div>
       <div className="colorbar-scale">
         <div className="colorbar-colors" style={{ background: toGradient(map, 'to top') }} />
+        {marks.map((v) => <span key={v} className="colorbar-mark" style={{ bottom: `${(100 * (v - min)) / (max - min)}%` }} />)}
         {ticks.map((t) => <span key={t} className="colorbar-tick" style={{ bottom: `${(100 * (t - min)) / (max - min)}%` }}>{formatTick(t, ticks)}</span>)}
       </div>
     </div>

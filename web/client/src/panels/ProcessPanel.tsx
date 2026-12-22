@@ -42,7 +42,7 @@ export function ProcessPanel() {
           </button>
         ))}
         <span className="spacer" />
-        <button type="button" className="run-button" onClick={() => void openProcessWindow()} title="Start: select the process to run on these files">Run</button>
+        <button type="button" className="run-button" onClick={() => void openProcessWindow()} title="Start: select the process to run on these files">RUN</button>
       </div>
       <fieldset
         className={`group process-files${isOver ? ' is-over' : ''}`}

@@ -180,7 +180,8 @@ function nodes = GetNodes(ids)
     for i = 1:length(ids)
         iNode = find(strcmp(sIndex.ids, ids{i}), 1);
         if isempty(iNode)
-            GetTree().isChanged = true;
+            jTree = GetTree();
+            jTree.isChanged = true;
             error('BstWeb:NoNode', 'This item does not exist anymore in the database.');
         end
         nodes(i) = sIndex.nodes{iNode};
@@ -251,7 +252,8 @@ function Rename(id, newName) %#ok<DEFNU>
     CheckReadOnly();
     bst_call(@node_rename, node, newName);
     % The browser already shows the new name: read the real one
-    GetTree().isChanged = true;
+    jTree = GetTree();
+    jTree.isChanged = true;
 end
 
 function Delete(ids) %#ok<DEFNU>

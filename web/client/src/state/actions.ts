@@ -358,7 +358,7 @@ export async function selectProcess(name: string): Promise<void> {
   const window = getState().processWindow;
   if (!window) return;
   const form = await run(call<ProcessForm>('process.form', { process: name, files: window.files }), 'Pipeline editor');
-  if (form) setState((s) => (s.processWindow ? { processWindow: { ...s.processWindow, form } } : {}));
+  if (form) setState((s) => (s.processWindow ? { processWindow: { files: s.processWindow.files, processes: s.processWindow.processes, form } } : {}));
 }
 
 export async function runProcess(options: Record<string, unknown>): Promise<void> {
@@ -366,12 +366,11 @@ export async function runProcess(options: Record<string, unknown>): Promise<void
   if (!window?.form) return;
   const { name, comment } = window.form;
   setState({ processWindow: null });
-  const result = await run(call<ProcessResult>('process.run', { process: name, files: window.files, options }), comment);
-  if (!result) {
-    // The options are not lost
-    setState({ processWindow: window });
-    return;
-  }
+  const request = call<ProcessResult>('process.run', { process: name, files: window.files, options });
+  // Error: the options are not lost. The window is open before the message, to stay behind it.
+  request.catch(() => setState({ processWindow: { ...window, values: options } }));
+  const result = await run(request, comment);
+  if (!result) return;
   const errors = toList(result.errors);
   const warnings = toList(result.warnings);
   if (errors.length > 0) notify('error', comment, errors.join('\n'));

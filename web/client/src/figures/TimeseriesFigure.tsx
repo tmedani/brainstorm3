@@ -77,7 +77,9 @@ export function TimeseriesFigure({ figure }: { figure: Figure }) {
 
   // Field power for the time line
   useEffect(() => {
-    if (isActive && signals?.power && signals.nTime > 2) {
+    const { overview } = getState();
+    const isShown = isActive || overview === null || overview.figureId === figure.id;
+    if (isShown && signals?.power && signals.nTime > 2) {
       setState({ overview: { figureId: figure.id, start: signals.timeStart, stop: signals.timeStop, power: signals.power } });
     }
   }, [isActive, signals, figure.id]);

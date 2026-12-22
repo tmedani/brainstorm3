@@ -245,6 +245,12 @@ function Row({ row, index, isSelected, isEditing, onClick, onMenu, onDragStart }
 function NameEditor({ node }: { node: TreeNode }) {
   const [name, setName] = useState(node.name);
   const isDone = useRef(false);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // Without any movement of the tree
+    input.current!.focus({ preventScroll: true });
+    input.current!.select();
+  }, []);
   const finish = (isSaved: boolean) => {
     if (isDone.current) return;
     isDone.current = true;
@@ -254,8 +260,7 @@ function NameEditor({ node }: { node: TreeNode }) {
   };
   return (
     <input
-      className="tree-editor" value={name} autoFocus aria-label="New name"
-      onFocus={(e) => e.target.select()}
+      className="tree-editor" value={name} ref={input} aria-label="New name"
       onChange={(e) => setName(e.target.value)}
       onBlur={() => finish(true)}
       onClick={(e) => e.stopPropagation()}

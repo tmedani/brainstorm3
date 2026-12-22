@@ -17,7 +17,9 @@
   --blue: #0d52cc;
   --blue-text: #ffffff;
   --selection: #dbe7fa;
+  --blue-soft: #7da0dc;
   --hover: #eef2f8;
+  --track: #e4e7ed;
   --time: #e5202b;
   --green: #0a7d32;
   --navy: #34506f;
@@ -45,7 +47,9 @@ html[data-theme='dark'] {
   --blue: #6ea3ff;
   --blue-text: #0e1a2e;
   --selection: #2c4468;
+  --blue-soft: #4a6da3;
   --hover: #303843;
+  --track: #161a20;
   --time: #ff5059;
   --green: #5fce85;
   --shadow: 0 8px 28px rgb(0 0 0 / 50%), 0 1px 3px rgb(0 0 0 / 40%);
@@ -114,10 +118,24 @@ ul {
   flex: 1;
 }
 
+/* Text of Brainstorm: one block for each line, also when it is empty */
+.label-line {
+  display: block;
+  min-height: 1lh;
+}
+
+.label-muted {
+  color: var(--muted);
+}
+
 .icon {
   display: block;
   width: 16px;
   height: 16px;
+}
+
+html[data-theme='dark'] .icon.is-dark {
+  filter: brightness(1.75);
 }
 
 input[type='text'],
@@ -512,7 +530,9 @@ a.button:hover {
 }
 
 .tree-row.is-selected {
+  border-radius: 4px;
   background: var(--selection);
+  box-shadow: inset 0 0 0 1px var(--blue-soft);
 }
 
 .tree-content {
@@ -683,14 +703,16 @@ a.button:hover {
 
 .tabs {
   display: flex;
-  gap: 1px;
+  padding: 1px;
+  border-radius: 7px;
+  background: var(--track);
 }
 
 .tabs button {
-  padding: 3px 9px;
+  flex: 1 1 auto;
+  padding: 2px 8px;
   border: 1px solid transparent;
-  border-bottom: 0;
-  border-radius: 4px 4px 0 0;
+  border-radius: 6px;
   background: none;
   color: var(--muted);
 }
@@ -700,13 +722,14 @@ a.button:hover {
 }
 
 .tabs [aria-selected='true'] {
-  position: relative;
-  z-index: 1;
-  margin-bottom: -1px;
-  border-color: var(--border);
+  border-color: var(--border-strong);
   background: var(--surface);
-  color: var(--text);
+  color: var(--blue);
   font-weight: 600;
+}
+
+.tabs .tab-add {
+  flex: 0 0 auto;
 }
 
 .tabs button:disabled {
@@ -719,11 +742,8 @@ a.button:hover {
   flex-direction: column;
   gap: 6px;
   min-height: 0;
-  padding: 6px;
+  padding: 6px 0 0;
   overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: 0 4px 4px 4px;
-  background: var(--surface);
 }
 
 .tab-toolbar {
@@ -960,15 +980,9 @@ input[type='range']::-moz-range-thumb {
   grid-column: 2;
 }
 
-.process-tabs .tabs button {
-  border-top: 0;
-  border-bottom: 1px solid transparent;
-  border-radius: 0 0 4px 4px;
-}
-
-.process-tabs .tabs [aria-selected='true'] {
-  margin: -1px 0 0;
-  border-color: var(--border);
+.process-tabs .tabs {
+  width: fit-content;
+  margin-top: 4px;
 }
 
 /* ===== FIGURES ===== */
@@ -1217,6 +1231,14 @@ input[type='range']::-moz-range-thumb {
   border: 1px solid #8a8f98;
 }
 
+.colorbar-mark {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: #fff;
+}
+
 .colorbar-tick {
   position: absolute;
   left: 18px;
@@ -1255,7 +1277,7 @@ input[type='range']::-moz-range-thumb {
   position: relative;
   flex: 1;
   height: 46px;
-  margin-right: 10px;
+  margin-right: 26px;
   touch-action: none;
   user-select: none;
 }
@@ -1295,7 +1317,7 @@ input[type='range']::-moz-range-thumb {
 .timeline-unit {
   position: absolute;
   top: 31px;
-  right: -10px;
+  right: -22px;
   color: var(--muted);
   font-size: 12px;
   line-height: 14px;

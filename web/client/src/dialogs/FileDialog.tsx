@@ -77,7 +77,7 @@ export function FileDialog({ question, onAnswer }: { question: Question; onAnswe
         {folder?.entries.length === 0 && <p className="process-empty">This folder is empty.</p>}
       </div>
       <div className="file-options">
-        {question.isSave && <label>Name:<input type="text" value={name} autoFocus onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && canValidate && validate()} /></label>}
+        {question.isSave && <label>Name:<input type="text" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && canValidate && validate()} /></label>}
         {filters.length > 1 && (
           <label>Format:<select value={iFilter} onChange={(e) => setFilter(Number(e.target.value))}>{filters.map((f, i) => <option key={i} value={i + 1}>{f}</option>)}</select></label>
         )}

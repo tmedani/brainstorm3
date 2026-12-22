@@ -19,6 +19,8 @@ export function Dialog({ title, onClose, children, className = '', footer }: Dia
   useEffect(() => {
     const element = ref.current!;
     if (!element.open) element.showModal();
+    // The first field, or the main button: not the cross
+    element.querySelector<HTMLElement>('.dialog-content :is(input, select):enabled, footer .is-primary:enabled')?.focus();
     return () => element.close();
   }, []);
   return (

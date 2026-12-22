@@ -388,6 +388,12 @@ function ViewSurfaceData(iDS, SurfaceFile, OverlayFile, Modality, isNewFigure) %
         sFig.title = [Modality '/3D: ' figName];
     end
     sFig = AddSurfaceOptions(sFig, sSurf);
+    % Default display of the cortex: same as in view_surface_data.m
+    if strcmpi(sSurf.Name, 'Cortex')
+        sDefault = bst_get('DefaultSurfaceDisplay');
+        sFig.showSulci = logical(sDefault.SurfShowSulci);
+        sFig.smooth    = sDefault.SurfSmoothValue;
+    end
     % Colormap and units: same rules as in panel_surface.m
     if ~isempty(sRes.ColormapType)
         sFig.colormapType = sRes.ColormapType;
@@ -436,7 +442,6 @@ end
 function sFig = AddSurfaceOptions(sFig, sSurf)
     sDefault = bst_get('DefaultSurfaceDisplay');
     sTess    = db_template('TessInfo');
-    isCortex = strcmpi(sSurf.Name, 'Cortex');
     sFig.surfaceType   = sSurf.Name;
     sFig.nVertices     = size(sSurf.Vertices, 1);
     sFig.nFaces        = size(sSurf.Faces, 1);
@@ -445,8 +450,8 @@ function sFig = AddSurfaceOptions(sFig, sSurf)
     if ~isempty(sSurf.Color)
         sFig.anatomyColor = [0.75 * sSurf.Color(1,:); sSurf.Color(1,:)];
     end
-    sFig.showSulci     = isCortex && logical(sDefault.SurfShowSulci);
-    sFig.smooth        = double(isCortex) * sDefault.SurfSmoothValue;
+    sFig.showSulci     = logical(sTess.SurfShowSulci);
+    sFig.smooth        = sTess.SurfSmoothValue;
     sFig.dataThreshold = sDefault.DataThreshold;
     sFig.dataAlpha     = sDefault.DataAlpha;
     sFig.dataMinMax    = [];
