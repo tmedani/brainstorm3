@@ -180,7 +180,7 @@ function TreeView() {
       onScroll={(e) => setView({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {rows.length === 0 && <p className="tree-empty">This database is empty. The creation of a protocol is not available in the browser yet: create it with the desktop version.</p>}
+      {rows.length === 0 && <p className="tree-empty">This database is empty. Create a protocol with the menu File &gt; New protocol.</p>}
       <div style={{ height: rows.length * ROW_HEIGHT, position: 'relative' }}>
         {rows.slice(first, last).map((row, i) => (
           <Row
