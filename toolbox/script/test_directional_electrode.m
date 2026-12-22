@@ -190,6 +190,7 @@ function AllTests = GetTestList()
     AllTests = [AllTests, {'place_convention', 'place_oblique', 'place_roll', 'place_frame', 'place_inputs', 'place_structures'}];
     AllTests = [AllTests, {'shaft_closed', 'shaft_cone', 'shaft_position', 'shaft_inputs'}];
     AllTests = [AllTests, {'db_add', 'db_second_electrode', 'db_existing_file', 'db_refuse', 'db_no_partial_add', 'db_shared_channel', 'db_default_anat'}];
+    AllTests = [AllTests, {'process_add', 'process_refdir', 'process_errors'}];
 end
 
 
@@ -676,6 +677,103 @@ function test_db_default_anat(ctx)
     assert(any(~cellfun(@isempty, strfind(Info.Warnings, 'default anatomy'))), 'Default anatomy: warning expected.');
     sDefSubject = bst_get('Subject', 0);
     assert(~any(strncmp({sDefSubject.Surface.Comment}, 'shaft_', 6)), 'A shaft surface was added to the default anatomy.');
+end
+
+
+%% ===== TEST: PROCESS =====
+% Process "Add directional depth electrode" (millimeters) gives the same contacts as PlaceContacts (meters)
+function test_process_add(ctx)
+    mm = 1e-3;
+    sModel = GetTestModel();
+    ModelFile = bst_fullfile(ctx.TestDir, 'model_process.json');
+    channel_directional('SaveModel', ModelFile, sModel);
+    [sSubject, iSubject] = db_add_subject('Sub10', [], 0, 0);
+    sOut = bst_process('CallProcess', 'process_channel_directional', [], [], ...
+        'subjectname', 'Sub10', ...
+        'condition',   'Implantation', ...
+        'modelfile',   {ModelFile, 'DIRECTIONAL'}, ...
+        'elecname',    'B', ...
+        'tip',         [12, -20, 35], ...
+        'entry',       [40, -55, 70], ...
+        'roll',        30, ...
+        'refdir',      1, ...
+        'addshaft',    1);
+    assert(~isempty(sOut), 'The process returned an error.');
+    sStudy = bst_get('StudyWithCondition', 'Sub10/Implantation');
+    assert(~isempty(sStudy) && ~isempty(sStudy.Channel), 'Folder or channel file not created.');
+    ChannelMat = in_bst_channel(sStudy.Channel(1).FileName);
+    Channel = channel_directional('PlaceContacts', sModel, [12; -20; 35]*mm, [40; -55; 70]*mm, 30, struct('ElecName', 'B'));
+    assert(isequal({ChannelMat.Channel.Name}, {Channel.Name}), 'Wrong channel names.');
+    assert(max(max(abs([ChannelMat.Channel.Loc] - [Channel.Loc]))) < 1e-15, 'Contact positions different from PlaceContacts.');
+    sSubject = bst_get('Subject', iSubject);
+    assert(length(sSubject.Surface) == 1, 'Shaft surface not added.');
+    % Second electrode in the same folder, without shaft
+    sOut = bst_process('CallProcess', 'process_channel_directional', [], [], ...
+        'subjectname', 'Sub10', ...
+        'condition',   'Implantation', ...
+        'modelfile',   {ModelFile, 'DIRECTIONAL'}, ...
+        'elecname',    'C', ...
+        'tip',         [-10, 5, 30], ...
+        'entry',       [-30, 10, 60], ...
+        'roll',        0, ...
+        'addshaft',    0);
+    assert(~isempty(sOut), 'The process returned an error (second electrode).');
+    ChannelMat = in_bst_channel(sStudy.Channel(1).FileName);
+    assert((length(ChannelMat.Channel) == 24) && (length(ChannelMat.IntraElectrodes) == 2), 'Second electrode not added.');
+    sSubject = bst_get('Subject', iSubject);
+    assert(length(sSubject.Surface) == 1, 'Option addshaft=0 not applied.');
+end
+
+
+%% ===== TEST: PROCESS, REFERENCE DIRECTION =====
+% Option "Angle 0": superior (+z) gives the same contacts as PlaceContacts with RefDir = [0;0;1]
+function test_process_refdir(ctx)
+    mm = 1e-3;
+    sModel = GetTestModel();
+    ModelFile = bst_fullfile(ctx.TestDir, 'model_refdir.json');
+    channel_directional('SaveModel', ModelFile, sModel);
+    db_add_subject('Sub11', [], 0, 0);
+    sOut = bst_process('CallProcess', 'process_channel_directional', [], [], ...
+        'subjectname', 'Sub11', 'condition', 'Implantation', 'modelfile', {ModelFile, 'DIRECTIONAL'}, 'elecname', 'B', ...
+        'tip', [12, -20, 35], 'entry', [40, -55, 70], 'roll', 0, 'refdir', 3, 'addshaft', 0);
+    assert(~isempty(sOut), 'The process returned an error.');
+    sStudy = bst_get('StudyWithCondition', 'Sub11/Implantation');
+    ChannelMat = in_bst_channel(sStudy.Channel(1).FileName);
+    Channel = channel_directional('PlaceContacts', sModel, [12; -20; 35]*mm, [40; -55; 70]*mm, 0, struct('RefDir', [0;0;1]));
+    assert(max(max(abs([ChannelMat.Channel.Loc] - [Channel.Loc]))) < 1e-15, 'Option refdir=superior not applied.');
+end
+
+
+%% ===== TEST: PROCESS ERRORS =====
+% Errors are reported, nothing is added, no folder is created
+function test_process_errors(ctx)
+    ModelFile = bst_fullfile(ctx.TestDir, 'model_process_errors.json');
+    channel_directional('SaveModel', ModelFile, GetTestModel());
+    db_add_subject('Sub12', [], 0, 0);
+    Args = {'subjectname', 'Sub12', 'condition', 'Implantation', 'modelfile', {ModelFile, 'DIRECTIONAL'}, ...
+            'elecname', 'B', 'tip', [12, -20, 35], 'entry', [40, -55, 70], 'roll', 0, 'refdir', 1, 'addshaft', 0};
+    % Subject does not exist
+    ArgsBad = Args;  ArgsBad{2} = 'SubjectNotFound';
+    sOut = bst_process('CallProcess', 'process_channel_directional', [], [], ArgsBad{:});
+    assert(isempty(sOut) && isempty(bst_get('Subject', 'SubjectNotFound')), 'Subject not found: error expected.');
+    % Model file does not exist, tip = entry, empty name: no folder created
+    ArgsBad = Args;  ArgsBad{6} = {bst_fullfile(ctx.TestDir, 'missing.json'), 'DIRECTIONAL'};
+    sOut = bst_process('CallProcess', 'process_channel_directional', [], [], ArgsBad{:});
+    assert(isempty(sOut) && isempty(bst_get('StudyWithCondition', 'Sub12/Implantation')), 'Missing model file: error expected, no folder created.');
+    ArgsBad = Args;  ArgsBad{12} = [12, -20, 35];
+    sOut = bst_process('CallProcess', 'process_channel_directional', [], [], ArgsBad{:});
+    assert(isempty(sOut) && isempty(bst_get('StudyWithCondition', 'Sub12/Implantation')), 'Tip = entry: error expected, no folder created.');
+    ArgsBad = Args;  ArgsBad{8} = '  ';
+    sOut = bst_process('CallProcess', 'process_channel_directional', [], [], ArgsBad{:});
+    assert(isempty(sOut) && isempty(bst_get('StudyWithCondition', 'Sub12/Implantation')), 'Empty name: error expected, no folder created.');
+    % Same electrode twice: second call refused
+    sOut = bst_process('CallProcess', 'process_channel_directional', [], [], Args{:});
+    assert(~isempty(sOut), 'First call: no error expected.');
+    sOut = bst_process('CallProcess', 'process_channel_directional', [], [], Args{:});
+    assert(isempty(sOut), 'Same electrode name: error expected.');
+    sStudy = bst_get('StudyWithCondition', 'Sub12/Implantation');
+    ChannelMat = in_bst_channel(sStudy.Channel(1).FileName);
+    assert(length(ChannelMat.Channel) == 12, 'The channel file changed after a refused call.');
 end
 
 
