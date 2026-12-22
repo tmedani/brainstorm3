@@ -1,0 +1,12 @@
+{
+  "name": "brainstorm-web-gateway",
+  "description": "Connects the web page of Brainstorm with MATLAB",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/main.js",
+    "test": "node --test test/gateway.test.js"
+  }
+}

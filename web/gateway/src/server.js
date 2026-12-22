@@ -1,0 +1,221 @@
+// This file is part of the Brainstorm software: https://neuroimage.usc.edu/brainstorm
+// Copyright (c) University of Southern California & McGill University
+// Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
+// Authors: Takfarinas Medani, 2026
+
+import { randomBytes } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import { toBody } from './messages.js';
+import { isSameSecret } from './matlab.js';
+
+const MAX_REQUEST = 4 * 1024 * 1024;
+const OPEN_DELAY = 2 * 60 * 1000;
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.json': 'application/json; charset=utf-8',
+  '.woff2': 'font/woff2',
+};
+const SECURITY_HEADERS = {
+  'Content-Security-Policy':
+    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+};
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/**
+ * HTTP server for the page. Only the programs of this computer can connect to it, and only with the key.
+ *
+ * @param {object} options
+ * @param {import('./matlab.js').Matlab} options.matlab
+ * @param {string} options.key        Secret of this session
+ * @param {string[]} options.commands Commands that the page can call
+ * @param {string} options.pageDir    Folder of the page
+ * @param {() => void} options.onQuit
+ */
+export function createServer({ matlab, key, commands, pageDir, onQuit }) {
+  const known = new Set(commands);
+  const pages = new Set();
+  const root = path.resolve(pageDir);
+  let openCode = null;
+
+  const server = http.createServer(async (req, res) => {
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
+    try {
+      checkSender(req, server.address().port);
+      const { pathname } = new URL(req.url, 'http://localhost');
+      if (pathname === '/api/open') {
+        requireMethod(req, 'POST');
+        const { code } = await readJson(req);
+        if (openCode === null || Date.now() > openCode.end || !isSameSecret(code, openCode.value)) {
+          throw new HttpError(401, 'This link was already used, or it is too old. Start Brainstorm again.');
+        }
+        openCode = null;
+        sendJson(res, { key });
+      } else if (pathname.startsWith('/api/')) {
+        if (!isSameSecret(req.headers['x-brainstorm-key'] ?? '', key)) {
+          throw new HttpError(401, 'The key of this page is not valid. Start Brainstorm again.');
+        }
+        await handleApi(req, res, pathname);
+      } else {
+        await sendFile(req, res, pathname);
+      }
+    } catch (err) {
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      const status = err instanceof HttpError ? err.status : 500;
+      if (status === 500) console.error(err);
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, error: { message: err.message, identifier: '' } }));
+    }
+  });
+
+  // ===== API =====
+  async function handleApi(req, res, pathname) {
+    if (pathname === '/api/events') {
+      requireMethod(req, 'GET');
+      res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' });
+      for (const event of matlab.getSnapshot()) res.write(JSON.stringify(event) + '\n');
+      pages.add(res);
+      res.on('close', () => pages.delete(res));
+      return;
+    }
+    requireMethod(req, 'POST');
+    const body = await readJson(req);
+    switch (pathname) {
+      case '/api/call':
+        await handleCall(res, body);
+        return;
+      case '/api/answer':
+        sendJson(res, { ok: matlab.answer(body.id, body.answer ?? null) });
+        return;
+      case '/api/restart':
+        await matlab.quit();
+        await matlab.start();
+        sendJson(res, { ok: true });
+        return;
+      case '/api/quit':
+        sendJson(res, { ok: true });
+        onQuit();
+        return;
+      default:
+        throw new HttpError(404, 'Unknown address.');
+    }
+  }
+
+  async function handleCall(res, { command, params }) {
+    if (!known.has(command)) throw new HttpError(400, `Unknown command: ${command}`);
+    let answer;
+    let binary;
+    try {
+      const out = await matlab.call(command, params);
+      answer = { ok: true, result: out.result };
+      binary = out.binary;
+    } catch (err) {
+      answer = { ok: false, error: { message: err.message, identifier: err.identifier ?? '' } };
+    }
+    const body = toBody(answer, binary);
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': body.length, 'Cache-Control': 'no-store' });
+    res.end(body);
+  }
+
+  // ===== PAGE =====
+  async function sendFile(req, res, pathname) {
+    requireMethod(req, 'GET');
+    let name;
+    try {
+      name = decodeURIComponent(pathname);
+    } catch {
+      throw new HttpError(400, 'Address not valid.');
+    }
+    const file = path.resolve(root, '.' + (name === '/' ? '/index.html' : name));
+    if (!file.startsWith(root + path.sep) || name.includes('\0')) throw new HttpError(404, 'File not found.');
+    const info = await stat(file).catch(() => null);
+    if (!info?.isFile()) throw new HttpError(404, 'File not found.');
+    const isVersioned = name.startsWith('/assets/');
+    res.writeHead(200, {
+      'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream',
+      'Content-Length': info.size,
+      'Cache-Control': isVersioned ? 'max-age=31536000, immutable' : 'no-cache',
+    });
+    createReadStream(file).on('error', () => res.destroy()).pipe(res);
+  }
+
+  function sendEvent(event) {
+    const line = JSON.stringify(event) + '\n';
+    for (const res of pages) res.write(line);
+  }
+  matlab.on('event', sendEvent);
+  // Keeps the connection open, and detects the pages that were closed
+  const timer = setInterval(() => sendEvent({ event: 'ping' }), 15000);
+  timer.unref();
+  server.on('close', () => {
+    clearInterval(timer);
+    matlab.off('event', sendEvent);
+  });
+  server.countPages = () => pages.size;
+  /**
+   * Code that gives the key only once. The other users of the computer can read the address of the page
+   * in the list of programs, when the web browser starts: the key itself must not be there.
+   */
+  server.createOpenCode = () => {
+    openCode = { value: randomBytes(24).toString('hex'), end: Date.now() + OPEN_DELAY };
+    return openCode.value;
+  };
+  return server;
+}
+
+/** Refuses the requests of other web sites (DNS rebinding, cross-site requests). */
+function checkSender(req, port) {
+  const names = [`127.0.0.1:${port}`, `localhost:${port}`];
+  if (!names.includes(req.headers.host)) throw new HttpError(403, 'Address not accepted.');
+  const { origin } = req.headers;
+  if (origin !== undefined && !names.some((name) => origin === `http://${name}`)) {
+    throw new HttpError(403, 'This web site cannot use Brainstorm.');
+  }
+}
+
+function requireMethod(req, method) {
+  if (req.method !== method) throw new HttpError(405, 'Method not accepted.');
+}
+
+async function readJson(req) {
+  if (!(req.headers['content-type'] ?? '').startsWith('application/json')) throw new HttpError(415, 'JSON expected.');
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of req) {
+    length += chunk.length;
+    if (length > MAX_REQUEST) throw new HttpError(413, 'Request too large.');
+    chunks.push(chunk);
+  }
+  try {
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    if (body === null || typeof body !== 'object') throw new Error();
+    return body;
+  } catch {
+    throw new HttpError(400, 'JSON not valid.');
+  }
+}
+
+function sendJson(res, value) {
+  res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(value));
+}
