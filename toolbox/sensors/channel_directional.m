@@ -8,6 +8,7 @@ function varargout = channel_directional(varargin)
 %         [Channel, sElec, Info] = channel_directional('PlaceContacts', sModel, Tip, Entry, Roll, OPTIONS)
 %         [u, e1, e2, Info]      = channel_directional('GetFrame', Tip, Entry, RefDir)
 %         sSurf     = channel_directional('CreateShaft', sModel, Tip, Entry, OPTIONS)
+%         [ChannelFile, ShaftFile, Info] = channel_directional('AddToStudy', iStudy, sModel, Tip, Entry, Roll, OPTIONS)
 %
 % DESCRIPTION:
 %    The electrode models of the iEEG panel (panel_ieeg>GetElectrodeModels) are rows of ring contacts,
@@ -70,6 +71,17 @@ function varargout = channel_directional(varargin)
 %    the model origin to the entry (or ShaftLength), flat top, and a flat tip or a cone tip below the origin.
 %    It can be used as a surface of a FEM mesh.
 %    OPTIONS: ElecName ('A'), RefDir ([1;0;0]), ShaftLength (|Entry-Tip|), NSides (32 facets around the axis)
+%
+% DATABASE (AddToStudy):
+%    Add the contacts and the IntraElectrodes entry to the channel file of study iStudy (created if needed),
+%    and the shaft surface to the anatomy of the subject (if OPTIONS.AddShaft=1, default).
+%    - The channels already in the study are kept, and an existing channel file keeps its name.
+%    - Refused, before any file is written: a channel, a group or an electrode with the same name (case is
+%      ignored), a study that contains recordings, a channel file shared by several folders (subject option
+%      "default channel file"), a channel file with SSP projectors.
+%    - Subject that uses the default anatomy: contacts added, shaft surface not added (warning in Info).
+%    OPTIONS: options of PlaceContacts and CreateShaft, AddShaft (1). Default color: next color of the
+%    iEEG panel.
 
 % @=============================================================================
 % This function is part of the Brainstorm software:
@@ -485,6 +497,131 @@ function [Vertices, Faces] = TessShaft(R, L, nSides, TipLength)
     % Tip: fan around the center (flat) or around the apex of the cone
     Vertices(end+1,:) = [0, 0, -TipLength];
     Faces = [Faces; iNext, iSide, repmat(size(Vertices,1), nSides, 1)];
+end
+
+
+%% ===== ADD TO STUDY =====
+% Add a directional electrode to the channel file of a study, and its shaft to the anatomy of the subject
+% All the checks are done before the first file is written
+function [ChannelFile, ShaftFile, Info] = AddToStudy(iStudy, sModel, Tip, Entry, Roll, OPTIONS)
+    if (nargin < 6) || isempty(OPTIONS)
+        OPTIONS = struct();
+    end
+    if (nargin < 5) || isempty(Roll)
+        Roll = 0;
+    end
+    if ~isfield(OPTIONS, 'AddShaft') || isempty(OPTIONS.AddShaft)
+        OPTIONS.AddShaft = 1;
+    end
+    if ~isfield(OPTIONS, 'ElecName') || isempty(OPTIONS.ElecName)
+        OPTIONS.ElecName = 'A';
+    end
+    if ischar(sModel)
+        sModel = ReadModel(sModel);
+    else
+        sModel = CheckModel(sModel);
+    end
+    ChannelFile = '';
+    ShaftFile = '';
+    % ===== CHECK STUDY =====
+    sStudy = bst_get('Study', iStudy);
+    if isempty(sStudy)
+        error(sprintf('Study #%d does not exist.', iStudy));
+    end
+    if ~isempty(sStudy.Data)
+        error(['Study "' sStudy.Name '" contains recordings: add the electrode before importing the recordings, or in another folder.']);
+    end
+    % Channel file shared by several folders: the channel file of this folder is not used
+    [tmp, iChanStudy] = bst_get('ChannelForStudy', iStudy);
+    if ~isequal(iChanStudy, iStudy)
+        error(['The subject of study "' sStudy.Name '" uses a channel file shared by all its folders: ' ...
+               'directional electrodes need one channel file per folder (subject properties > channel file).']);
+    end
+    % Get the existing channel file, or create a new one
+    isNewFile = isempty(sStudy.Channel);
+    if ~isNewFile
+        ChannelMat = in_bst_channel(sStudy.Channel(1).FileName);
+    else
+        ChannelMat = db_template('channelmat');
+        ChannelMat.Comment = sModel.Type;
+    end
+    if isfield(ChannelMat, 'Projector') && ~isempty(ChannelMat.Projector)
+        error('The channel file of this study contains SSP projectors: they would not match the new channels.');
+    end
+    if ~isfield(ChannelMat, 'IntraElectrodes') || isempty(ChannelMat.IntraElectrodes)
+        ChannelMat.IntraElectrodes = repmat(db_template('intraelectrode'), 1, 0);
+    end
+    % Check names (the iEEG panel groups the contacts by name, ignoring the case)
+    if ~isempty(ChannelMat.IntraElectrodes) && any(strcmpi(OPTIONS.ElecName, {ChannelMat.IntraElectrodes.Name}))
+        error(['Electrode "' OPTIONS.ElecName '" already exists in this study: choose another name.']);
+    end
+    if ~isempty(ChannelMat.Channel) && any(strcmpi(OPTIONS.ElecName, {ChannelMat.Channel.Group}))
+        error(['Channels of group "' OPTIONS.ElecName '" already exist in this study: choose another electrode name.']);
+    end
+    % Default color: next color of the iEEG panel
+    if ~isfield(OPTIONS, 'Color') || isempty(OPTIONS.Color)
+        ColorTable = panel_ieeg('GetElectrodeColorTable');
+        OPTIONS.Color = ColorTable(mod(length(ChannelMat.IntraElectrodes), size(ColorTable,1)) + 1, :);
+    end
+    % ===== CONTACTS AND SHAFT =====
+    [Channel, sElec, Info] = PlaceContacts(sModel, Tip, Entry, Roll, OPTIONS);
+    if ~isempty(ChannelMat.Channel)
+        iExist = find(ismember(lower({Channel.Name}), lower({ChannelMat.Channel.Name})));
+        if ~isempty(iExist)
+            error(['Channel "' Channel(iExist(1)).Name '" already exists in this study: choose another electrode name.']);
+        end
+    end
+    if ~isempty(ChannelMat.IntraElectrodes) && ~isequal(sort(fieldnames(sElec)), sort(fieldnames(ChannelMat.IntraElectrodes)))
+        error('The electrodes of this channel file have other fields than db_template(''intraelectrode'').');
+    end
+    % Shaft surface: built before saving anything
+    sSurf = [];
+    iSubject = [];
+    if OPTIONS.AddShaft
+        [sSubject, iSubject] = bst_get('Subject', sStudy.BrainStormSubject);
+        if sSubject.UseDefaultAnat
+            Info.Warnings{end+1} = ['Subject "' sSubject.Name '" uses the default anatomy: the shaft surface is not added.'];
+            disp(['BST> channel_directional: ' Info.Warnings{end}]);
+        else
+            sSurf = CreateShaft(sModel, Tip, Entry, OPTIONS);
+        end
+    end
+    % ===== SAVE CHANNEL FILE =====
+    if ~isempty(ChannelMat.Channel)
+        ChannelMat.Channel = [ChannelMat.Channel, orderfields(Channel, ChannelMat.Channel(1))];
+    else
+        ChannelMat.Channel = Channel;
+    end
+    if ~isempty(ChannelMat.IntraElectrodes)
+        sElec = orderfields(sElec, ChannelMat.IntraElectrodes);
+    end
+    ChannelMat.IntraElectrodes = [ChannelMat.IntraElectrodes, sElec];
+    % History
+    ChannelMat = bst_history('add', ChannelMat, 'directional', sprintf(['Added electrode %s: model %s, %d contacts, tip [%1.2f %1.2f %1.2f] mm, ' ...
+        'entry [%1.2f %1.2f %1.2f] mm, roll %g deg, angle 0 from [%g;%g;%g]'], ...
+        OPTIONS.ElecName, GetModelName(sModel), length(Channel), 1000 * Tip(:), 1000 * Entry(:), Roll, Info.RefDirUsed));
+    if ~isempty(sModel.Status)
+        ChannelMat = bst_history('add', ChannelMat, 'directional', ['Model status: ' sModel.Status]);
+    end
+    if isNewFile
+        % New file: db_set_channel names it and adds the number of channels to the comment
+        ChannelFile = db_set_channel(iStudy, ChannelMat, 2, 0);
+    else
+        % Existing file: saved with the same name (all the previous channels are in ChannelMat)
+        ChannelFile = sStudy.Channel(1).FileName;
+        ChannelMat.Comment = sprintf('%s (%d)', str_remove_parenth(ChannelMat.Comment, '('), length(ChannelMat.Channel));
+        bst_save(file_fullpath(ChannelFile), ChannelMat, 'v7');
+        db_reload_studies(iStudy);
+    end
+    % ===== SAVE SHAFT =====
+    if ~isempty(sSurf)
+        try
+            ShaftFile = db_add(iSubject, sSurf);
+        catch e
+            error(['The contacts were saved in ' ChannelFile ', but the shaft surface could not be saved: ' e.message 10 ...
+                   'Create it with channel_directional(''CreateShaft'') and import it in the anatomy of the subject.']);
+        end
+    end
 end
 
 

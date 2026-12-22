@@ -189,6 +189,7 @@ function AllTests = GetTestList()
     AllTests = {'model_rules', 'model_check', 'model_files', 'model_json_example'};
     AllTests = [AllTests, {'place_convention', 'place_oblique', 'place_roll', 'place_frame', 'place_inputs', 'place_structures'}];
     AllTests = [AllTests, {'shaft_closed', 'shaft_cone', 'shaft_position', 'shaft_inputs'}];
+    AllTests = [AllTests, {'db_add', 'db_second_electrode', 'db_existing_file', 'db_refuse', 'db_no_partial_add', 'db_shared_channel', 'db_default_anat'}];
 end
 
 
@@ -510,6 +511,174 @@ function test_shaft_inputs(ctx)
 end
 
 
+%% ===== TEST: ADD TO DATABASE =====
+% New study: channel file and shaft surface saved, read again from the disk: nothing changed
+function test_db_add(ctx)
+    mm = 1e-3;
+    sModel = GetTestModel();
+    Tip = [12; -20; 35]*mm;
+    Entry = [40; -55; 70]*mm;
+    [iStudy, iSubject] = CreateStudy('Sub01', 'implantation');
+    [ChannelFile, ShaftFile, Info] = channel_directional('AddToStudy', iStudy, sModel, Tip, Entry, 30, struct('ElecName', 'B'));
+    [Channel, sElec] = channel_directional('PlaceContacts', sModel, Tip, Entry, 30, struct('ElecName', 'B'));
+    sSurf = channel_directional('CreateShaft', sModel, Tip, Entry, struct('ElecName', 'B'));
+    % Read again from the disk
+    db_reload_studies(iStudy);
+    db_reload_subjects(iSubject);
+    sStudy = bst_get('Study', iStudy);
+    assert(strcmp(file_win2unix(sStudy.Channel(1).FileName), file_win2unix(ChannelFile)), 'Channel file not registered in the study.');
+    ChannelMat = in_bst_channel(ChannelFile);
+    assert(isequal({ChannelMat.Channel.Name}, {Channel.Name}), 'Channel names or order changed.');
+    assert(max(max(abs([ChannelMat.Channel.Loc] - [Channel.Loc]))) < 1e-15, 'Contact positions changed.');
+    assert(max(max(abs([ChannelMat.Channel.Orient] - [Channel.Orient]))) < 1e-15, 'Contact normals changed.');
+    assert((length(ChannelMat.IntraElectrodes) == 1) && strcmp(ChannelMat.IntraElectrodes(1).Name, 'B') && isequal(ChannelMat.IntraElectrodes(1).Loc, sElec.Loc), ...
+        'IntraElectrodes not saved.');
+    assert(strcmp(ChannelMat.Comment, 'SEEG (12)'), ['Wrong comment of the channel file: ' ChannelMat.Comment]);
+    assert(~isempty(strfind(ChannelMat.History{end,3}, 'angle 0 from [1;0;0]')), 'The reference direction is not in the history.');
+    % Shaft surface
+    sSubject = bst_get('Subject', iSubject);
+    assert(any(strcmp(cellfun(@file_win2unix, {sSubject.Surface.FileName}, 'UniformOutput', 0), file_win2unix(ShaftFile))), 'Shaft surface not registered in the subject.');
+    sSurfRead = in_tess_bst(ShaftFile);
+    assert(isequal(sSurfRead.Faces, sSurf.Faces) && (max(abs(sSurfRead.Vertices(:) - sSurf.Vertices(:))) < 1e-15), 'Shaft surface changed.');
+end
+
+
+%% ===== TEST: SECOND ELECTRODE =====
+% Second electrode added to the same study: the first one is not changed
+function test_db_second_electrode(ctx)
+    mm = 1e-3;
+    sModel = GetTestModel();
+    [iStudy, iSubject] = CreateStudy('Sub02', 'implantation');
+    ChannelFile = channel_directional('AddToStudy', iStudy, sModel, [12; -20; 35]*mm, [40; -55; 70]*mm, 0, struct('ElecName', 'B'));
+    ChannelMat1 = in_bst_channel(ChannelFile);
+    ChannelFile2 = channel_directional('AddToStudy', iStudy, sModel, [-10; 5; 30]*mm, [-30; 10; 60]*mm, 0, struct('ElecName', 'C'));
+    assert(strcmp(ChannelFile, ChannelFile2), 'The second electrode must be saved in the same channel file.');
+    ChannelMat2 = in_bst_channel(ChannelFile);
+    assert(length(ChannelMat2.Channel) == 24, 'Expected 24 channels.');
+    assert(isequal(ChannelMat2.Channel(1:12), ChannelMat1.Channel), 'The channels of the first electrode changed.');
+    assert(isequal(ChannelMat2.IntraElectrodes(1), ChannelMat1.IntraElectrodes(1)), 'The first electrode changed.');
+    assert(strcmp(ChannelMat2.Comment, 'SEEG (24)'), ['Wrong comment of the channel file: ' ChannelMat2.Comment]);
+    % Colors of the iEEG panel, in order
+    ColorTable = panel_ieeg('GetElectrodeColorTable');
+    assert(isequal(ChannelMat2.IntraElectrodes(1).Color, ColorTable(1,:)) && isequal(ChannelMat2.IntraElectrodes(2).Color, ColorTable(2,:)), 'Wrong colors.');
+    % Two shaft surfaces
+    sSubject = bst_get('Subject', iSubject);
+    assert(length(sSubject.Surface) == 2, 'Expected two shaft surfaces.');
+end
+
+
+%% ===== TEST: EXISTING CHANNEL FILE =====
+% Channel file with another name than the one db_set_channel would give: same file updated, no second file
+function test_db_existing_file(ctx)
+    mm = 1e-3;
+    [iStudy, iSubject] = CreateStudy('Sub03', 'implantation');
+    sStudy = bst_get('Study', iStudy);
+    % Existing file with one EEG channel, saved with a custom name
+    ChannelMat = db_template('channelmat');
+    ChannelMat.Comment = 'Custom';
+    ChannelMat.Channel = db_template('channeldesc');
+    ChannelMat.Channel.Name = 'Cz';
+    ChannelMat.Channel.Type = 'EEG';
+    ChannelMat.Channel.Loc = [0; 0; 0.1];
+    StudyDir = bst_fileparts(file_fullpath(sStudy.FileName));
+    bst_save(bst_fullfile(StudyDir, 'channel_custom.mat'), ChannelMat, 'v7');
+    db_reload_studies(iStudy);
+    sStudy = bst_get('Study', iStudy);
+    OldFile = sStudy.Channel(1).FileName;
+    ChannelFile = channel_directional('AddToStudy', iStudy, GetTestModel(), [12; -20; 35]*mm, [40; -55; 70]*mm, 0, struct('ElecName', 'B', 'AddShaft', 0));
+    assert(strcmp(file_win2unix(ChannelFile), file_win2unix(OldFile)), 'The existing channel file must keep its name.');
+    ChannelFiles = dir(bst_fullfile(StudyDir, 'channel*.mat'));
+    assert(length(ChannelFiles) == 1, sprintf('Expected one channel file in the folder, found %d.', length(ChannelFiles)));
+    ChannelMat = in_bst_channel(ChannelFile);
+    assert((length(ChannelMat.Channel) == 13) && strcmp(ChannelMat.Channel(1).Name, 'Cz'), 'The existing channel was not kept.');
+    assert(strcmp(ChannelMat.Comment, 'Custom (13)'), ['Wrong comment of the channel file: ' ChannelMat.Comment]);
+end
+
+
+%% ===== TEST: REFUSED CASES =====
+% Same names (any case), study with recordings, SSP projectors: error, and the channel file is not changed
+function test_db_refuse(ctx)
+    mm = 1e-3;
+    sModel = GetTestModel();
+    Tip = [12; -20; 35]*mm;
+    Entry = [40; -55; 70]*mm;
+    iStudy = CreateStudy('Sub04', 'implantation');
+    ChannelFile = channel_directional('AddToStudy', iStudy, sModel, Tip, Entry, 0, struct('ElecName', 'B', 'AddShaft', 0));
+    ChannelMat = in_bst_channel(ChannelFile);
+    FileBefore = load(file_fullpath(ChannelFile));
+    AssertError(@() channel_directional('AddToStudy', iStudy, sModel, Tip, Entry, 0, struct('ElecName', 'B', 'AddShaft', 0)), 'Electrode "B" already exists');
+    AssertError(@() channel_directional('AddToStudy', iStudy, sModel, Tip, Entry, 0, struct('ElecName', 'b', 'AddShaft', 0)), 'Electrode "b" already exists');
+    % Channel "B1" exists, electrode "B" renamed "X" in the file (electrode and group of the channels)
+    ChannelMat.IntraElectrodes(1).Name = 'X';
+    [ChannelMat.Channel.Group] = deal('X');
+    bst_save(file_fullpath(ChannelFile), ChannelMat, 'v7');
+    AssertError(@() channel_directional('AddToStudy', iStudy, sModel, Tip, Entry, 0, struct('ElecName', 'b', 'AddShaft', 0)), 'Channel "b1" already exists');
+    FileBefore = load(file_fullpath(ChannelFile));
+    % SSP projectors
+    ChannelMatProj = ChannelMat;
+    ChannelMatProj.Projector = db_template('projector');
+    bst_save(file_fullpath(ChannelFile), ChannelMatProj, 'v7');
+    AssertError(@() channel_directional('AddToStudy', iStudy, sModel, Tip, Entry, 0, struct('ElecName', 'C', 'AddShaft', 0)), 'SSP projectors');
+    bst_save(file_fullpath(ChannelFile), ChannelMat, 'v7');
+    % Study with recordings and a channel file: refused, channel file not changed
+    iStudyData = CreateStudy('Sub04', 'recordings');
+    ChannelFileData = channel_directional('AddToStudy', iStudyData, sModel, Tip, Entry, 0, struct('ElecName', 'B', 'AddShaft', 0));
+    DataBefore = load(file_fullpath(ChannelFileData));
+    sData = db_template('datamat');
+    sData.F = zeros(12, 10);
+    sData.Time = (0:9) / 1000;
+    sData.ChannelFlag = ones(12, 1);
+    sData.Comment = 'test';
+    db_add(iStudyData, sData);
+    AssertError(@() channel_directional('AddToStudy', iStudyData, sModel, Tip, Entry, 0, struct('ElecName', 'C')), 'contains recordings');
+    assert(isequaln(DataBefore, load(file_fullpath(ChannelFileData))), 'The channel file of the study with recordings changed.');
+end
+
+
+%% ===== TEST: NO PARTIAL ADDITION =====
+% Invalid shaft options or invalid placement: error before any file is written
+function test_db_no_partial_add(ctx)
+    mm = 1e-3;
+    sModel = GetTestModel();
+    [iStudy, iSubject] = CreateStudy('Sub05', 'implantation');
+    AssertError(@() channel_directional('AddToStudy', iStudy, sModel, [12; -20; 35]*mm, [40; -55; 70]*mm, 0, struct('ElecName', 'B', 'NSides', 7)), 'NSides');
+    AssertError(@() channel_directional('AddToStudy', iStudy, sModel, [12; -20; 35]*mm, [40; -55; 70]*mm, NaN, struct('ElecName', 'B')), 'Roll must be a finite value');
+    AssertError(@() channel_directional('AddToStudy', iStudy, sModel, [12; -20; 35]*mm, [12; -20; 35]*mm, 0, struct('ElecName', 'B')), 'different points');
+    sStudy = bst_get('Study', iStudy);
+    sSubject = bst_get('Subject', iSubject);
+    assert(isempty(sStudy.Channel) && isempty(sSubject.Surface), 'A file was saved before the error.');
+    % The same call with valid options works
+    channel_directional('AddToStudy', iStudy, sModel, [12; -20; 35]*mm, [40; -55; 70]*mm, 0, struct('ElecName', 'B', 'NSides', 8));
+end
+
+
+%% ===== TEST: SHARED CHANNEL FILE =====
+% Subject with one channel file for all its folders: refused, no file written
+function test_db_shared_channel(ctx)
+    mm = 1e-3;
+    [sSubject, iSubject] = db_add_subject('Sub06', [], 0, 1);
+    iStudy = db_add_condition('Sub06', 'implantation', 0);
+    AssertError(@() channel_directional('AddToStudy', iStudy, GetTestModel(), [12; -20; 35]*mm, [40; -55; 70]*mm, 0, struct('ElecName', 'B')), 'shared by all its folders');
+    sStudy = bst_get('Study', iStudy);
+    [sDefStudy, iDefStudy] = bst_get('DefaultStudy', iSubject);
+    assert(isempty(sStudy.Channel) && (isempty(sDefStudy) || isempty(sDefStudy.Channel)), 'A channel file was saved.');
+end
+
+
+%% ===== TEST: DEFAULT ANATOMY =====
+% Subject with the default anatomy: contacts added, shaft surface not added, warning returned
+function test_db_default_anat(ctx)
+    mm = 1e-3;
+    db_add_subject('Sub07', [], 1, 0);
+    iStudy = db_add_condition('Sub07', 'implantation', 0);
+    [ChannelFile, ShaftFile, Info] = channel_directional('AddToStudy', iStudy, GetTestModel(), [12; -20; 35]*mm, [40; -55; 70]*mm, 0);
+    assert(~isempty(ChannelFile) && isempty(ShaftFile), 'Default anatomy: the shaft surface must not be added.');
+    assert(any(~cellfun(@isempty, strfind(Info.Warnings, 'default anatomy'))), 'Default anatomy: warning expected.');
+    sDefSubject = bst_get('Subject', 0);
+    assert(~any(strncmp({sDefSubject.Surface.Comment}, 'shaft_', 6)), 'A shaft surface was added to the default anatomy.');
+end
+
+
 %% ===== HELPERS =====
 % Small model: 4 columns every 90 degrees, 3 contacts per column, pitch 1 mm, odd columns 0.5 mm higher
 function sModel = GetTestModel()
@@ -551,4 +720,13 @@ function Vol = SignedVolume(sSurf)
     V = sSurf.Vertices;
     F = sSurf.Faces;
     Vol = sum(dot(V(F(:,1),:), cross(V(F(:,2),:), V(F(:,3),:), 2), 2)) / 6;
+end
+
+% New subject with its own anatomy, and a new folder
+function [iStudy, iSubject] = CreateStudy(SubjectName, Condition)
+    [sSubject, iSubject] = bst_get('Subject', SubjectName);
+    if isempty(sSubject)
+        [sSubject, iSubject] = db_add_subject(SubjectName, [], 0, 0);
+    end
+    iStudy = db_add_condition(SubjectName, Condition, 0);
 end
