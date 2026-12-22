@@ -21,6 +21,10 @@ function varargout = gui_theme(varargin)
 %      only the look-and-feel defaults (UIResource) are restyled.
 %    - Adapts to the look and feel used by Matlab (see GetPlatform): Linux (JGoodies Plastic),
 %      Windows (Windows L&F), macOS (Aqua: lighter theme that keeps the native macOS controls).
+%    - The style classes of brainstorm.jar (package org.brainstorm.style, source:
+%      https://github.com/brainstorm-tools/bst-java) paint the database tree, lists and toolbar buttons.
+%      They are off by default and turned on by the first call to this function when the theme is on,
+%      before the trees and lists are created. No effect with an older brainstorm.jar.
 %    - Turn the theme off: gui_theme('SetEnabled', 0), then restart Brainstorm (preference GuiTheme).
 %    - Best effort: styling errors are ignored and never stop the interface from being created; the
 %      components styled before an error keep their new style.
@@ -74,6 +78,24 @@ function isOn = IsEnabled()
         end
     catch
         isOn = 0;
+    end
+    % Java part of the theme (brainstorm.jar): same state. The first call comes from the menus of the main
+    % window (gui_component), before the trees and lists are created.
+    SyncJar(isOn);
+end
+
+% Turn the style classes of brainstorm.jar on or off (off by default in the jar; no effect with an older jar)
+function SyncJar(isOn)
+    persistent lastState;
+    if ~isempty(lastState) && (lastState == isOn)
+        return;
+    end
+    lastState = isOn;
+    try
+        if (exist('org.brainstorm.style.BstTheme', 'class') == 8)
+            org.brainstorm.style.BstTheme.setEnabled(logical(isOn));
+        end
+    catch
     end
 end
 

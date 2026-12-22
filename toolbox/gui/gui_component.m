@@ -242,3 +242,22 @@ end
 
 % Apply interface theme (style only)
 gui_theme('Component', jComp, compType);
+% Style: flat toolbar buttons and toggles painted by brainstorm.jar, when the interface theme is on.
+% No effect with an older jar (class missing) or on the macOS / Windows looks (native buttons kept).
+% Called on the Swing event thread, as it replaces the button UI delegate.
+if any(strcmpi(compType, {'toolbartoggle', 'toolbarbutton'})) && gui_theme('IsEnabled') && (exist('org.brainstorm.style.BstTheme', 'class') == 8)
+    try
+        if strcmpi(compType, 'toolbartoggle')
+            styleMethod = 'styleToolbarToggle';
+        else
+            styleMethod = 'styleToolbarButton';
+        end
+        if exist('javaMethodEDT', 'builtin')
+            javaMethodEDT(styleMethod, 'org.brainstorm.style.BstTheme', jComp);
+        else
+            javaMethod(styleMethod, 'org.brainstorm.style.BstTheme', jComp);
+        end
+    catch
+    end
+end
+
