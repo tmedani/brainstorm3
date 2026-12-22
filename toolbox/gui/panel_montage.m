@@ -733,6 +733,8 @@ function UpdateEditor(hFig)
         ctrl.jTextViewer.setText('This montage cannot be loaded for this dataset.');
     end
     % Force update of the display
+    % Apply interface theme (style only: the editor panel is added after the window is styled)
+    gui_theme('Panel', ctrl.jPanelRight);
     ctrl.jPanelRight.revalidate();
     ctrl.jPanelRight.repaint();
     % Close progress bar

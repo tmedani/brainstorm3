@@ -77,5 +77,7 @@ if ~isempty(title)
 else
     jPanel.setBorder([]);
 end
+% Apply interface theme (style only: panel background)
+gui_theme('Component', jPanel, 'panel');
 
 

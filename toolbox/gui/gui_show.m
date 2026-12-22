@@ -209,6 +209,8 @@ switch (contType)
         end
         % Add panel in the container
         jContainer.add(jPanelHandle);
+        % Apply interface theme in its container (style only)
+        gui_theme('Panel', jPanelHandle);
         % Returned variable
         panelContainer.type   = 'BrainstormPanel';
         panelContainer.handle = {contName};
