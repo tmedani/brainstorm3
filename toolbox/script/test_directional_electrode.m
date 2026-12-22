@@ -1,0 +1,325 @@
+function test_directional_electrode(TestDir, TestNames)
+% TEST_DIRECTIONAL_ELECTRODE: Tests of the directional depth electrodes (channel_directional).
+%
+% USAGE:  test_directional_electrode(TestDir, TestNames='all')
+%
+% INPUTS:
+%    - TestDir   : Folder where the tests create a new sub-folder "test_directional_<id>" for the test
+%                  database and the temporary files (deleted at the end of the run)
+%    - TestNames : Name or cell array of names of tests to run (without the "test_" prefix), or 'all'
+%
+% EXAMPLE (headless):
+%    Start Matlab in the brainstorm3 folder, then:
+%    matlab -batch "addpath('toolbox/script'); test_directional_electrode(fullfile(tempdir, 'bst_test_directional'), 'all')"
+
+% @=============================================================================
+% This function is part of the Brainstorm software:
+% https://neuroimage.usc.edu/brainstorm
+%
+% Copyright (c) University of Southern California & McGill University
+% This software is distributed under the terms of the GNU General Public License
+% as published by the Free Software Foundation. Further details on the GPLv3
+% license can be found at http://www.gnu.org/copyleft/gpl.html.
+%
+% FOR RESEARCH PURPOSES ONLY. THE SOFTWARE IS PROVIDED "AS IS," AND THE
+% UNIVERSITY OF SOUTHERN CALIFORNIA AND ITS COLLABORATORS DO NOT MAKE ANY
+% WARRANTY, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF
+% MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE, NOR DO THEY ASSUME ANY
+% LIABILITY OR RESPONSIBILITY FOR THE USE OF THIS SOFTWARE.
+%
+% For more information type "brainstorm license" at command prompt.
+% =============================================================================@
+%
+% Authors: Takfarinas Medani, 2026
+
+
+%% ===== PARSE INPUTS =====
+if (nargin < 1) || isempty(TestDir)
+    error('You must specify a test folder in input.');
+end
+if (nargin < 2) || isempty(TestNames)
+    TestNames = 'all';
+end
+% List of all the tests, in execution order
+AllTests = GetTestList();
+if ischar(TestNames) && strcmpi(TestNames, 'all')
+    TestNames = AllTests;
+elseif ischar(TestNames)
+    TestNames = {TestNames};
+end
+iUnknown = find(~ismember(TestNames, AllTests));
+if ~isempty(iUnknown)
+    error(['Unknown test(s): ' strjoin(TestNames(iUnknown), ', ')]);
+end
+
+%% ===== START BRAINSTORM =====
+% New folder (database and temporary files) and protocol name for each run: nothing else is modified or deleted
+if ~isdir(TestDir)
+    mkdir(TestDir);
+end
+BrainstormHomeDir = fileparts(fileparts(fileparts(which(mfilename))));
+RunDir = PrepareRunDir(TestDir);
+BrainstormDbDir = fullfile(RunDir, 'brainstorm_db');
+mkdir(BrainstormDbDir);
+[tmp, RunName] = fileparts(RunDir);
+ProtocolName = ['TestDirectional_' strrep(RunName, 'test_directional_', '')];
+% Start Brainstorm without GUI, if it is not already running
+% The user preferences (brainstorm.mat: database folder, list of protocols) are restored at the end
+% Use the copy of Brainstorm that contains this script, and add all its folders to the path
+addpath(BrainstormHomeDir);
+isStarted = ~brainstorm('status');
+UserDbFile = '';
+BackupDbFile = '';
+UserProtocol = '';
+if isStarted
+    brainstorm setpath;
+    UserDbFile = bst_fullfile(bst_get('BrainstormUserDir'), 'brainstorm.mat');
+    if file_exist(UserDbFile)
+        BackupDbFile = [tempname(TestDir) '_brainstorm_user_backup.mat'];
+        copyfile(UserDbFile, BackupDbFile, 'f');
+    end
+elseif (bst_get('iProtocol') > 0)
+    % Brainstorm already running: protocol selected by the user (by name: the list of protocols can change)
+    UserProtocol = bst_get('ProtocolInfo');
+    UserProtocol = UserProtocol.Comment;
+end
+% Cleanup at the end, even if the tests are interrupted
+cleanTests = onCleanup(@() CleanupTests(isStarted, ProtocolName, RunDir, UserProtocol, UserDbFile, BackupDbFile));
+if isStarted
+    bst_startup(BrainstormHomeDir, -1, BrainstormDbDir);
+end
+if ~isempty(bst_get('Protocol', ProtocolName))
+    error(['A protocol "' ProtocolName '" already exists.']);
+end
+gui_brainstorm('CreateProtocol', ProtocolName, 0, 0, BrainstormDbDir);
+
+%% ===== RUN TESTS =====
+ctx.TestDir = RunDir;
+ctx.DbDir = BrainstormDbDir;
+ctx.ProtocolName = ProtocolName;
+isFailed = false(1, length(TestNames));
+for iTest = 1:length(TestNames)
+    tStart = tic;
+    try
+        feval(['test_' TestNames{iTest}], ctx);
+        fprintf('PASS %s (%.1f s)\n', TestNames{iTest}, toc(tStart));
+    catch e
+        isFailed(iTest) = 1;
+        fprintf('FAIL %s: %s\n', TestNames{iTest}, e.message);
+        for iStack = 1:min(length(e.stack), 5)
+            fprintf('       at %s (line %d)\n', e.stack(iStack).name, e.stack(iStack).line);
+        end
+    end
+end
+fprintf('\ntest_directional_electrode: %d passed, %d failed\n', nnz(~isFailed), nnz(isFailed));
+if any(isFailed)
+    error('test_directional_electrode: %d test(s) failed: %s', nnz(isFailed), strjoin(TestNames(isFailed), ', '));
+end
+end
+
+
+%% ===== PREPARE FOLDER OF THE RUN =====
+% Creates a new empty folder TestDir/test_directional_<unique id> for the test database and the temporary files
+% Existing folders are never deleted
+function RunDir = PrepareRunDir(TestDir)
+    [tmp, UniqueId] = fileparts(tempname(TestDir));
+    RunDir = fullfile(TestDir, ['test_directional_' UniqueId]);
+    if isdir(RunDir)
+        error(['Folder already exists: ' RunDir]);
+    end
+    mkdir(RunDir);
+end
+
+%% ===== CLEANUP =====
+% Delete the test protocol (only if it is in the folder of the run) and the folder created by this run
+% Brainstorm started by the tests: stopped, preferences of the user restored
+% Brainstorm already running: the protocol of the user is selected again
+function CleanupTests(isStarted, ProtocolName, RunDir, UserProtocol, UserDbFile, BackupDbFile)
+    if brainstorm('status')
+        if IsRunProtocol(ProtocolName, RunDir)
+            gui_brainstorm('DeleteProtocol', ProtocolName);
+        end
+        if ~isempty(UserProtocol) && ~isempty(bst_get('Protocol', UserProtocol))
+            gui_brainstorm('SetCurrentProtocol', bst_get('Protocol', UserProtocol));
+        end
+    end
+    if isStarted
+        if brainstorm('status')
+            brainstorm stop;
+        end
+        if ~isempty(BackupDbFile)
+            copyfile(BackupDbFile, UserDbFile, 'f');
+            delete(BackupDbFile);
+        elseif file_exist(UserDbFile)
+            % First start of Brainstorm on this computer: no preferences to restore
+            delete(UserDbFile);
+        end
+    end
+    if isdir(RunDir)
+        rmdir(RunDir, 's');
+    end
+end
+
+%% ===== IS PROTOCOL OF THE RUN =====
+% Returns 1 if the protocol exists and its folders are in the folder of the run
+function isRun = IsRunProtocol(ProtocolName, RunDir)
+    global GlobalData;
+    isRun = 0;
+    iProtocol = bst_get('Protocol', ProtocolName);
+    if isempty(iProtocol)
+        return;
+    end
+    sProtocol = GlobalData.DataBase.ProtocolInfo(iProtocol);
+    RunDir = [GetCanonicalPath(RunDir) '/'];
+    if ispc
+        isRun = strncmpi(GetCanonicalPath(sProtocol.SUBJECTS), RunDir, length(RunDir)) && strncmpi(GetCanonicalPath(sProtocol.STUDIES), RunDir, length(RunDir));
+    else
+        isRun = strncmp(GetCanonicalPath(sProtocol.SUBJECTS), RunDir, length(RunDir)) && strncmp(GetCanonicalPath(sProtocol.STUDIES), RunDir, length(RunDir));
+    end
+end
+
+% Absolute path without "." or "..", with "/" separators
+function p = GetCanonicalPath(p)
+    p = file_win2unix(char(java.io.File(p).getCanonicalPath()));
+end
+
+
+%% ===== TEST LIST =====
+function AllTests = GetTestList()
+    AllTests = {'model_rules', 'model_check', 'model_files', 'model_json_example'};
+end
+
+
+%% ===== TEST: LAYOUT FROM RULES =====
+% 8 columns every 45 degrees, 16 contacts per column, pitch 0.5 mm, odd columns 0.25 mm higher
+function test_model_rules(ctx)
+    mm = 1e-3;
+    ColAngles = 0:45:315;
+    FirstZ = 1.75*mm + 0.25*mm * mod(0:7, 2);
+    sContacts = channel_directional('LayoutFromRules', ColAngles, FirstZ, 0.5*mm, 16);
+    assert(isequal(sContacts.Index, 1:128), 'Contacts must be numbered 1 to 128.');
+    % Contacts numbered column by column
+    for iCol = 1:8
+        iCont = (iCol-1)*16 + (1:16);
+        assert(all(sContacts.Angle_deg(iCont) == ColAngles(iCol)), sprintf('Wrong angle in column %d.', iCol));
+        assert(max(abs(sContacts.Z_m(iCont) - (FirstZ(iCol) + 0.5*mm*(0:15)))) < 1e-15, sprintf('Wrong axial positions in column %d.', iCol));
+    end
+    % Same first position for all the columns
+    sContacts = channel_directional('LayoutFromRules', [0 120 240], 1*mm, 2*mm, 3);
+    assert(isequal(sContacts.Z_m, repmat([1 3 5]*mm, 1, 3)), 'Scalar ColumnFirstZ: wrong axial positions.');
+    AssertError(@() channel_directional('LayoutFromRules', [0 90 180], [1 2]*mm, 1*mm, 2), 'one value per column');
+end
+
+
+%% ===== TEST: CHECK MODEL =====
+function test_model_check(ctx)
+    sModel = GetTestModel();
+    % Optional fields added with their default values
+    sCheck = channel_directional('CheckModel', sModel);
+    assert(strcmp(sCheck.TipShape, 'flat') && (sCheck.TipLength == 0) && strcmp(sCheck.Type, 'SEEG') && isempty(sCheck.ElecLength), ...
+        'Wrong default values of the optional fields.');
+    % Column vectors are converted to row vectors
+    sModel2 = sModel;
+    sModel2.Contacts.Z_m = sModel.Contacts.Z_m(:);
+    sCheck2 = channel_directional('CheckModel', sModel2);
+    assert(isequal(size(sCheck2.Contacts.Z_m), [1 length(sModel.Contacts.Index)]), 'Contacts.Z_m must be a row vector.');
+    % Model with one contact
+    sOne = sModel;
+    sOne.Contacts = struct('Index', 1, 'Angle_deg', 90, 'Z_m', 1e-3);
+    sOne = channel_directional('CheckModel', sOne);
+    assert(isequal(sOne.Contacts.Index, 1), 'Model with one contact refused.');
+    % Errors
+    sBad = rmfield(sModel, 'ContactRadius');
+    AssertError(@() channel_directional('CheckModel', sBad), 'missing fields: ContactRadius');
+    sBad = sModel;  sBad.ElecDiameter = -1;
+    AssertError(@() channel_directional('CheckModel', sBad), '"ElecDiameter" must be a positive value');
+    sBad = sModel;  sBad.Contacts.Z_m(end) = [];
+    AssertError(@() channel_directional('CheckModel', sBad), 'same length');
+    sBad = sModel;  sBad.Contacts = struct('Index', [1 2 3 4], 'Angle_deg', [0 90 180 270], 'Z_m', [1 2; 3 4]*1e-3);
+    AssertError(@() channel_directional('CheckModel', sBad), 'vectors of finite values');
+    sBad = sModel;  sBad.Contacts.Index(2) = sBad.Contacts.Index(1);
+    AssertError(@() channel_directional('CheckModel', sBad), 'different positive integers');
+    sBad = sModel;  sBad.Contacts.Angle_deg(3) = NaN;
+    AssertError(@() channel_directional('CheckModel', sBad), 'finite values');
+    sBad = sModel;  sBad.TipShape = 'sphere';
+    AssertError(@() channel_directional('CheckModel', sBad), '"flat" or "cone"');
+    sBad = sModel;  sBad.TipShape = 'cone';  sBad.TipLength = NaN;
+    AssertError(@() channel_directional('CheckModel', sBad), '"TipLength"');
+    sBad = sModel;  sBad.Type = 'ECOG';
+    AssertError(@() channel_directional('CheckModel', sBad), '"Type" must be "SEEG"');
+end
+
+
+%% ===== TEST: MODEL FILES =====
+% Save and read the model in .json and .mat files, in a folder with spaces: same contents
+function test_model_files(ctx)
+    sModel = channel_directional('CheckModel', GetTestModel());
+    sModel.Version = '1.0';
+    sModel.ElecLength = 0.01;
+    fExt = {'.json', '.mat'};
+    ModelDir = bst_fullfile(ctx.TestDir, 'model files');
+    mkdir(ModelDir);
+    for i = 1:length(fExt)
+        ModelFile = bst_fullfile(ModelDir, ['model test' fExt{i}]);
+        channel_directional('SaveModel', ModelFile, sModel);
+        sRead = channel_directional('ReadModel', ModelFile);
+        assert(isequal(sort(fieldnames(sRead)), sort(fieldnames(sModel))), ['Different fields after reading the ' fExt{i} ' file.']);
+        assert(strcmp(sRead.Model, sModel.Model) && strcmp(sRead.Version, sModel.Version) && strcmp(sRead.TipShape, sModel.TipShape), ...
+            ['Different text fields after reading the ' fExt{i} ' file.']);
+        assert(isequal(sRead.Contacts.Index, sModel.Contacts.Index), ['Different contact numbers after reading the ' fExt{i} ' file.']);
+        err = max(abs([sRead.Contacts.Z_m - sModel.Contacts.Z_m, sRead.ElecDiameter - sModel.ElecDiameter, sRead.ContactRadius - sModel.ContactRadius, sRead.ElecLength - sModel.ElecLength]));
+        assert(err < 1e-15, sprintf('Positions changed after reading the %s file: %g m', fExt{i}, err));
+        assert(max(abs(sRead.Contacts.Angle_deg - sModel.Contacts.Angle_deg)) < 1e-12, ['Angles changed after reading the ' fExt{i} ' file.']);
+    end
+    % Errors
+    AssertError(@() channel_directional('ReadModel', bst_fullfile(ctx.TestDir, 'missing.json')), 'file not found');
+    BadFile = bst_fullfile(ctx.TestDir, 'model_bad.mat');
+    NotModel = 1; %#ok<NASGU>
+    save(BadFile, 'NotModel');
+    AssertError(@() channel_directional('ReadModel', BadFile), 'no variable "Model"');
+end
+
+
+%% ===== TEST: JSON EXAMPLE OF THE DOCUMENTATION =====
+% File written by hand (the example of the header of channel_directional), not by SaveModel
+function test_model_json_example(ctx)
+    strJson = ['{"Model": "Example-9", "ElecDiameter": 0.0013, "ContactRadius": 0.00065, "ContactDiameter": 0.001,' 10 ...
+               ' "Contacts": {"Index": [1,2,3,4,5,6,7,8,9],' 10 ...
+               '              "Angle_deg": [0,120,240,0,120,240,0,120,240],' 10 ...
+               '              "Z_m": [0.001,0.001,0.001,0.003,0.003,0.003,0.005,0.005,0.005]}}'];
+    ModelFile = WriteText(bst_fullfile(ctx.TestDir, 'example9.json'), strJson);
+    sModel = channel_directional('ReadModel', ModelFile);
+    assert(strcmp(sModel.Model, 'Example-9') && (sModel.ElecDiameter == 0.0013) && (sModel.ContactRadius == 0.00065), 'Wrong sizes.');
+    assert(isequal(sModel.Contacts.Index, 1:9), 'Wrong contact numbers.');
+    assert(isequal(sModel.Contacts.Angle_deg, repmat([0 120 240], 1, 3)), 'Wrong angles.');
+    assert(isequal(sModel.Contacts.Z_m, [0.001 0.001 0.001 0.003 0.003 0.003 0.005 0.005 0.005]), 'Wrong axial positions.');
+end
+
+
+%% ===== HELPERS =====
+% Small model: 4 columns every 90 degrees, 3 contacts per column, pitch 1 mm, odd columns 0.5 mm higher
+function sModel = GetTestModel()
+    mm = 1e-3;
+    sModel.Model           = 'TestDirectional12';
+    sModel.ElecDiameter    = 0.8*mm;
+    sModel.ContactRadius   = 0.4*mm;
+    sModel.ContactDiameter = 0.12*mm;
+    sModel.Contacts        = channel_directional('LayoutFromRules', [0 90 180 270], [1 1.5 1 1.5]*mm, 1*mm, 3);
+end
+
+% Write a text file
+function FileName = WriteText(FileName, strText)
+    fid = fopen(FileName, 'w');
+    fwrite(fid, strText);
+    fclose(fid);
+end
+
+function AssertError(fcn, strExpected)
+    try
+        fcn();
+    catch e
+        assert(~isempty(strfind(e.message, strExpected)), ['Unexpected error message: ' e.message]);
+        return;
+    end
+    error(['No error raised (expected: "' strExpected '").']);
+end
