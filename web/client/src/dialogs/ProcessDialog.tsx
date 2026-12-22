@@ -10,7 +10,8 @@ import { runProcess, selectProcess } from '../state/actions';
 import { setState, useStore } from '../state/store';
 import { Label } from '../text/Label';
 import { Dialog } from './Dialog';
-import { getDisabledClasses, getValues, type OptionValues, type RangeValue } from './process_options';
+import { FileDialog } from './FileDialog';
+import { getDisabledClasses, getValues, type FileValue, type OptionValues, type RangeValue } from './process_options';
 
 const GROUPS = [
   { id: 'input', title: 'Input options' }, { id: 'process', title: 'Process options' }, { id: 'output', title: 'Output options' },
@@ -63,7 +64,7 @@ function ProcessList({ processes, current }: { processes: ProcessInfo[] | null; 
           <details key={group} open={search !== '' || list.some((p) => p.name === current) || undefined}>
             <summary>{group}</summary>
             {list.map((p) => (
-              <button key={p.name} type="button" className={p.isSeparator ? 'is-last' : ''} disabled={p.reason !== ''} title={p.reason || undefined} aria-current={p.name === current || undefined} onClick={() => void selectProcess(p.name)}>{p.comment}</button>
+              <button key={p.name} type="button" className={p.isSeparator ? 'is-last' : ''} disabled={p.reason !== ''} title={[p.reason, p.path].filter(Boolean).join('\n') || undefined} aria-current={p.name === current || undefined} onClick={() => void selectProcess(p.name)}>{p.comment}</button>
             ))}
           </details>
         ))}
@@ -122,7 +123,7 @@ function Option({ option: o, value, onChange }: { option: ProcessOption; value: 
     case 'textarea':
       return <label className="option-block">{comment}<textarea rows={8} spellCheck={false} value={value as string} onChange={(e) => onChange(e.target.value)} /></label>;
     case 'value':
-      return <label className="option-line">{comment}<input type="text" inputMode="decimal" className="is-number" value={value as string} onChange={(e) => onChange(e.target.value)} /><span>{getUnits(o)}</span></label>;
+      return <label className="option-line">{comment}<input type="text" inputMode="decimal" className="is-number" style={{ minWidth: `${Math.min(36, (value as string).length) + 2}ch` }} value={value as string} onChange={(e) => onChange(e.target.value)} /><span>{getUnits(o)}</span></label>;
     case 'range': {
       const range = value as RangeValue;
       return (
@@ -169,11 +170,38 @@ function Option({ option: o, value, onChange }: { option: ProcessOption; value: 
         </div>
       );
     }
+    case 'names':
+      return (
+        <label className="option-line">{comment}
+          <input type="text" className="is-long" list={`names-${o.name}`} value={value as string} onChange={(e) => onChange(e.target.value)} />
+          <datalist id={`names-${o.name}`}>{toList(o.choices).map((c) => <option key={c} value={c} />)}</datalist>
+        </label>
+      );
+    case 'file':
+      return <FileOption option={o} value={value as FileValue} onChange={onChange} />;
     case 'button':
       return <button type="button" className="button" disabled title="Not available in the browser yet"><Label text={o.comment} /></button>;
     default:
       return <p className="option-text">{comment} not available in the browser yet</p>;
   }
+}
+
+function FileOption({ option: o, value, onChange }: { option: ProcessOption; value: FileValue; onChange: (value: FileValue) => void }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const { files } = value;
+  return (
+    <div className="option-line" role="group" aria-label={o.comment}>
+      <span className="option-label"><Label text={o.comment} /></span>
+      <input type="text" className="is-long" readOnly aria-label="File" title={files.join('\n')} value={files.length > 1 ? `[${files.length} files]` : (files[0] ?? '')} />
+      <button type="button" className="button" aria-label="Browse" title="Browse" onClick={() => setIsOpen(true)}>…</button>
+      {isOpen && (
+        <FileDialog question={{ ...o.dialog!, iFilter: value.iFilter }} onAnswer={(answer) => {
+          setIsOpen(false);
+          if (answer) onChange({ files: toList(answer.files), iFilter: answer.iFilter });
+        }} />
+      )}
+    </div>
+  );
 }
 
 const getUnits = (o: ProcessOption) => ((o.units ?? '').trim() === 'list' || (o.units ?? '').trim() === 'optional' ? '' : (o.units ?? '').trim());

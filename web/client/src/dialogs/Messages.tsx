@@ -3,7 +3,7 @@
 // Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
 // Authors: Takfarinas Medani, 2026
 
-import { closeNotice } from '../state/actions';
+import { closeNotice } from '../state/messages';
 import { setState, useStore } from '../state/store';
 import { Label } from '../text/Label';
 import { plainText } from '../text/parse_label';
@@ -19,7 +19,8 @@ export function Messages() {
       {notice && (
         <Dialog key={notice.id} title={plainText(notice.title)} className={`is-small is-${notice.level}`} onClose={() => closeNotice(notice.id)}
           footer={<button type="button" className="button is-primary" onClick={() => closeNotice(notice.id)}>OK</button>}>
-          <p className="dialog-text"><Label text={notice.message} /></p>
+          {notice.message && <p className="dialog-text"><Label text={notice.message} /></p>}
+          {notice.link && <p className="dialog-text"><a href={notice.link} target="_blank" rel="noreferrer noopener">{notice.link}</a></p>}
           {notice.details && <details><summary>Details</summary><pre>{notice.details}</pre></details>}
         </Dialog>
       )}

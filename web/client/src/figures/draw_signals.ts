@@ -54,12 +54,12 @@ export interface PlotColors {
 
 const FONT = '12px "Source Sans 3 Variable", sans-serif';
 
-export function getAxes(s: Signals, options: SignalOptions, width: number, height: number, maxAbs: number): Axes {
+export function getAxes(s: Signals, options: SignalOptions, zoom: [number, number] | null, width: number, height: number, maxAbs: number): Axes {
   const left = options.isColumn ? 64 : 58;
   const top = 26;
   const w = Math.max(10, width - left - 40);
   const h = Math.max(10, height - top - 38);
-  const [t1, t2] = options.zoom ?? [s.timeStart, s.timeStop];
+  const [t1, t2] = zoom ?? [s.timeStart, s.timeStop];
   const sign = options.isFlipY ? -1 : 1;
   let getY: Axes['getY'];
   if (options.isColumn) {

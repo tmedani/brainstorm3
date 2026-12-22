@@ -76,6 +76,15 @@ const FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
+/** Position of the camera, in the coordinates of the subject: it can be copied to another figure. */
+export interface CameraView {
+  direction: Vector3;
+  up: Vector3;
+  target: Vector3;
+  /** Half of the smallest side of the figure, in meters */
+  half: number;
+}
+
 /** One surface, drawn with the graphics card. */
 export class SurfaceScene {
   private readonly renderer: WebGLRenderer;
@@ -272,6 +281,25 @@ export class SurfaceScene {
     this.draw();
   }
 
+  private getTarget(): Vector3 {
+    const right = this.up.clone().cross(this.direction);
+    return this.center.clone().addScaledVector(right, this.pan.x).addScaledVector(this.up, this.pan.y);
+  }
+
+  getCamera(): CameraView {
+    return { direction: this.direction.clone(), up: this.up.clone(), target: this.getTarget(), half: this.radius / this.zoom };
+  }
+
+  setCamera({ direction, up, target, half }: CameraView): void {
+    this.direction.copy(direction);
+    this.up.copy(up);
+    const move = target.clone().sub(this.center);
+    this.pan.x = move.dot(this.up.clone().cross(this.direction));
+    this.pan.y = move.dot(this.up);
+    this.zoom = this.radius / half;
+    this.draw();
+  }
+
   reset(): void {
     this.zoom = this.defaultZoom;
     this.setView('top');
@@ -303,8 +331,7 @@ export class SurfaceScene {
     const { camera } = this;
     Object.assign(camera, { left: -width, right: width, top: height, bottom: -height, near: 0.1 * this.radius, far: 20 * this.radius });
     camera.updateProjectionMatrix();
-    const right = this.up.clone().cross(this.direction);
-    const target = this.center.clone().addScaledVector(right, this.pan.x).addScaledVector(this.up, this.pan.y);
+    const target = this.getTarget();
     camera.position.copy(target).addScaledVector(this.direction, distance);
     camera.up.copy(this.up);
     camera.lookAt(target);

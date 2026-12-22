@@ -26,8 +26,6 @@ export interface SignalOptions {
   isColumn: boolean;
   isFlipY: boolean;
   gain: number;
-  /** Part of the time axis that is visible, null: everything */
-  zoom: [number, number] | null;
 }
 
 export interface Notice {
@@ -36,6 +34,7 @@ export interface Notice {
   title: string;
   message: string;
   details?: string;
+  link?: string;
 }
 
 export type ToolTab = 'record' | 'filter' | 'surface' | 'scout';
@@ -70,6 +69,12 @@ export interface State {
   surfaceOptions: Record<number, SurfaceOptions>;
   signalOptions: Record<number, SignalOptions>;
   isUniform: boolean;
+  // Shared by all the figures, as on the desktop
+  /** Names without spaces */
+  selectedChannels: string[];
+  timeSelection: [number, number] | null;
+  /** Part of the time axis that is visible, null: everything */
+  timeZoom: [number, number] | null;
   /** Changes when the values of the figures must be read again */
   dataRevision: number;
   colormapRevision: number;
@@ -110,6 +115,9 @@ export const useStore = create<State>(() => ({
   surfaceOptions: {},
   signalOptions: {},
   isUniform: true,
+  selectedChannels: [],
+  timeSelection: null,
+  timeZoom: null,
   dataRevision: 0,
   colormapRevision: 0,
   overview: null,

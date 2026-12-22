@@ -24,6 +24,8 @@ export interface Figure {
   fullStop: number;
   factor: number;
   units: string;
+  /** Display options kept by MATLAB: empty for a new figure */
+  view?: object;
   // Only for the surfaces
   surfaceType?: string;
   nVertices?: number;
@@ -74,7 +76,7 @@ export interface Colormap {
   colors: MatlabArray<Float32Array>;
 }
 
-type List<T> = T | T[];
+export type List<T> = T | T[];
 
 export interface TreeAnswer {
   revision: number;
@@ -124,13 +126,46 @@ export interface SessionInfo {
   isFlipY: boolean;
   isZeroLine: boolean;
   displayMode: string;
+  isUniform: boolean;
+  link: LinkState;
   figures: Figure[];
 }
 
-export interface Question {
-  id: number;
-  type: 'confirm' | 'question' | 'input' | 'checkbox' | 'radio' | 'combo' | 'color' | 'hotkey' | 'file';
+/** State shared by all the figures. Empty lists: not defined */
+export interface LinkState {
+  time: number | [];
+  page: List<number>;
+  channels: List<string>;
+}
+
+/** The value of a list of choices is an index, first = 1 */
+export type FormField = { name: string; label: string; help?: string } & (
+  | { kind: 'section' }
+  | { kind: 'text'; value: string }
+  | { kind: 'path'; value: string; target: 'files' | 'dirs' }
+  | { kind: 'check'; value: boolean }
+  | { kind: 'radio' | 'select'; choices: List<string>; value: number }
+);
+
+export interface FileQuestion {
   title: string;
+  isSave?: boolean;
+  isMultiple?: boolean;
+  target?: 'files' | 'dirs' | 'files_and_dirs';
+  path?: string;
+  filters?: List<string>;
+  iFilter?: number;
+}
+
+export interface FileAnswer {
+  files: List<string>;
+  iFilter: number;
+}
+
+export interface Question extends FileQuestion {
+  id: number;
+  type: 'confirm' | 'question' | 'input' | 'checkbox' | 'radio' | 'combo' | 'color' | 'hotkey' | 'file' | 'form';
+  fields?: List<FormField>;
   message?: string;
   labels?: List<string>;
   buttons?: List<string>;
@@ -138,12 +173,6 @@ export interface Question {
   values?: List<string>;
   choices?: List<string>;
   selected?: List<boolean>;
-  isSave?: boolean;
-  isMultiple?: boolean;
-  target?: 'files' | 'dirs' | 'files_and_dirs';
-  path?: string;
-  filters?: List<string>;
-  iFilter?: number;
 }
 
 export interface Progress {
@@ -166,11 +195,14 @@ export interface ProcessInfo {
   isSeparator: boolean;
   /** Why this process cannot be used. Empty: it can be used. */
   reason: string;
+  path?: string;
 }
 
 export interface ProcessOption {
   name: string;
-  kind: 'label' | 'separator' | 'text' | 'textarea' | 'value' | 'range' | 'checkbox' | 'radio' | 'radioline' | 'select' | 'list' | 'button' | 'unsupported';
+  kind: 'label' | 'separator' | 'text' | 'textarea' | 'value' | 'range' | 'checkbox' | 'radio' | 'radioline' | 'select' | 'list' | 'button' | 'names' | 'file' | 'unsupported';
+  choices?: List<string>;
+  dialog?: FileQuestion;
   group: 'input' | 'process' | 'output';
   comment: string;
   class: string;
@@ -203,7 +235,7 @@ export interface FolderAnswer {
   entries: { name: string; isFolder: boolean }[];
 }
 
-export type SessionState = 'connecting' | 'starting' | 'ready' | 'busy' | 'stopped' | 'failed' | 'lost' | 'refused';
+export type SessionState = 'connecting' | 'starting' | 'ready' | 'busy' | 'stopped' | 'failed' | 'lost' | 'refused' | 'full';
 
 export type ServerEvent =
   | { event: 'ping' }
@@ -214,9 +246,13 @@ export type ServerEvent =
   | { event: 'message'; level: 'info' | 'warning' | 'error'; title: string; message: string }
   | { event: 'error'; title: string; message: string; details: string }
   | { event: 'text'; title: string; text: string }
+  | { event: 'link'; url: string }
   | { event: 'tree'; revision: number }
   | { event: 'tree.marked'; ids: List<string> }
   | { event: 'tree.edit'; id: string }
-  | { event: 'figure'; figure: Figure }
+  | { event: 'figure'; figure: Figure; time: number | []; isFront: boolean }
+  | { event: 'figure.closed'; id: number }
   | { event: 'figures.closed' }
-  | { event: 'colormaps' };
+  | { event: 'colormaps' }
+  | { event: 'data'; file: string }
+  | ({ event: 'sync' } & LinkState);

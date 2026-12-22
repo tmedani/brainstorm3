@@ -1423,6 +1423,48 @@ input[type='range']::-moz-range-thumb {
   white-space: pre-wrap;
 }
 
+.dialog-path {
+  display: flex;
+  gap: 5px;
+}
+
+.dialog-path input {
+  flex: 1;
+  min-width: 0;
+}
+
+.dialog-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.dialog-group {
+  margin: 0 0 10px;
+  padding: 0;
+  border: 0;
+}
+
+.dialog-group legend {
+  padding: 0;
+}
+
+.dialog.is-form {
+  width: min(540px, calc(100vw - 24px));
+}
+
+.dialog.is-form h3 {
+  margin: 12px 0 4px;
+  color: var(--text-soft);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dialog.is-form h3:first-child {
+  margin-top: 0;
+}
+
 .dialog-choice {
   display: flex;
   align-items: baseline;

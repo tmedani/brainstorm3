@@ -4,9 +4,8 @@
 // Authors: Takfarinas Medani, 2026
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { setPage } from '../state/actions';
 import { useStore } from '../state/store';
-import { getSpeed, setTime, SPEEDS, togglePlay, useTime } from '../state/time';
+import { getSpeed, setPage, setTime, SPEEDS, togglePlay, useTime } from '../state/time';
 import { getLimits, reduceSignal } from './reduce';
 import { formatTick, getTicks, getTimeWindow } from './time';
 
@@ -65,7 +64,7 @@ export function TimeLine() {
     const getTime = (x: number) => start + Math.max(0, Math.min(1, (x - rect.left) / rect.width)) * (stop - start);
     const t = getTime(e.clientX);
     if (window.isRaw && (t < window.start || t > window.stop)) {
-      void setPage(t - (window.stop - window.start) / 2).then(() => setTime(t));
+      void setPage(t - (window.stop - window.start) / 2, t);
       return;
     }
     setTime(t);

@@ -4,46 +4,15 @@
 // Authors: Takfarinas Medani, 2026
 
 import { call, listen, readKey } from '../api/connection';
-import { BrainstormError, toList } from '../api/decode';
+import { toList } from '../api/decode';
 import type {
-  Colormap, ExplorerMode, Figure, FilesAnswer, FileType, ProcessForm, ProcessInfo, ProcessResult, ServerEvent, SessionInfo,
-  SurfaceAnswer, TreeAnswer,
+  ExplorerMode, FilesAnswer, FileType, ProcessForm, ProcessInfo, ProcessResult, ServerEvent, SessionInfo, TreeAnswer,
 } from '../api/types';
-import { getTimeWindow } from '../figures/time';
 import { buildTree, EMPTY_TREE, getAncestors } from '../tree/model';
-import { getState, NO_FILES, setState, type Notice, type SignalOptions, type SurfaceOptions } from './store';
-import { resetTime } from './time';
-
-// ===== MESSAGES =====
-let lastNotice = 0;
-
-export function notify(level: Notice['level'], title: string, message: string, details = ''): void {
-  setState((s) => ({ notices: [...s.notices, { id: ++lastNotice, level, title, message, details }] }));
-}
-
-export function closeNotice(id: number): void {
-  setState((s) => ({ notices: s.notices.filter((n) => n.id !== id) }));
-}
-
-let toastTimer = 0;
-export function showToast(toast: string): void {
-  setState({ toast });
-  clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => setState({ toast: '' }), 5000);
-}
-
-/** Runs a command, and displays its error. */
-export async function run<T>(promise: Promise<T>, title = 'Brainstorm'): Promise<T | undefined> {
-  try {
-    return await promise;
-  } catch (err) {
-    // A page without connection has its own message
-    if (!(err instanceof BrainstormError)) console.error(err);
-    const id = err instanceof BrainstormError ? err.identifier : '';
-    if (id !== 'BstWeb:Lost' && id !== 'BstWeb:Stopped') notify('error', title, (err as Error).message);
-    return undefined;
-  }
-}
+import { addFigure, forgetColormaps, forgetFiles, removeFigure } from './figures';
+import { applyLink } from './links';
+import { notify, run, showToast } from './messages';
+import { getState, NO_FILES, setState } from './store';
 
 // ===== SESSION =====
 export async function start(): Promise<void> {
@@ -52,7 +21,7 @@ export async function start(): Promise<void> {
     setState({ session: 'refused' });
     return;
   }
-  void listen(receive, (isRefused) => setState({ session: isRefused ? 'refused' : 'lost', progress: null, question: null }));
+  void listen(receive, (session) => setState({ session, progress: null, question: null }));
 }
 
 let slowTimer = 0;
@@ -60,7 +29,7 @@ let slowTimer = 0;
 function receive(event: ServerEvent): void {
   switch (event.event) {
     case 'state': {
-      const wasOpen = getState().info !== null && !['lost', 'stopped', 'failed', 'starting'].includes(getState().session);
+      const wasOpen = getState().info !== null && !['lost', 'full', 'stopped', 'failed', 'starting'].includes(getState().session);
       setState({ session: event.state, reason: event.reason, log: event.log });
       clearTimeout(slowTimer);
       if (event.state === 'busy') slowTimer = window.setTimeout(() => setState({ isSlow: true }), 400);
@@ -87,6 +56,9 @@ function receive(event: ServerEvent): void {
     case 'text':
       setState({ text: { title: event.title, text: event.text } });
       break;
+    case 'link':
+      openLink(event.url);
+      break;
     case 'tree':
       void refreshTree();
       break;
@@ -103,25 +75,44 @@ function receive(event: ServerEvent): void {
       setState({ editing: event.id });
       break;
     case 'figure':
-      addFigure(event.figure);
+      addFigure(event.figure, event.time, event.isFront);
+      break;
+    case 'figure.closed':
+      removeFigure(event.id);
       break;
     case 'figures.closed':
-      setState({ figures: [], active: null, maximized: null, overview: null });
+      setState({ figures: [], active: null, maximized: null, overview: null, timeZoom: null, timeSelection: null });
       break;
     case 'colormaps':
-      colormaps.clear();
-      setState((s) => ({ colormapRevision: s.colormapRevision + 1 }));
+      forgetColormaps();
+      break;
+    case 'data':
+      setState((s) => ({ dataRevision: s.dataRevision + 1 }));
+      break;
+    case 'sync':
+      applyLink(event);
       break;
     default:
       break;
   }
 }
 
+/** The browser can refuse to open a page: then, show the link. */
+function openLink(url: string): void {
+  if (!/^https?:\/\//i.test(url)) return;
+  const page = window.open('about:blank', '_blank');
+  if (page) {
+    page.opener = null;
+    page.location.href = url;
+  } else {
+    notify('info', 'Open a web page', '', '', url);
+  }
+}
+
 function closeSession(): void {
-  surfaces.clear();
-  colormaps.clear();
+  forgetFiles();
   setState({
-    info: null, tree: EMPTY_TREE, selection: [], figures: [], active: null, maximized: null, overview: null, progress: null, question: null,
+    info: null, tree: EMPTY_TREE, selection: [], figures: [], active: null, maximized: null, overview: null, selectedChannels: [], timeSelection: null, timeZoom: null, progress: null, question: null,
     processIds: [], processFiles: NO_FILES, processWindow: null,
   });
 }
@@ -134,9 +125,10 @@ async function openSession(): Promise<void> {
   isOpening = true;
   try {
     const info = await call<SessionInfo>('session.info');
-    setState({ info, figures: [] });
+    setState({ info, figures: [], isUniform: info.isUniform });
     await refreshTree();
-    for (const figure of toList(info.figures)) addFigure(figure);
+    for (const figure of toList(info.figures)) addFigure(figure, info.link.time);
+    applyLink(info.link);
   } catch (err) {
     console.error(err);
   } finally {
@@ -235,98 +227,6 @@ export async function runMenu(id: number, value?: number): Promise<void> {
   if (getState().figures.length > 0) setState((s) => ({ dataRevision: s.dataRevision + 1 }));
 }
 
-// ===== FIGURES =====
-function getSurfaceOptions(figure: Figure): SurfaceOptions {
-  return {
-    alpha: figure.surfAlpha ?? 0,
-    smooth: figure.smooth ?? 0,
-    isSulci: figure.showSulci ?? false,
-    isEdges: false,
-    threshold: figure.dataThreshold ?? 0.5,
-    dataAlpha: figure.dataAlpha ?? 0,
-    resect: [0, 0, 0],
-    hemisphere: 'none',
-  };
-}
-
-function addFigure(figure: Figure): void {
-  const { figures, surfaceOptions, signalOptions, info, maximized } = getState();
-  const hadTime = getTimeWindow(figures) !== null;
-  const isOpen = figures.some((f) => f.id === figure.id);
-  const next = isOpen ? figures.map((f) => (f.id === figure.id ? figure : f)) : [...figures, figure];
-  setState({
-    figures: next,
-    active: figure.id,
-    maximized: maximized === null ? null : figure.id,
-    tab: figure.kind === 'surface' ? 'surface' : 'record',
-    surfaceOptions: figure.kind === 'surface' && !isOpen ? { ...surfaceOptions, [figure.id]: getSurfaceOptions(figure) } : surfaceOptions,
-    signalOptions: figure.kind === 'timeseries' && !isOpen
-      ? { ...signalOptions, [figure.id]: { isColumn: info?.displayMode === 'column', isFlipY: info?.isFlipY ?? false, gain: 1, zoom: null } }
-      : signalOptions,
-  });
-  const window = getTimeWindow(next);
-  if (!hadTime && window) resetTime(window);
-}
-
-export function closeFigure(id: number): void {
-  setState((s) => {
-    const figures = s.figures.filter((f) => f.id !== id);
-    return {
-      figures,
-      active: s.active === id ? (figures.at(-1)?.id ?? null) : s.active,
-      maximized: s.maximized === id ? null : s.maximized,
-      overview: s.overview?.figureId === id ? null : s.overview,
-    };
-  });
-  void call('figure.close', { id }).catch(() => {});
-}
-
-export function setSurfaceOptions(id: number, options: Partial<SurfaceOptions>): void {
-  setState((s) => ({ surfaceOptions: { ...s.surfaceOptions, [id]: { ...s.surfaceOptions[id]!, ...options } } }));
-}
-
-export function setSignalOptions(id: number, options: Partial<SignalOptions>): void {
-  setState((s) => ({ signalOptions: { ...s.signalOptions, [id]: { ...s.signalOptions[id]!, ...options } } }));
-}
-
-/** New values of a figure (page of a continuous file, units). */
-export function updateFigure(figure: Figure): void {
-  setState((s) => ({ figures: s.figures.map((f) => (f.id === figure.id ? { ...f, ...figure } : f)) }));
-}
-
-/** Other page of a continuous file: all the figures of this file change together. */
-export async function setPage(start: number): Promise<void> {
-  const figure = getState().figures.find((f) => f.isRaw);
-  if (!figure) return;
-  const page = await run(call<{ timeStart: number; timeStop: number }>('figure.page', { id: figure.id, start }), 'Continuous file');
-  if (page) setState((s) => ({ figures: s.figures.map((f) => (f.isRaw ? { ...f, ...page } : f)) }));
-}
-
-/** Next and previous pages: 90 % of the page, as on the desktop. */
-export function movePage(ratio: number): void {
-  const window = getTimeWindow(getState().figures);
-  if (window?.isRaw) void setPage(window.start + ratio * (window.stop - window.start));
-}
-
-export const unloadAll = () => run(call('memory.unload'), 'Close all figures');
-
-// ===== SURFACES AND COLORMAPS =====
-const surfaces = new Map<string, Promise<SurfaceAnswer>>();
-const colormaps = new Map<string, Promise<Colormap>>();
-
-function getOnce<T>(cache: Map<string, Promise<T>>, name: string, load: () => Promise<T>): Promise<T> {
-  let promise = cache.get(name);
-  if (!promise) {
-    promise = load();
-    cache.set(name, promise);
-    promise.catch(() => cache.delete(name));
-  }
-  return promise;
-}
-
-export const getSurface = (file: string) => getOnce(surfaces, file, () => call<SurfaceAnswer>('surface.get', { file }));
-export const getColormap = (type: string) => getOnce(colormaps, type, () => call<Colormap>('colormap.get', { type }));
-
 // ===== PROCESSES =====
 export async function setProcessNodes(ids: string[]): Promise<void> {
   if (ids.length === 0) {
@@ -345,10 +245,6 @@ export async function setProcessNodes(ids: string[]): Promise<void> {
 export async function openProcessWindow(): Promise<void> {
   const { processFiles, processType } = getState();
   const files = processFiles[processType];
-  if (files.length === 0) {
-    notify('info', 'Process1', 'Drag the files to process from the database explorer to the box "Files to process".');
-    return;
-  }
   setState({ processWindow: { files, processes: null, form: null } });
   const answer = await run(call<{ processes: ProcessInfo[] }>('process.list', { files }), 'Pipeline editor');
   setState((s) => (s.processWindow && answer ? { processWindow: { ...s.processWindow, processes: toList(answer.processes) } } : { processWindow: null }));

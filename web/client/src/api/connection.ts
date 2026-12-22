@@ -45,10 +45,39 @@ async function checkStatus(res: Response): Promise<Response> {
   return res;
 }
 
-/** Runs one of the commands of web/contract/commands.json in MATLAB. */
-export async function call<T = void>(command: string, params: object = {}): Promise<T> {
-  const res = await checkStatus(await post('/api/call', { command, params }));
-  return decodeAnswer(await res.arrayBuffer()) as T;
+// ===== COMMANDS =====
+let last: Promise<unknown> = Promise.resolve();
+/** MATLAB waits for the answer of the user */
+let isQuestion = false;
+let onQuestionClosed: (() => void)[] = [];
+
+function setQuestion(isOpen: boolean): void {
+  isQuestion = isOpen;
+  if (!isOpen) onQuestionClosed.splice(0).forEach((resume) => resume());
+}
+
+/**
+ * Runs one of the commands of web/contract/commands.json in MATLAB.
+ * One at a time: a web browser accepts only 6 connections, one of them must stay free for the answers to the questions.
+ */
+export function call<T = void>(command: string, params: object = {}): Promise<T> {
+  const request = last.then(() => send<T>(command, params));
+  last = request.catch(() => {});
+  return request;
+}
+
+async function send<T>(command: string, params: object): Promise<T> {
+  for (;;) {
+    const res = await checkStatus(await post('/api/call', { command, params }));
+    try {
+      return decodeAnswer(await res.arrayBuffer()) as T;
+    } catch (err) {
+      if (!(err instanceof BrainstormError) || err.identifier !== 'BstWeb:Wait') throw err;
+    }
+    // Another command asks a question: try again after the answer
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    if (isQuestion) await new Promise<void>((resolve) => onQuestionClosed.push(resolve));
+  }
 }
 
 export const sendAnswer = (id: number, answer: unknown) => post('/api/answer', { id, answer });
@@ -57,11 +86,12 @@ export const quit = async () => void (await checkStatus(await post('/api/quit', 
 export const listFolder = async (path: string): Promise<FolderAnswer> => (await checkStatus(await post('/api/folder', { path }))).json();
 
 /** Receives the events of MATLAB, until the page is closed. */
-export async function listen(onEvent: (event: ServerEvent) => void, onLost: (isRefused: boolean) => void): Promise<never> {
+export async function listen(onEvent: (event: ServerEvent) => void, onLost: (state: 'lost' | 'refused' | 'full') => void): Promise<never> {
   for (;;) {
     try {
       const res = await fetch('/api/events', { headers: { 'X-Brainstorm-Key': key } });
-      if (res.status === 401) onLost(true);
+      if (res.status === 401) onLost('refused');
+      else if (res.status === 429) onLost('full');
       else if (res.ok) {
         const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
         let text = '';
@@ -71,12 +101,20 @@ export async function listen(onEvent: (event: ServerEvent) => void, onLost: (isR
           text += value;
           const lines = text.split('\n');
           text = lines.pop()!;
-          for (const line of lines) if (line) onEvent(JSON.parse(line));
+          for (const line of lines) {
+            if (!line) continue;
+            const event = JSON.parse(line) as ServerEvent;
+            if (event.event === 'question') setQuestion(true);
+            else if (event.event === 'question.closed') setQuestion(false);
+            onEvent(event);
+          }
         }
-        onLost(false);
+        setQuestion(false);
+        onLost('lost');
       }
     } catch {
-      onLost(false);
+      setQuestion(false);
+      onLost('lost');
     }
     await new Promise((resolve) => setTimeout(resolve, 1500));
   }

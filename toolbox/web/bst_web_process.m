@@ -61,8 +61,12 @@ end
 
 %% ===== GET INPUTS =====
 function [sInputs, TimeVector] = GetInputs(FileNames)
+    panel_process_select('ParseProcessFolder');
+    % No files: processes that import files
     if isempty(FileNames)
-        error('Drag at least one file into the box "Files to process".');
+        sInputs    = db_template('importfile');
+        TimeVector = [];
+        return;
     end
     sInputs = bst_process('GetInputStruct', FileNames);
     if isempty(sInputs) || (length(sInputs) ~= length(FileNames))
@@ -73,7 +77,6 @@ function [sInputs, TimeVector] = GetInputs(FileNames)
         error('Cannot process imported data and raw recordings at the same time.');
     end
     TimeVector = in_bst(sInputs(1).FileName, 'Time');
-    panel_process_select('ParseProcessFolder');
 end
 
 
@@ -83,6 +86,7 @@ function sProcs = GetList(FileNames) %#ok<DEFNU>
     sInputs = GetInputs(FileNames);
     All = GlobalData.Processes.All;
     sProcs = {};
+    isPath = bst_get('ShowProcessTooltip');
     for i = 1:length(All)
         if (All(i).nInputs ~= 1) || isempty(All(i).SubGroup) || isequal(All(i).Index, 0)
             continue;
@@ -97,6 +101,9 @@ function sProcs = GetList(FileNames) %#ok<DEFNU>
         end
         sProc.index      = All(i).Index;
         sProc.isSeparator = isequal(All(i).isSeparator, 1);
+        if isPath
+            sProc.path = which(sProc.name);
+        end
         % Same tests as GetAvailableProcesses in panel_process_select.m
         sProc.reason = '';
         if ~ismember(sInputs(1).FileType, All(i).InputTypes)
@@ -105,12 +112,134 @@ function sProcs = GetList(FileNames) %#ok<DEFNU>
             sProc.reason = sprintf('Needs at least %d files', All(i).nMinFiles);
         else
             % Some options are not available in the browser yet
-            sForm = DescribeOptions(GetProcess(sProc.name, sInputs, []), []);
+            sForm = DescribeOptions(GetProcess(sProc.name, sInputs, []), [], sInputs);
             if any(cellfun(@(c)strcmp(c.kind, 'unsupported'), sForm))
                 sProc.reason = 'Not available in the browser yet';
             end
         end
         sProcs{end+1} = sProc; %#ok<AGROW>
+    end
+end
+
+
+%% ===== NAMES: SUBJECTS, CHANNELS =====
+% Text with a list of suggestions, as the editable lists of the desktop
+function s = AddNames(s, names, value, firstChoice)
+    s.kind    = 'names';
+    s.choices = names(:)';
+    if ~isempty(firstChoice)
+        s.value = firstChoice;
+    elseif ischar(value) && ~isempty(value)
+        s.value = value;
+    elseif ~isempty(names)
+        s.value = names{1};
+    else
+        s.value = '';
+    end
+end
+
+function names = GetSubjectNames()
+    names = {};
+    ProtocolSubjects = bst_get('ProtocolSubjects');
+    if ~isempty(ProtocolSubjects) && ~isempty(ProtocolSubjects.Subject)
+        names = {ProtocolSubjects.Subject.Name};
+    end
+    if isempty(names)
+        names = {'NewSubject'};
+    end
+end
+
+function names = GetChannelNames(sInputs)
+    names = {};
+    if ~isempty(sInputs(1).ChannelFile)
+        ChannelMat = in_bst_channel(sInputs(1).ChannelFile, 'Channel');
+        names = {ChannelMat.Channel.Name};
+    end
+end
+
+
+%% ===== FILES =====
+% Same as in panel_process_select.m: opt.Value = {FileNames, FileFormat, DialogType, WindowTitle, DefaultDir, SelectionMode, FilesOrDir, Filters, DefaultFormat}
+function s = AddFile(s, opt, sInputs)
+    s.kind  = 'file';
+    Value   = opt.Value;
+    Filters = {{'*'}, 'All files (*.*)', 'ALL'};
+    path    = '';
+    iFilter = 1;
+    if (length(Value) == 9)
+        Filters = Value{8};
+        LastUsedDirs = bst_get('LastUsedDirs');
+        if isfield(LastUsedDirs, Value{5})
+            path = LastUsedDirs.(Value{5});
+        else
+            path = Value{5};
+        end
+        DefaultFormats = bst_get('DefaultFormats');
+        if isfield(DefaultFormats, Value{9}) && ~isempty(DefaultFormats.(Value{9})) && (size(Filters, 2) == 3)
+            iFilter = max([1, find(strcmpi(Filters(:,3), DefaultFormats.(Value{9})), 1)]);
+        end
+    else
+        Value = [Value(1:min(2,end)), cell(1, 2 - min(2,length(Value))), {'open', 'Open file', '', 'single', 'files_and_dirs'}];
+    end
+    if isempty(path) || ~ischar(path)
+        path = bst_get('UserDir');
+    end
+    target = Value{7};
+    % Export: a folder for several files
+    if strcmpi(s.name, 'exportcustomname') && (length(sInputs) > 1)
+        target = 'dirs';
+    end
+    files = Value{1};
+    if ischar(files) && ~isempty(files)
+        files = {files};
+    elseif ~iscell(files)
+        files = {};
+    end
+    s.value  = struct('files', {files}, 'iFilter', iFilter);
+    s.dialog = struct('title', Value{4}, 'isSave', strcmpi(Value{3}, 'save'), 'isMultiple', strcmpi(Value{6}, 'multiple'), ...
+                      'target', target, 'path', path, 'filters', {Filters(:,2)'}, 'iFilter', iFilter);
+end
+
+function Value = ReadFile(v, opt)
+    Value = opt.Value;
+    files = v.files;
+    if isempty(files)
+        Value{1} = '';
+        return;
+    end
+    files = cellstr(files);
+    files = files(:)';
+    isMultiple = (length(Value) >= 6) && strcmpi(Value{6}, 'multiple');
+    if isMultiple
+        Value{1} = files;
+    else
+        Value{1} = files{1};
+    end
+    if (length(Value) < 9)
+        return;
+    end
+    Filters = Value{8};
+    if (size(Filters, 2) == 3)
+        FileFormat = Filters{double(v.iFilter), 3};
+        [tmp, tmp, fExt] = bst_fileparts(files{1}); %#ok<ASGLU>
+        if strcmpi(FileFormat, 'EEG-NEUROSCAN') && ismember(lower(fExt), {'.cnt', '.eeg', '.avg', '.dat'})
+            FileFormat = ['EEG-NEUROSCAN-' upper(fExt(2:end))];
+        end
+        Value{2} = FileFormat;
+        DefaultFormats = bst_get('DefaultFormats');
+        if isfield(DefaultFormats, Value{9})
+            DefaultFormats.(Value{9}) = Filters{double(v.iFilter), 3};
+            bst_set('DefaultFormats', DefaultFormats);
+        end
+    end
+    LastUsedDirs = bst_get('LastUsedDirs');
+    if isfield(LastUsedDirs, Value{5})
+        newDir = files{1};
+        if ~isdir(newDir)
+            newDir = bst_fileparts(newDir);
+        end
+        LastUsedDirs.(Value{5}) = newDir;
+        bst_set('LastUsedDirs', LastUsedDirs);
     end
 end
 
@@ -166,14 +295,19 @@ function sForm = GetForm(ProcessName, FileNames) %#ok<DEFNU>
     if ischar(sProcess.Description)
         sForm.help = sProcess.Description;
     end
-    sForm.options = DescribeOptions(sProcess, TimeVector);
+    sForm.options = DescribeOptions(sProcess, TimeVector, sInputs);
 end
 
 
 %% ===== DESCRIBE OPTIONS =====
 % Same controls as UpdateProcessOptions in panel_process_select.m
-function sOpts = DescribeOptions(sProcess, TimeVector)
+function sOpts = DescribeOptions(sProcess, TimeVector, sInputs)
     sOpts = {};
+    % Subject selected in the database explorer
+    sSubjectName = '';
+    if ~isempty(sInputs(1).SubjectName)
+        sSubjectName = sInputs(1).SubjectName;
+    end
     for optName = fieldnames(sProcess.options)'
         opt = sProcess.options.(optName{1});
         if ~isfield(opt, 'Type') || (isfield(opt, 'Hidden') && isequal(opt.Hidden, 1))
@@ -256,6 +390,12 @@ function sOpts = DescribeOptions(sProcess, TimeVector)
                 if iscell(opt.Value)
                     s.value = opt.Value(:)';
                 end
+            case 'subjectname'
+                s = AddNames(s, GetSubjectNames(), opt.Value, sSubjectName);
+            case 'channelname'
+                s = AddNames(s, GetChannelNames(sInputs), opt.Value, '');
+            case {'filename', 'datafile'}
+                s = AddFile(s, opt, sInputs);
             case 'button'
                 % Button that opens a window of the desktop: displayed, but not active
                 s.kind    = 'button';
@@ -408,6 +548,10 @@ function sProcess = SetValues(sProcess, sValues, TimeVector)
                 end
             case 'checkbox'
                 value = double(v);
+            case {'subjectname', 'channelname'}
+                value = char(v);
+            case {'filename', 'datafile'}
+                value = ReadFile(v, opt);
             case {'radio', 'radio_line'}
                 value = double(v);
             case {'radio_label', 'radio_linelabel'}

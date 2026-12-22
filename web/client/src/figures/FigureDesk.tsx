@@ -5,7 +5,7 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { Figure } from '../api/types';
-import { closeFigure } from '../state/actions';
+import { closeFigure } from '../state/figures';
 import { setState, useStore } from '../state/store';
 import { Icon } from '../text/Icon';
 import { SurfaceFigure } from './SurfaceFigure';

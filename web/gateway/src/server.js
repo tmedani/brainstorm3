@@ -14,6 +14,8 @@ import { isSameSecret } from './matlab.js';
 
 const MAX_REQUEST = 4 * 1024 * 1024;
 const OPEN_DELAY = 2 * 60 * 1000;
+// The web browsers accept only 6 connections to the same address, and each page keeps one for the events
+const MAX_PAGES = 4;
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -93,6 +95,7 @@ export function createServer({ matlab, key, commands, pageDir, onQuit }) {
   async function handleApi(req, res, pathname) {
     if (pathname === '/api/events') {
       requireMethod(req, 'GET');
+      if (pages.size >= MAX_PAGES) throw new HttpError(429, `Brainstorm is already open in ${MAX_PAGES} pages.`);
       res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' });
       for (const event of matlab.getSnapshot()) res.write(JSON.stringify(event) + '\n');
       pages.add(res);

@@ -6,8 +6,8 @@ function varargout = bst_web_menu( varargin )
 %         items = bst_web_menu('Open', id)         : Content of a menu that is created when it is opened
 %                 bst_web_menu('Run', id, value)   : Click on a menu item
 %
-% The menus of the database explorer and of the colormaps are created by the same functions as on the
-% desktop (tree_callbacks.m, bst_colormaps.m), with the classes of web/nojava. This function converts
+% The menus of the database explorer, of the colormaps and of the plugins are created by the same functions
+% as on the desktop (tree_callbacks.m, bst_colormaps.m, bst_plugin.m), with the classes of web/nojava. This function converts
 % them to a list for the browser, and keeps the callbacks.
 
 % @=============================================================================
@@ -205,7 +205,7 @@ function items = Main(menuName) %#ok<DEFNU>
     jMenu = javax.swing.JPopupMenu();
     switch (menuName)
         case 'File'
-            AddItem(jMenu, 'New protocol', IconLoader.ICON_FOLDER_NEW, []);
+            AddItem(jMenu, 'New protocol', IconLoader.ICON_FOLDER_NEW, @(h,ev)bst_web_edit('Protocol'));
             jSub = AddMenu(jMenu, 'Load protocol', IconLoader.ICON_FOLDER_OPEN);
                 AddItem(jSub, 'Load from folder',       IconLoader.ICON_FOLDER_OPEN, []);
                 AddItem(jSub, 'Load from zip file',     IconLoader.ICON_FOLDER_OPEN, @(h,ev)import_protocol());
@@ -222,11 +222,11 @@ function items = Main(menuName) %#ok<DEFNU>
                 AddItem(jSub, 'Remove all files',          IconLoader.ICON_DELETE, @(h,ev)db_delete_protocol(1, 1));
                 AddItem(jSub, 'Only detach from database', IconLoader.ICON_DELETE, @(h,ev)db_delete_protocol(1, 0));
             jMenu.addSeparator();
-            AddItem(jMenu, 'New subject', IconLoader.ICON_SUBJECT_NEW, []);
+            AddItem(jMenu, 'New subject', IconLoader.ICON_SUBJECT_NEW, @(h,ev)db_edit_subject());
             jMenu.addSeparator();
             AddItem(jMenu, 'Report viewer',        IconLoader.ICON_PROCESS, []);
             AddItem(jMenu, 'Reload last pipeline', IconLoader.ICON_RELOAD, []);
-            AddItem(jMenu, 'Edit preferences',     IconLoader.ICON_PROPERTIES, []);
+            AddItem(jMenu, 'Edit preferences',     IconLoader.ICON_PROPERTIES, @(h,ev)bst_web_edit('Preferences'));
             jMenu.addSeparator();
             jSub = AddMenu(jMenu, 'Digitize', IconLoader.ICON_CHANNEL);
                 AddItem(jSub, 'Digitizer',  IconLoader.ICON_CHANNEL, []);
@@ -240,7 +240,7 @@ function items = Main(menuName) %#ok<DEFNU>
             jSub = AddMenu(jMenu, 'Reproducibility', IconLoader.ICON_PROCESS);
                 AddItem(jSub, 'Export software environment', IconLoader.ICON_SAVE, []);
         case 'Plugins'
-            AddItem(jMenu, 'Manage plugins', IconLoader.ICON_FOLDER_OPEN, []);
+            CreatePluginMenu(jMenu);
         case 'Help'
             AddItem(jMenu, 'Usage statistics', IconLoader.ICON_TS_DISPLAY, []);
             AddItem(jMenu, 'System info',      IconLoader.ICON_SCREEN1, @(h,ev)view_text(bst_systeminfo(), 'System info'));
@@ -269,6 +269,25 @@ function AddItem(jMenu, text, icon, fcn)
     if isempty(fcn)
         jItem.setEnabled(0);
         jItem.setToolTipText('Not available in the browser yet');
+    end
+end
+
+% Same functions as on the desktop. The menu is created again each time: it includes the new user defined plugins.
+function CreatePluginMenu(jMenu)
+    global GlobalData;
+    prevMenus = [];
+    if isfield(GlobalData.Program, 'GUI') && isfield(GlobalData.Program.GUI, 'pluginMenus')
+        prevMenus = GlobalData.Program.GUI.pluginMenus;
+    end
+    GlobalData.Program.GUI.pluginMenus = bst_plugin('MenuCreate', jMenu, [], [], []);
+    % All the menus exist already: with an empty menu, this only updates their status
+    bst_plugin('MenuUpdate', javax.swing.JPopupMenu(), []);
+    jPlugs = GlobalData.Program.GUI.pluginMenus;
+    GlobalData.Program.GUI.pluginMenus = prevMenus;
+    for i = 1:length(jPlugs)
+        % MATLAB figure
+        jPlugs(i).usage.setEnabled(0);
+        jPlugs(i).usage.setToolTipText('Not available in the browser yet');
     end
 end
 

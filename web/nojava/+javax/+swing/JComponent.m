@@ -37,8 +37,15 @@ properties
     Color     = [];         % Text color: javax.swing Color or []
     Callbacks = struct();   % One field per callback, see java_setcb.m
 end
+properties (Dependent)
+    class                   % Java syntax: jItem.class
+end
 
 methods
+    function value = get.class(this)
+        value = builtin('class', this);
+    end
+
     % ===== CHILDREN =====
     function jItem = add(this, varargin)
         % add(jItem), add(jItem, constrain), add(constrain, jItem)

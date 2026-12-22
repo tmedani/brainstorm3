@@ -14,10 +14,11 @@ import { MenuBar } from './menu/MenuBar';
 import { ProcessPanel } from './panels/ProcessPanel';
 import { TimeBox } from './panels/TimeBox';
 import { ToolTabs } from './panels/ToolTabs';
-import { StartScreen } from './StartScreen';
-import { movePage, run } from './state/actions';
+import { FULL_MESSAGE, StartScreen } from './StartScreen';
+import { navigate } from './state/links';
+import { run } from './state/messages';
 import { getState, useStore } from './state/store';
-import { moveTime, setTime, togglePlay } from './state/time';
+import { movePage, moveTime, setTime, togglePlay } from './state/time';
 import { Explorer } from './tree/Explorer';
 
 export function App() {
@@ -28,7 +29,7 @@ export function App() {
     document.title = isOpen && iProtocol ? `${iProtocol} - Brainstorm` : 'Brainstorm';
   }, [isOpen, iProtocol]);
   // MATLAB stopped: the figures stay visible, with a message
-  const isLost = ['failed', 'stopped', 'lost', 'refused'].includes(session);
+  const isLost = ['failed', 'stopped', 'lost', 'refused', 'full'].includes(session);
   return (
     <>
       {isOpen ? <MainWindow isLost={isLost} /> : <StartScreen />}
@@ -72,8 +73,8 @@ function MainWindow({ isLost }: { isLost: boolean }) {
       <MenuBar />
       {isLost && (
         <div className="banner" role="alert">
-          <span>{session === 'lost' ? 'The connection with Brainstorm is lost.' : session === 'stopped' ? 'Brainstorm is closed.' : reason} The figures cannot change anymore.</span>
-          {session !== 'lost' && session !== 'refused' && <button type="button" className="button" onClick={() => void run(restart(), 'Start')}>Start again</button>}
+          <span>{session === 'lost' ? 'The connection with Brainstorm is lost.' : session === 'full' ? FULL_MESSAGE : session === 'stopped' ? 'Brainstorm is closed.' : reason} The figures cannot change anymore.</span>
+          {!['lost', 'refused', 'full'].includes(session) && <button type="button" className="button" onClick={() => void run(restart(), 'Start')}>Start again</button>}
         </div>
       )}
       <div className="window-content">
@@ -119,7 +120,15 @@ function Splitter({ onMove, label, className, isVertical = false }: { onMove: (d
 function onTimeKey(e: KeyboardEvent): void {
   const target = e.target as Element;
   if (target.closest('input:not([type=range]), textarea, select, dialog, .menu, .tree') || e.altKey) return;
-  const window = getTimeWindow(getState().figures);
+  const { active, figures } = getState();
+  const window = getTimeWindow(figures);
+  const figure = figures.find((f) => f.id === active);
+  // Database navigator: not for the continuous files, same as on the desktop
+  if (/^F[123]$/.test(e.key) && figure?.dataFile && !figure.isRaw && !window?.isRaw) {
+    e.preventDefault();
+    void navigate(figure.id, e.key, e.shiftKey);
+    return;
+  }
   if (!window) return;
   const isPage = e.ctrlKey || e.metaKey;
   // The arrows change the value of a slider that has the focus
@@ -129,6 +138,9 @@ function onTimeKey(e: KeyboardEvent): void {
   else if (isPage && e.key === 'PageUp') movePage(10);
   else if (isPage && e.key === 'PageDown') movePage(-10);
   else if (isPage) return;
+  // Continuous files, same as RawKeyCallback in panel_record.m
+  else if (window.isRaw && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'PageUp')) movePage(e.key === 'PageUp' ? 10 : 0.9);
+  else if (window.isRaw && e.shiftKey && (e.key === 'ArrowDown' || e.key === 'PageDown')) movePage(e.key === 'PageDown' ? -10 : -0.9);
   else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') moveTime(1);
   else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') moveTime(-1);
   else if (e.key === 'PageUp') moveTime(10);

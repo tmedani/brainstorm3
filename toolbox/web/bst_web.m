@@ -215,6 +215,7 @@ function Execute(sMsg)
     % Tell the browser what changed
     bst_web_tree('SendChanges');
     bst_web_figure('SendChanges');
+    bst_web_link('SendChanges');
 end
 
 

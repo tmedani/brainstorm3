@@ -161,6 +161,106 @@ test('sources: map, surface, smooth surface and colormap', async () => {
   assert.equal((await session.call('figure.map', { id: figure.id, first: 599, last: 700 })).values.size[1], 2);
 });
 
+test('links: channels, time and options are the same for all the figures', async () => {
+  const [figure] = await open(find('data', 'Sim ERP'));
+  const names = toList((await session.call('figure.timeseries', { id: figure.id })).channels);
+  await session.call('channels.select', { names: names.slice(0, 2) });
+  await session.waitEvents();
+  assert.deepEqual(session.take('sync').at(-1).channels, names.slice(0, 2));
+  // The state is still there for a new page
+  await session.call('time.set', { time: 0.1 });
+  let info = await session.call('session.info');
+  assert.deepEqual(toList(info.link.channels), names.slice(0, 2));
+  assert.ok(Math.abs(info.link.time - 0.1) < 1e-6);
+  await session.waitEvents();
+  assert.ok(Math.abs(session.take('sync').at(-1).time - 0.1) < 1e-6);
+  // Nothing new: no message
+  await session.call('time.set', { time: 0.1 });
+  await session.waitEvents();
+  assert.equal(session.take('sync').length, 0);
+
+  // Options of the figures: also the default ones of the next figures
+  await session.call('figure.options', { id: figure.id, options: { isColumn: true, isFlipY: true, gain: 2 } });
+  await session.call('figure.uniform', { isUniform: false });
+  info = await session.call('session.info');
+  assert.equal(toList(info.figures).find((f) => f.id === figure.id).view.gain, 2);
+  assert.deepEqual([info.displayMode, info.isFlipY, info.isUniform], ['column', true, false]);
+  await session.call('figure.options', { id: figure.id, options: { isColumn: false, isFlipY: false, gain: 1 } });
+  await session.call('figure.uniform', { isUniform: true });
+});
+
+test('links: view the selected channels, bad channels', async () => {
+  const [figure] = await open(find('data', 'Sim ERP'));
+  const getNames = async (id) => toList((await session.call('figure.timeseries', { id })).channels);
+  const names = await getNames(figure.id);
+  await session.call('channels.view', { id: figure.id, names: names.slice(2, 4) });
+  await session.waitEvents();
+  const events = session.take();
+  const part = events.find((e) => e.event === 'figure').figure;
+  assert.notEqual(part.id, figure.id);
+  assert.deepEqual(await getNames(part.id), names.slice(2, 4));
+  assert.deepEqual(toList(events.findLast((e) => e.event === 'sync')?.channels), []);
+
+  await session.call('channels.flag', { id: figure.id, names: names.slice(0, 2), mode: 'bad' });
+  await session.waitEvents();
+  assert.equal(session.take('data').length, 1);
+  assert.deepEqual(await getNames(figure.id), names.slice(2));
+  await session.call('channels.flag', { id: figure.id, names: names.slice(4, 7), mode: 'only' });
+  assert.deepEqual(await getNames(figure.id), names.slice(4, 7));
+  // Never all the channels
+  await session.call('channels.flag', { id: figure.id, names: names.slice(4, 7), mode: 'bad' });
+  assert.deepEqual(await getNames(figure.id), names.slice(4, 7));
+  await session.call('channels.flag', { id: figure.id, names: [], mode: 'good' });
+  assert.deepEqual(await getNames(figure.id), names);
+  await session.call('figure.close', { id: part.id });
+  await session.waitEvents();
+  assert.deepEqual(session.take('figure.closed').map((e) => e.id), [part.id]);
+  assert.deepEqual(await getNames(figure.id), names);
+});
+
+test('links: recordings, sources, next and previous file', async () => {
+  await readTree();
+  const n = count('data');
+  assert.ok(n > 1);
+  await session.call('memory.unload');
+  const [signals] = await open(find('data', 'Sim ERP'));
+  await session.call('figure.related', { id: signals.id, target: 'results' });
+  await session.waitEvents();
+  const [map] = session.take('figure').map((e) => e.figure);
+  assert.equal(map.kind, 'surface');
+  assert.equal(map.dataFile, signals.dataFile);
+  await session.call('figure.related', { id: map.id, target: 'recordings' });
+  await session.waitEvents();
+  assert.equal(session.take('figure')[0].figure.id, signals.id);
+
+  await session.call('time.set', { time: 0.2 });
+  session.take();
+  await session.call('figure.navigate', { id: signals.id, action: 'NextData' });
+  await session.waitEvents();
+  const events = session.take();
+  const moved = events.filter((e) => e.event === 'figure');
+  assert.deepEqual(moved.map((e) => e.figure.id).sort(), [signals.id, map.id].sort());
+  assert.ok(moved.every((e) => !e.isFront && e.figure.dataFile !== signals.dataFile && e.figure.dataFile === moved[0].figure.dataFile));
+  assert.notEqual(moved.find((e) => e.figure.kind === 'surface').figure.file, map.file);
+  assert.ok(Math.abs((await session.call('session.info')).link.time - 0.2) < 1e-6, 'The time does not change');
+  assert.equal((await session.call('figure.map', { id: map.id, first: 1, last: 1 })).values.size[0], map.nVertices);
+  // Last file: nothing changes
+  for (let i = 2; i < n; i++) await session.call('figure.navigate', { id: signals.id, action: 'NextData' });
+  await session.waitEvents();
+  assert.equal(session.take('figure').length, 2 * (n - 2));
+  await session.call('figure.navigate', { id: signals.id, action: 'NextData' });
+  await session.call('figure.navigate', { id: signals.id, action: 'NextSubject' });
+  await session.waitEvents();
+  assert.equal(session.take('figure').length, 0);
+  for (let i = 1; i < n; i++) await session.call('figure.navigate', { id: map.id, action: 'PreviousData' });
+  await session.waitEvents();
+  assert.equal(session.take('figure').at(-1).figure.dataFile, signals.dataFile);
+
+  // The files of a figure are not unloaded when another figure is closed
+  await session.call('figure.close', { id: signals.id });
+  assert.equal((await session.call('figure.map', { id: map.id, first: 5, last: 5 })).values.size[1], 1);
+});
+
 test('process: list, form, run and options that are not valid', async () => {
   const files = toList((await session.call('process.files', { ids: [find('data', 'Sim ERP')] })).data);
   assert.equal(files.length, 1);

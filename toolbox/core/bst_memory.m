@@ -3211,7 +3211,7 @@ function isCancel = UnloadAll(varargin)
     iDSToUnload = [];
     for iDS = length(GlobalData.DataSet):-1:1
         % If there are some figures left and if unload is not forced => Ignore DataSet 
-        if ~isempty(GlobalData.DataSet(iDS).Figure) && ~isForced
+        if (~isempty(GlobalData.DataSet(iDS).Figure) || (bst_isweb() && bst_web_figure('IsUsed', iDS))) && ~isForced
             continue
         % Else : Unload dataset
         else

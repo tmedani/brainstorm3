@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from 'react';
 import { restart } from './api/connection';
-import { run } from './state/actions';
+import { run } from './state/messages';
 import { useStore } from './state/store';
 
 // Electrodes of a 10-10 cap, seen from the top: rings around Cz
@@ -24,6 +24,8 @@ const TEXTS: Record<string, string> = {
   busy: 'Reading the database…',
   lost: 'The connection with Brainstorm is lost. Waiting for it to come back…',
 };
+
+export const FULL_MESSAGE = 'Brainstorm is already open in 4 pages of the web browser. Close one of them: this page then opens by itself.';
 
 /** First screen: the electrodes light up one by one while MATLAB starts. */
 export function StartScreen() {
@@ -57,6 +59,7 @@ export function StartScreen() {
           {session === 'starting' && <p className="start-note">MATLAB needs 10 to 30 seconds to start.</p>}
         </>
       )}
+      {session === 'full' && <p role="alert">{FULL_MESSAGE}</p>}
       {session === 'refused' && (
         <>
           <p role="alert">This page is not connected to Brainstorm.</p>

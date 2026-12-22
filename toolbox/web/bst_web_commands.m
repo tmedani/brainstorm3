@@ -42,6 +42,8 @@ switch (commandName)
         result.isFlipY    = logical(bst_get('FlipYAxis'));
         result.isZeroLine = logical(bst_get('ShowZeroLines'));
         result.displayMode = bst_get('TSDisplayMode');
+        result.isUniform  = logical(bst_get('UniformizeTimeSeriesScales'));
+        result.link       = bst_web_link('GetState');
         result.figures    = bst_web_figure('GetAll');
     case 'memory.unload'
         bst_memory('UnloadAll', 'Forced');
@@ -102,9 +104,25 @@ switch (commandName)
         [result, bin] = bst_web_figure('GetSmooth', p.file, p.smooth);
     case 'colormap.get'
         [result, bin] = bst_web_figure('GetColormap', p.type);
+    case 'figure.options'
+        bst_web_link('SetOptions', p.id, p.options);
+    case 'figure.uniform'
+        bst_set('UniformizeTimeSeriesScales', double(p.isUniform));
     case 'time.set'
         % Used by the functions that work on the current time
         panel_time('SetCurrentTime', p.time);
+
+    % ===== LINKS BETWEEN THE FIGURES =====
+    case 'channels.select'
+        bst_web_link('SetSelectedRows', ToCell(p.names));
+    case 'channels.view'
+        bst_web_link('ViewSelected', p.id, ToCell(p.names));
+    case 'channels.flag'
+        bst_web_link('SetBad', p.id, ToCell(p.names), p.mode);
+    case 'figure.related'
+        bst_web_link('ViewRelated', p.id, p.target);
+    case 'figure.navigate'
+        bst_web_link('Navigate', p.id, p.action);
 
     % ===== PROCESSES =====
     case 'process.files'

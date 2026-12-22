@@ -13,6 +13,8 @@ import { MessageReader, toLine } from './messages.js';
 const PING_DELAY = 5000;       // MATLAB stops if it receives nothing during one minute
 const QUIT_DELAY = 20000;      // Time given to MATLAB to close correctly
 
+const WAIT_MESSAGE = 'Brainstorm waits for the answer to a question.';
+
 export class MatlabError extends Error {
   constructor(message, identifier) {
     super(message);
@@ -160,6 +162,8 @@ export class Matlab extends EventEmitter {
         break;
       case 'question':
         this.question = message;
+        // The web browsers accept only 6 connections: the calls that wait must not block the answer of the user
+        for (const request of this.queue.splice(0)) request.reject(new MatlabError(WAIT_MESSAGE, 'BstWeb:Wait'));
         break;
       default:
         break;
@@ -190,11 +194,15 @@ export class Matlab extends EventEmitter {
   }
 
   // ===== COMMANDS =====
-  /** @returns {Promise<{result: any, binary: Buffer}>} */
+  /**
+   * During a question, MATLAB cannot do anything else: error BstWeb:Wait, call again when the question is closed.
+   * @returns {Promise<{result: any, binary: Buffer}>}
+   */
   call(command, params) {
     if (this.state === 'stopped' || this.state === 'failed' || this.isQuitting) {
       return Promise.reject(new MatlabError('MATLAB is not running.', 'BstWeb:Stopped'));
     }
+    if (this.question) return Promise.reject(new MatlabError(WAIT_MESSAGE, 'BstWeb:Wait'));
     return new Promise((resolve, reject) => {
       this.queue.push({ id: ++this.lastId, command, params, resolve, reject });
       this.#next();

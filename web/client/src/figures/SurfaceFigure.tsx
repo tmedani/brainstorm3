@@ -8,7 +8,8 @@ import { call } from '../api/connection';
 import { toList } from '../api/decode';
 import type { Colormap, Figure, MenuItem, SurfaceAnswer } from '../api/types';
 import { Menu, type Place } from '../menu/Menu';
-import { getColormap, getSurface } from '../state/actions';
+import { getColormap, getSurface } from '../state/figures';
+import { copyView, flagChannels, scenes, selectChannels, viewRelated } from '../state/links';
 import { useStore } from '../state/store';
 import { useTime } from '../state/time';
 import { computeVertexColors, getColorLimits, toGradient, type Limits } from './colors';
@@ -49,12 +50,14 @@ export function SurfaceFigure({ figure }: { figure: Figure }) {
       return;
     }
     scene.current = view;
+    scenes.set(figure.id, view);
     const observer = new ResizeObserver(([entry]) => view.resize(entry!.contentRect.width, entry!.contentRect.height));
     observer.observe(box.current!);
     return () => {
       observer.disconnect();
       view.dispose();
       scene.current = null;
+      if (scenes.get(figure.id) === view) scenes.delete(figure.id);
     };
     // The position of the camera is lost only when the figure shows another surface
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -191,18 +194,32 @@ export function SurfaceFigure({ figure }: { figure: Figure }) {
     setMenu({
       place: { x, y },
       items: [
+        ...(figure.dataFile ? [
+          { kind: 'item', text: 'View recordings', icon: 'iconTSDisplay', shortcut: 'Ctrl+R', run: () => void viewRelated(figure.id, 'recordings') },
+          { kind: 'separator' },
+        ] as MenuItem[] : []),
         ...(isMap ? [{ kind: 'menu', text: 'Colormaps', icon: 'iconColormapSources', load: loadColormapMenu } as MenuItem] : []),
         { kind: 'menu', text: 'Set view', icon: 'iconRotate', items: views },
-        { kind: 'item', text: 'Reset view', icon: 'iconReset', run: () => scene.current?.reset() },
+        { kind: 'item', text: 'Reset view', icon: 'iconReset', shortcut: 'Double-click', run: () => scene.current?.reset() },
+        { kind: 'item', text: 'Apply this view to all figures', icon: 'iconTSSynchro', shortcut: '=', run: () => copyView(figure.id, true) },
+        { kind: 'item', text: 'Apply surface properties to all figures', shortcut: '*', run: () => copyView(figure.id, false) },
       ],
     });
   };
+  // Same shortcuts as FigureKeyPressedCallback in figure_3d.m
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (VIEW_KEYS[e.key]) scene.current?.setView(VIEW_KEYS[e.key]!);
+    if (e.altKey || (e.target as Element).closest('.menu')) return;
+    if (e.ctrlKey || e.metaKey) {
+      const key = e.key.toLowerCase();
+      if ((key !== 'r' && key !== 's') || !figure.dataFile) return;
+      void viewRelated(figure.id, key === 'r' ? 'recordings' : 'results');
+    } else if (e.key === '=' || e.key === '*') copyView(figure.id, e.key === '=');
+    else if (VIEW_KEYS[e.key]) scene.current?.setView(VIEW_KEYS[e.key]!);
     else if (e.key === '+') scene.current?.zoomBy(1.1);
     else if (e.key === '-') scene.current?.zoomBy(1 / 1.1);
-    else if (e.key === 'Escape') scene.current?.reset();
+    else if (e.key === 'Escape' && e.shiftKey) {
+      if (figure.dataFile) void flagChannels(figure.id, [], 'good');
+    } else if (e.key === 'Escape') selectChannels([]);
     else return;
     e.preventDefault();
     e.stopPropagation();
@@ -210,7 +227,7 @@ export function SurfaceFigure({ figure }: { figure: Figure }) {
 
   return (
     <div className="surface-figure" ref={box} tabIndex={-1} onKeyDown={onKeyDown}>
-      <canvas ref={canvas} aria-label={`3D view: ${figure.title}`} onPointerDown={onPointerDown} onContextMenu={(e) => e.preventDefault()} />
+      <canvas ref={canvas} aria-label={`3D view: ${figure.title}`} onPointerDown={onPointerDown} onDoubleClick={() => scene.current?.reset()} onContextMenu={(e) => e.preventDefault()} />
       {isMap && !figure.isStatic && <div className="figure-time" ref={label} />}
       {isMap && map && limits && map.displayColorbar && <Colorbar map={map} limits={limits} threshold={options.threshold} figure={figure} />}
       {!surface && !error && <div className="figure-wait"><span className="spinner" />Loading the surface…</div>}

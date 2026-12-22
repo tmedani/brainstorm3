@@ -4,9 +4,14 @@
 // Authors: Takfarinas Medani, 2026
 
 import { toList } from '../api/decode';
-import type { ProcessOption } from '../api/types';
+import type { List, ProcessOption } from '../api/types';
 
 export type OptionValues = Record<string, unknown>;
+
+export interface FileValue {
+  files: string[];
+  iFilter: number;
+}
 
 export interface RangeValue {
   isAll: boolean;
@@ -22,6 +27,9 @@ export function getValues(options: ProcessOption[]): OptionValues {
     if (o.kind === 'range') {
       const [start = '', stop = ''] = toList(o.value as string[]);
       values[o.name] = { isAll: o.isAll ?? false, start, stop } satisfies RangeValue;
+    } else if (o.kind === 'file') {
+      const value = o.value as { files: List<string>; iFilter: number };
+      values[o.name] = { files: toList(value.files), iFilter: value.iFilter } satisfies FileValue;
     } else if (o.kind === 'list') values[o.name] = toList(o.value as string[]);
     else values[o.name] = o.value ?? '';
   }

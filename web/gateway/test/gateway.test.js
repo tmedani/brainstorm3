@@ -190,6 +190,39 @@ test('question: answered during a command, shown again after a reload, closed on
   assert.equal(fake.answers.length, 1);
 });
 
+test('question: the other commands do not keep a connection, not more than 4 pages', async () => {
+  const { url, fake, server } = await open({
+    ask: async (params, fakeMatlabProcess) => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      fakeMatlabProcess.send({ event: 'question', id: 1, message: 'Delete?' });
+      while (fakeMatlabProcess.answers.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+      return { result: {} };
+    },
+  });
+  const asked = call(url, 'ask');
+  // One waits before the question, the other one arrives after it
+  const before = await call(url, 'echo');
+  const later = await call(url, 'echo');
+  assert.deepEqual([before.error.identifier, later.error.identifier], ['BstWeb:Wait', 'BstWeb:Wait']);
+  await post(`${url}/api/answer`, { id: 1, answer: 'Yes' });
+  assert.equal((await asked).ok, true);
+  assert.equal((await call(url, 'echo', { n: 1 })).result.n, 1);
+  assert.deepEqual(fake.received.map((r) => r.command), ['ask', 'echo']);
+
+  const controllers = [];
+  const openPage = async () => {
+    const controller = new AbortController();
+    const res = await fetch(`${url}/api/events`, { headers: { 'X-Brainstorm-Key': KEY }, signal: controller.signal });
+    if (res.ok) controllers.push(controller);
+    return res.status;
+  };
+  assert.deepEqual([await openPage(), await openPage(), await openPage(), await openPage(), await openPage()], [200, 200, 200, 200, 429]);
+  controllers[0].abort();
+  while (server.countPages() > 3) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(await openPage(), 200);
+  controllers.forEach((c) => c.abort());
+});
+
 test('MATLAB stops during a command: no request waits, and it can start again', async () => {
   const { url, matlab } = await open({
     slow: async (params, fakeMatlabProcess) => {

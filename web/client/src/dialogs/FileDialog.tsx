@@ -6,12 +6,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { listFolder } from '../api/connection';
 import { toList } from '../api/decode';
-import type { FolderAnswer, Question } from '../api/types';
+import type { FileAnswer, FileQuestion, FolderAnswer } from '../api/types';
 import { Icon } from '../text/Icon';
 import { Dialog } from './Dialog';
 
 /** Files of the computer where MATLAB runs. */
-export function FileDialog({ question, onAnswer }: { question: Question; onAnswer: (value: unknown) => void }) {
+export function FileDialog({ question, onAnswer }: { question: FileQuestion; onAnswer: (value: FileAnswer | null) => void }) {
   const filters = toList(question.filters);
   const isFolderOnly = question.target === 'dirs';
   const [folder, setFolder] = useState<FolderAnswer | null>(null);

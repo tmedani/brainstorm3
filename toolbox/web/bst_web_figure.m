@@ -1,11 +1,12 @@
 function varargout = bst_web_figure( varargin )
 % BST_WEB_FIGURE: Figures of the web interface: gives the data, the browser does the drawing.
 %
-% USAGE:  bst_web_figure('ViewTimeseries', iDS, DataFile, Modality, RowNames, isNewFigure)        : See view_timeseries.m
-%         bst_web_figure('ViewSurfaceData', iDS, SurfaceFile, OverlayFile, Modality, isNewFigure) : See view_surface_data.m
-%         bst_web_figure('ViewSurface', SurfaceFile, SurfAlpha, SurfColor, isNewFigure)           : See view_surface.m
+% USAGE:  bst_web_figure('ViewTimeseries', iDS, DataFile, Modality, RowNames, isNewFigure, id=0)        : See view_timeseries.m
+%         bst_web_figure('ViewSurfaceData', iDS, SurfaceFile, OverlayFile, Modality, isNewFigure, id=0) : See view_surface_data.m
+%         bst_web_figure('ViewSurface', SurfaceFile, SurfAlpha, SurfColor, isNewFigure)                 : See view_surface.m
 %         bst_web_figure('Close', id)
 %         bst_web_figure('CloseAll')
+%  isUsed = bst_web_figure('IsUsed', iDS)                          : 1 if a figure shows the data of this dataset
 %         bst_web_figure('SendChanges')
 %              sFigs = bst_web_figure('GetAll')
 %     [result, bin] = bst_web_figure('GetTimeseries', id)             : Recordings of a figure
@@ -75,18 +76,23 @@ end
 
 %% ===== ADD FIGURE =====
 % If the same figure is already open: bring it to the front
-function sFig = AddFigure(sFig, isNewFigure)
+% id>0: replace this figure
+function sFig = AddFigure(sFig, isNewFigure, id)
+    global GlobalData;
     persistent iLast;
     if isempty(iLast)
         iLast = 0;
     end
     Figs = List();
     iOld = [];
-    if ~isNewFigure
+    if (nargin >= 3) && (id > 0)
+        iOld = find(cellfun(@(c)isequal(c.id, id), Figs), 1);
+    elseif ~isNewFigure
         iOld = find(cellfun(@(c)isequal({c.kind, c.file, c.surfaceFile, c.modality, c.rowNames}, {sFig.kind, sFig.file, sFig.surfaceFile, sFig.modality, sFig.rowNames}), Figs), 1);
     end
     if ~isempty(iOld)
-        sFig.id = Figs{iOld}.id;
+        sFig.id   = Figs{iOld}.id;
+        sFig.view = Figs{iOld}.view;
         Figs{iOld} = sFig;
     else
         iLast = iLast + 1;
@@ -94,19 +100,27 @@ function sFig = AddFigure(sFig, isNewFigure)
         Figs{end+1} = sFig;
     end
     List(Figs);
-    bst_web('Send', 'figure', struct('figure', sFig));
+    bst_web('Send', 'figure', struct('figure', sFig, 'time', GlobalData.UserTimeWindow.CurrentTime, 'isFront', (nargin < 3) || (id == 0)));
     bst_progress('stop');
 end
 
 
 %% ===== CLOSE =====
 function Close(id) %#ok<DEFNU>
+    global GlobalData;
     Figs = List();
     Figs(cellfun(@(c)isequal(c.id, id), Figs)) = [];
     List(Figs);
-    % Same as on the desktop: unload the files when the last figure is closed
+    % The other pages show the same figures
+    bst_web('Send', 'figure.closed', struct('id', id));
+    % Same as on the desktop: unload the files that are not displayed anymore
     if isempty(Figs)
         bst_memory('UnloadAll', 'Forced');
+    else
+        iUnused = find(~arrayfun(@(i)IsUsed(i), 1:length(GlobalData.DataSet)));
+        if ~isempty(iUnused)
+            bst_memory('UnloadDataSets', iUnused);
+        end
     end
 end
 
@@ -115,6 +129,43 @@ function CloseAll() %#ok<DEFNU>
         List({});
         bst_web('Send', 'figures.closed', struct());
     end
+end
+
+
+%% ===== IS USED =====
+% The figures are not in GlobalData.DataSet: Brainstorm must not unload the files that they display
+function isUsed = IsUsed(iDS)
+    global GlobalData;
+    DataFile = GlobalData.DataSet(iDS).DataFile;
+    files    = {GlobalData.DataSet(iDS).Results.FileName};
+    if ~isempty(DataFile)
+        files{end+1} = DataFile;
+    end
+    isUsed = ~isempty(files) && any(cellfun(@(c)any(file_compare(files, c.file)) || (~isempty(c.dataFile) && any(file_compare(files, c.dataFile))), List()));
+end
+
+
+%% ===== DISPLAY OPTIONS =====
+function SetView(id, options) %#ok<DEFNU>
+    [sFig, i] = GetFigure(id);
+    sFig.view = options;
+    Figs = List();
+    Figs{i} = sFig;
+    List(Figs);
+end
+
+
+%% ===== UPDATE PAGE =====
+% All the figures of a continuous file show the same page
+function UpdatePage(page) %#ok<DEFNU>
+    Figs = List();
+    for i = 1:length(Figs)
+        if Figs{i}.isRaw
+            Figs{i}.timeStart = page(1);
+            Figs{i}.timeStop  = page(2);
+        end
+    end
+    List(Figs);
 end
 
 
@@ -153,15 +204,22 @@ function sFig = GetTemplate(kind, iDS)
         'fullStart',   0, ...
         'fullStop',    0, ...
         'factor',      1, ...
-        'units',       '');
+        'units',       '', ...
+        'view',        []);
     if ~isempty(iDS) && ~isempty(GlobalData.DataSet(iDS).Measures.Time)
         sFig = SetTime(sFig, GlobalData.DataSet(iDS).Measures);
         sFig.isRaw = isequal(GlobalData.DataSet(iDS).Measures.DataType, 'raw');
-        if sFig.isRaw && ~isempty(GlobalData.FullTimeWindow.Epochs)
-            Time = GlobalData.FullTimeWindow.Epochs(GlobalData.FullTimeWindow.CurrentEpoch).Time;
-            sFig.fullStart = Time(1);
-            sFig.fullStop  = Time(end);
-        end
+        sFig = SetFullTime(sFig);
+    end
+end
+
+% Continuous files: time of the whole file
+function sFig = SetFullTime(sFig)
+    global GlobalData;
+    if sFig.isRaw && ~isempty(GlobalData.FullTimeWindow.Epochs)
+        Time = GlobalData.FullTimeWindow.Epochs(GlobalData.FullTimeWindow.CurrentEpoch).Time;
+        sFig.fullStart = Time(1);
+        sFig.fullStop  = Time(end);
     end
 end
 
@@ -211,8 +269,11 @@ end
 
 
 %% ===== VIEW TIME SERIES =====
-function ViewTimeseries(iDS, DataFile, Modality, RowNames, isNewFigure) %#ok<DEFNU>
+function ViewTimeseries(iDS, DataFile, Modality, RowNames, isNewFigure, id) %#ok<DEFNU>
     global GlobalData;
+    if (nargin < 6)
+        id = 0;
+    end
     if (GlobalData.DataSet(iDS).Measures.NumberOfSamples < 1)
         bst_error('This file does not contain any recordings.', 'View time series', 0);
         return;
@@ -233,7 +294,7 @@ function ViewTimeseries(iDS, DataFile, Modality, RowNames, isNewFigure) %#ok<DEF
     end
     figName = GetFigureName(GlobalData.DataSet(iDS).StudyFile, GlobalData.DataSet(iDS).SubjectFile, DataFile, '');
     sFig.title = [Modality '/All: ' figName];
-    AddFigure(sFig, isNewFigure);
+    AddFigure(sFig, isNewFigure, id);
 end
 
 
@@ -270,18 +331,14 @@ end
 function [result, bin] = GetTimeseries(id) %#ok<DEFNU>
     global GlobalData;
     [sFig, i] = GetFigure(id);
-    iDS = LoadData(sFig.file);
+    iDS = LoadData(sFig.file, sFig);
     iChannels = GetChannels(iDS, sFig.modality, sFig.rowNames);
     if isempty(iChannels)
         error('All the channels of this figure are marked as bad.');
     end
     % The page of a continuous file may have changed
     sFig = SetTime(sFig, GlobalData.DataSet(iDS).Measures);
-    if sFig.isRaw
-        Time = GlobalData.FullTimeWindow.Epochs(GlobalData.FullTimeWindow.CurrentEpoch).Time;
-        sFig.fullStart = Time(1);
-        sFig.fullStop  = Time(end);
-    end
+    sFig = SetFullTime(sFig);
     F = bst_memory('GetRecordingsValues', iDS, iChannels, 1:sFig.nTime);
     % Units: same function as on the desktop
     maxAbs = max(abs(F(:)));
@@ -298,7 +355,8 @@ end
 
 
 %% ===== LOAD RECORDINGS =====
-function iDS = LoadData(DataFile)
+% The continuous files are loaded at the page of the figure
+function iDS = LoadData(DataFile, sFig)
     global GlobalData;
     if ~file_exist(file_fullpath(DataFile))
         error('BstWeb:FileRemoved', ['This file does not exist anymore: ' DataFile]);
@@ -311,8 +369,16 @@ function iDS = LoadData(DataFile)
         end
     end
     iDS = iDS(1);
+    CheckPage(iDS, sFig);
     if isempty(GlobalData.DataSet(iDS).Measures.F)
         bst_memory('LoadRecordingsMatrix', iDS);
+    end
+end
+
+function CheckPage(iDS, sFig)
+    global GlobalData;
+    if sFig.isRaw && (abs(GlobalData.DataSet(iDS).Measures.Time(1) - sFig.timeStart) > 1e-6)
+        ChangePage(iDS, sFig.timeStart);
     end
 end
 
@@ -322,7 +388,15 @@ end
 function result = SetPage(id, startTime) %#ok<DEFNU>
     global GlobalData;
     sFig = GetFigure(id);
-    iDS  = LoadData(sFig.file);
+    iDS  = LoadData(sFig.dataFile, sFig);
+    ChangePage(iDS, startTime);
+    page = GlobalData.DataSet(iDS).Measures.Time;
+    UpdatePage(page);
+    result = struct('timeStart', page(1), 'timeStop', page(2));
+end
+
+function ChangePage(iDS, startTime)
+    global GlobalData;
     Time = GlobalData.FullTimeWindow.Epochs(GlobalData.FullTimeWindow.CurrentEpoch).Time;
     nPage  = min(GlobalData.DataSet(iDS).Measures.NumberOfSamples, length(Time));
     iStart = bst_closest(startTime, Time);
@@ -342,13 +416,15 @@ function result = SetPage(id, startTime) %#ok<DEFNU>
         end
         bst_memory('LoadRecordingsMatrix', iDS);
     end
-    result = struct('timeStart', newWindow(1), 'timeStop', newWindow(2));
 end
 
 
 %% ===== VIEW SURFACE DATA =====
-function ViewSurfaceData(iDS, SurfaceFile, OverlayFile, Modality, isNewFigure) %#ok<DEFNU>
+function ViewSurfaceData(iDS, SurfaceFile, OverlayFile, Modality, isNewFigure, id) %#ok<DEFNU>
     global GlobalData;
+    if (nargin < 6)
+        id = 0;
+    end
     % Only the sources on a surface for the moment
     iResult = [];
     if ismember(file_gettype(OverlayFile), {'results', 'link'})
@@ -377,6 +453,7 @@ function ViewSurfaceData(iDS, SurfaceFile, OverlayFile, Modality, isNewFigure) %
     sFig = GetTemplate('surface', []);
     sFig = SetTime(sFig, GlobalData.DataSet(iDS).Results(iResult));
     sFig.isRaw       = isequal(GlobalData.DataSet(iDS).Measures.DataType, 'raw');
+    sFig             = SetFullTime(sFig);
     sFig.file        = OverlayFile;
     sFig.dataFile    = file_short(GlobalData.DataSet(iDS).DataFile);
     sFig.surfaceFile = file_short(SurfaceFile);
@@ -407,7 +484,7 @@ function ViewSurfaceData(iDS, SurfaceFile, OverlayFile, Modality, isNewFigure) %
         DataType = 'source';
     end
     [valScaled, sFig.factor, sFig.units] = bst_getunits(max(abs(sFig.dataMinMax)), DataType, '', sRes.DisplayUnits); %#ok<ASGLU>
-    AddFigure(sFig, isNewFigure);
+    AddFigure(sFig, isNewFigure, id);
 end
 
 
@@ -508,6 +585,7 @@ function [result, bin] = GetMap(id, iFirst, iLast) %#ok<DEFNU>
     global GlobalData;
     sFig = GetFigure(id);
     [iDS, iResult] = LoadResults(sFig.file);
+    CheckPage(iDS, sFig);
     nTime  = GlobalData.DataSet(iDS).Results(iResult).NumberOfSamples;
     iFirst = max(1, min(round(iFirst), nTime));
     iLast  = max(iFirst, min(round(iLast), nTime));

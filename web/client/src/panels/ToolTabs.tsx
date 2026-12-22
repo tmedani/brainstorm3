@@ -5,8 +5,9 @@
 
 import { useMemo, useState } from 'react';
 import { getTimeWindow } from '../figures/time';
-import { setPage, setSignalOptions, setSurfaceOptions } from '../state/actions';
+import { setSignalOptions, setSurfaceOptions, setUniform } from '../state/figures';
 import { setState, useStore, type SurfaceOptions, type ToolTab } from '../state/store';
+import { setPage } from '../state/time';
 import { Icon } from '../text/Icon';
 import { Group, Slider } from './Group';
 
@@ -54,7 +55,7 @@ function RecordTab() {
         <button type="button" className="tool-button is-toggle" disabled={!figure} aria-pressed={options?.isColumn ?? false} title="Display the channels in columns, or superimposed" aria-label="Column view"
           onClick={() => figure && setSignalOptions(figure.id, { isColumn: !options!.isColumn, gain: 1 })}><Icon name="iconTSDisplayMode" /></button>
         <button type="button" className="tool-button is-toggle" disabled={!figure} aria-pressed={isUniform} title="Uniform amplitude scale" aria-label="Uniform amplitude scale"
-          onClick={() => setState({ isUniform: !isUniform })}><Icon name="iconTSSynchro" /></button>
+          onClick={() => setUniform(!isUniform)}><Icon name="iconTSSynchro" /></button>
         <button type="button" className="tool-menu" disabled title="Montages: not available in the browser yet">All</button>
       </div>
       <Group title="Page settings" isDisabled={!isRaw}>

@@ -3,18 +3,21 @@
 // Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
 // Authors: Takfarinas Medani, 2026
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { call } from '../api/connection';
 import { toList } from '../api/decode';
 import type { Figure, TimeseriesAnswer } from '../api/types';
-import { setSignalOptions, updateFigure } from '../state/actions';
+import { Menu, type Place } from '../menu/Menu';
+import { setSignalOptions, updateFigure } from '../state/figures';
+import { copyView, flagChannels, getSelected, resetView, selectChannels, toggleChannel, viewChannels, viewRelated, zoomSelection, zoomTime } from '../state/links';
 import { getState, setState, useStore, type SignalOptions } from '../state/store';
 import { useTheme } from '../state/theme';
 import { setTime, useTime } from '../state/time';
 import { Icon } from '../text/Icon';
 import { drawSignals, findChannel, getAxes, makeSignals, type Axes, type PlotColors, type Signals } from './draw_signals';
 import { FigureError } from './FigureError';
-import { formatTime, getTimeStep, getTimeUnit, getTimeWindow } from './time';
+import { getSignalMenu } from './signal_menu';
+import { formatTime, getTimeUnit, getTimeWindow } from './time';
 import { formatUnits } from './units';
 
 function getColors(element: Element): PlotColors {
@@ -49,8 +52,13 @@ export function TimeseriesFigure({ figure }: { figure: Figure }) {
   const [signals, setSignals] = useState<Signals | null>(null);
   const [error, setError] = useState('');
   const [size, setSize] = useState<[number, number]>([0, 0]);
-  const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
-  const [interval, setInterval] = useState<[number, number] | null>(null);
+  const [menu, setMenu] = useState<Place | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  // Shared by all the figures
+  const zoom = useStore((s) => (figure.isStatic ? null : s.timeZoom));
+  const interval = useStore((s) => (figure.isStatic ? null : s.timeSelection));
+  const selectedChannels = useStore((s) => s.selectedChannels);
+  const names = useMemo(() => (signals ? getSelected(signals.channels, selectedChannels) : []), [signals, selectedChannels]);
 
   // ===== DATA =====
   useEffect(() => {
@@ -71,9 +79,6 @@ export function TimeseriesFigure({ figure }: { figure: Figure }) {
     };
   }, [figure.id, figure.file, figure.timeStart, figure.timeStop, dataRevision]);
   useEffect(() => () => void amplitudes.delete(figure.id), [figure.id]);
-  // Other channels: the selection is not valid anymore
-  const channelList = signals?.channels.join('|');
-  useEffect(() => setSelected(new Set()), [channelList]);
 
   // Field power for the time line
   useEffect(() => {
@@ -117,10 +122,11 @@ export function TimeseriesFigure({ figure }: { figure: Figure }) {
     const ctx = element.getContext('2d')!;
     ctx.scale(ratio, ratio);
     const max = getAmplitude(figure, Math.max(...signals.limits.map(Math.abs)), isUniform);
-    axes.current = getAxes(signals, options, ...size, max);
+    axes.current = getAxes(signals, options, zoom, ...size, max);
+    const selected = new Set(names.map((name) => signals.channels.indexOf(name)));
     drawSignals(ctx, signals, options, axes.current, getColors(element), selected, isZeroLine, size);
     placeCursor();
-  }, [signals, size, options, selected, isZeroLine, isUniform, theme, figure, placeCursor]);
+  }, [signals, size, options, zoom, names, isZeroLine, isUniform, theme, figure, placeCursor]);
 
   useEffect(() => useTime.subscribe(placeCursor), [placeCursor]);
 
@@ -141,8 +147,7 @@ export function TimeseriesFigure({ figure }: { figure: Figure }) {
     if (x < a.left || x > a.left + a.width || y < a.top || y > a.top + a.height) return;
     // Shift + click: zoom in the selection
     if (e.shiftKey && interval) {
-      setOptions({ zoom: interval });
-      setInterval(null);
+      zoomSelection();
       return;
     }
     const xCursor = a.left + ((useTime.getState().time - a.t1) / (a.t2 - a.t1)) * a.width;
@@ -155,7 +160,7 @@ export function TimeseriesFigure({ figure }: { figure: Figure }) {
       if (!isMoved) return;
       const t = getTime(ev.clientX);
       if (isCursor) setTime(t);
-      else setInterval([Math.min(tStart, t), Math.max(tStart, t)]);
+      else if (!figure.isStatic) setState({ timeSelection: [Math.min(tStart, t), Math.max(tStart, t)] });
     };
     element.addEventListener('pointermove', move);
     element.addEventListener('lostpointercapture', () => {
@@ -163,14 +168,8 @@ export function TimeseriesFigure({ figure }: { figure: Figure }) {
       if (isMoved) return;
       // Click: select a channel, and change the time
       const channel = findChannel(signals, a, x, y);
-      if (channel !== null) {
-        setSelected((old) => {
-          const next = new Set(old);
-          if (!next.delete(channel)) next.add(channel);
-          return next;
-        });
-      }
-      setInterval(null);
+      if (channel !== null) toggleChannel(signals.channels[channel]!);
+      setState({ timeSelection: null });
       setTime(tStart);
     }, { once: true });
   };
@@ -188,10 +187,7 @@ export function TimeseriesFigure({ figure }: { figure: Figure }) {
     }
     // The time under the mouse does not move
     const t = getTime(e.clientX);
-    const t1 = Math.max(signals.timeStart, t - (t - a.t1) / factor);
-    const t2 = Math.min(signals.timeStop, t + (a.t2 - t) / factor);
-    const isAll = t1 <= signals.timeStart && t2 >= signals.timeStop;
-    if (t2 - t1 > 4 * getTimeStep(figure)) setOptions({ zoom: isAll ? null : [t1, t2] });
+    if (!figure.isStatic) zoomTime(t - (t - a.t1) / factor, t + (a.t2 - t) / factor);
   };
   useEffect(() => {
     const element = box.current!;
@@ -200,25 +196,38 @@ export function TimeseriesFigure({ figure }: { figure: Figure }) {
     return () => element.removeEventListener('wheel', wheel);
   }, []);
 
+  // Same shortcuts as FigureKeyPressedCallback in figure_timeseries.m
+  const isSome = names.length > 0 && names.length < (signals?.channels.length ?? 0);
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === '+') setOptions({ gain: options.gain * 1.1 });
+    if (e.altKey || (e.target as Element).closest('.menu')) return;
+    if (e.ctrlKey || e.metaKey) {
+      if (e.key.toLowerCase() !== 's') return;
+      void viewRelated(figure.id, 'results');
+    } else if (e.key === '+') setOptions({ gain: options.gain * 1.1 });
     else if (e.key === '-') setOptions({ gain: options.gain / 1.1 });
+    else if (e.key === '=' || e.key === '*') copyView(figure.id, e.key === '=');
+    else if (e.key === 'Enter' && !(e.target as Element).closest('button')) {
+      if (names.length > 0) void viewChannels(figure.id, names);
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (isSome) void flagChannels(figure.id, names, e.shiftKey ? 'only' : 'bad');
+    } else if (e.key === 'Escape' && e.shiftKey) void flagChannels(figure.id, [], 'good');
     else if (e.key === 'Escape') {
-      setSelected(new Set());
-      setInterval(null);
-      setOptions({ zoom: null });
+      selectChannels([]);
+      setState({ timeSelection: null });
     } else return;
     e.preventDefault();
     e.stopPropagation();
   };
 
-  const names = signals ? [...selected].map((i) => signals.channels[i]!) : [];
   const a = axes.current;
   return (
     <div className="timeseries-figure" ref={box} tabIndex={-1} onPointerDown={onPointerDown} onKeyDown={onKeyDown}
-      onDoubleClick={(e) => !(e.target as Element).closest('button') && setOptions({ zoom: null, gain: 1 })}>
-      <canvas ref={canvas} aria-label={`Recordings: ${figure.title}`} />
+      onDoubleClick={(e) => !(e.target as Element).closest('button') && resetView()}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (signals && !(e.target as Element).closest('button, .menu')) setMenu({ x: e.clientX, y: e.clientY });
+      }}>
+      <canvas ref={canvas} data-channels={signals?.channels.length} aria-label={`Recordings: ${figure.title}`} />
       <div className="figure-time" ref={label} />
       {names.length > 0 && <div className="figure-channels" title={names.join(', ')}>{names.join(', ')}</div>}
       {interval && a && <Interval interval={interval} axes={a} figure={figure} />}
@@ -231,6 +240,7 @@ export function TimeseriesFigure({ figure }: { figure: Figure }) {
       </div>
       {!signals && !error && <div className="figure-wait"><span className="spinner" />Loading the recordings…</div>}
       {error && <FigureError message={error} />}
+      {menu && signals && <Menu items={getSignalMenu(figure, options, signals.channels, names, interval !== null)} place={menu} onClose={closeMenu} />}
     </div>
   );
 }

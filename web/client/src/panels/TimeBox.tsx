@@ -5,9 +5,8 @@
 
 import { useMemo, useState } from 'react';
 import { formatTime, getTimeUnit, getTimeWindow } from '../figures/time';
-import { movePage } from '../state/actions';
 import { useStore } from '../state/store';
-import { moveTime, setTime, useTime } from '../state/time';
+import { movePage, moveTime, setTime, useTime } from '../state/time';
 
 /** Time box of the main window: same content as panel_time.m */
 export function TimeBox() {
