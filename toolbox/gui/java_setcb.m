@@ -28,14 +28,6 @@ function java_setcb(jObj, varargin)
 %     set(jObj, varargin{i}, varargin{i+1});
 % end
 
-% Interface in a web browser: the callbacks are saved in the object (see web/nojava)
-if isobject(jObj) && isprop(jObj, 'Callbacks')
-    for i = 1:2:length(varargin)
-        jObj.Callbacks.(varargin{i}) = varargin{i+1};
-    end
-    return;
-end
-
 % New syntax: Matlab 2010b
 hObj = handle(jObj, 'callbackProperties');
 for i = 1:2:length(varargin)

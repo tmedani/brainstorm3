@@ -28,14 +28,15 @@ function create_test_database(BstDir)
 % Authors: Takfarinas Medani, 2026
 
 
-setappdata(0, 'BrainstormWeb', 1);
+cd(BstDir);
 if usejava('jvm')
     java.lang.System.setProperty('user.home', getenv('BST_WEB_HOME'));
+    brainstorm('server', 'local');
 else
-    addpath(fullfile(BstDir, 'web', 'nojava'));
+    % Same start as the web interface
+    brainstorm('setpath');
+    bst_web('Init', BstDir, 'local', []);
 end
-cd(BstDir);
-brainstorm('server', 'local');
 ProtocolName = 'WebTest';
 if ~isempty(bst_get('Protocol', ProtocolName))
     gui_brainstorm('DeleteProtocol', ProtocolName);

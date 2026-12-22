@@ -58,6 +58,12 @@ if isFile
     end
 end
 
+% Interface in a web browser
+if bst_isweb()
+    jFrame = [];
+    bst_web('ShowText', wndTitle, wndText);
+    return;
+end
 % Create Java window with a Text field to display this file
 jFrame = java_create('javax.swing.JFrame', 'Ljava.lang.String;', wndTitle);
 % Set window icon

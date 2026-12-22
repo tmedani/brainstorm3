@@ -128,6 +128,10 @@ consoleMsg = [10 '**************************************************************
 
 % If no text output: display messages
 if (nargout == 0)
+    % Interface in a web browser
+    if bst_isweb()
+        bst_web('Error', errTitle, errMsg, fullErrMsg);
+    end
     % Do not display java dialog in case of server mode
     if isempty(GlobalData) || ~isfield(GlobalData, 'Program') || ~isfield(GlobalData.Program, 'GuiLevel') || (GlobalData.Program.GuiLevel >= 0)
         % Hide progress bar

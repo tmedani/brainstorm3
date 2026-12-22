@@ -1,0 +1,313 @@
+function varargout = bst_web_tree( varargin )
+% BST_WEB_TREE: Database explorer of the web interface.
+%
+% USAGE:           bst_web_tree('Create')                : Create the tree that panel_protocols.m fills
+%         result = bst_web_tree('Get')                   : All the nodes, for the browser
+%          nodes = bst_web_tree('GetNodes', ids)         : Array of BstNode
+%                  bst_web_tree('Expand', id)            : Create the files of a folder
+%                  bst_web_tree('Click', id)
+%                  bst_web_tree('Open', id)              : Same as a double-click
+%                  bst_web_tree('Rename', id, newName)
+%                  bst_web_tree('Delete', ids)
+%                  bst_web_tree('Copy', ids, isCut)
+%                  bst_web_tree('Paste', ids)
+%                  bst_web_tree('SetMode', mode)         : 'Subjects', 'StudiesSubj', 'StudiesCond'
+%                  bst_web_tree('SetProtocol', iProtocol)
+%                  bst_web_tree('SendChanges')           : Tell the browser if the tree changed
+%
+% The nodes are created by panel_protocols.m and node_create_*.m, exactly as for the desktop.
+% The functions below do the same as the callbacks of the tree in panel_protocols.m.
+
+% @=============================================================================
+% This function is part of the Brainstorm software:
+% https://neuroimage.usc.edu/brainstorm
+% 
+% Copyright (c) University of Southern California & McGill University
+% This software is distributed under the terms of the GNU General Public License
+% as published by the Free Software Foundation. Further details on the GPLv3
+% license can be found at http://www.gnu.org/copyleft/gpl.html.
+% 
+% FOR RESEARCH PURPOSES ONLY. THE SOFTWARE IS PROVIDED "AS IS," AND THE
+% UNIVERSITY OF SOUTHERN CALIFORNIA AND ITS COLLABORATORS DO NOT MAKE ANY
+% WARRANTY, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF
+% MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE, NOR DO THEY ASSUME ANY
+% LIABILITY OR RESPONSIBILITY FOR THE USE OF THIS SOFTWARE.
+%
+% For more information type "brainstorm license" at command prompt.
+% =============================================================================@
+%
+% Authors: Takfarinas Medani, 2026
+
+eval(macro_method);
+end
+
+
+%% ===== CREATE =====
+% Same controls as in panel_protocols('CreatePanel')
+function Create() %#ok<DEFNU>
+    global GlobalData;
+    jTree   = org.brainstorm.tree.BstTree();
+    jSearch = javax.swing.JTabbedPane();
+    jSearch.addTab('Database');
+    sControls = struct(...
+        'jTreeProtocols', jTree, ...
+        'jContainer',     javax.swing.JPanel(), ...
+        'jScrollPaneNew', javax.swing.JPanel(), ...
+        'jTabpaneSearch', jSearch);
+    GlobalData.Program.GUI.panels = BstPanel('Protocols', javax.swing.JPanel(), sControls);
+    panel_protocols('UpdateTree');
+end
+
+
+%% ===== GET TREE =====
+function jTree = GetTree()
+    ctrl = bst_get('PanelControls', 'Protocols');
+    if isempty(ctrl)
+        error('The database explorer is not ready.');
+    end
+    jTree = ctrl.jTreeProtocols;
+end
+
+
+%% ===== INDEX NODES =====
+% List of all the nodes, with one identifier for each of them.
+% The identifier does not depend on the position in the tree: it is still correct after an update.
+function sIndex = GetIndex()
+    persistent sSave;
+    jTree = GetTree();
+    if ~isempty(sSave) && (sSave.jTree == jTree) && (sSave.revision == jTree.Revision)
+        sIndex = sSave;
+        return;
+    end
+    % Walk through the tree
+    nodes   = cell(1, 1000);
+    parents = zeros(1, 1000);
+    n = 0;
+    AddChildren(jTree.Root, -1);
+    nodes   = nodes(1:n);
+    parents = parents(1:n);
+    % Identifiers
+    ids = cell(1, n);
+    for i = 1:n
+        name = nodes{i}.FileName;
+        if isempty(name)
+            name = nodes{i}.Comment;
+        end
+        ids{i} = [nodes{i}.Type '|' name '|' num2str(nodes{i}.StudyIndex)];
+    end
+    % Same identifier for several nodes: add a number
+    [uniqueIds, iFirst, iUnique] = unique(ids, 'first'); %#ok<ASGLU>
+    if (length(uniqueIds) < n)
+        for i = setdiff(1:n, iFirst(:)')
+            ids{i} = sprintf('%s#%d', ids{i}, nnz(iUnique(1:i) == iUnique(i)));
+        end
+    end
+    for i = 1:n
+        nodes{i}.WebId = ids{i};
+    end
+    sIndex.jTree    = jTree;
+    sIndex.revision = jTree.Revision;
+    sIndex.nodes    = nodes;
+    sIndex.parents  = parents;
+    sIndex.ids      = ids;
+    sSave = sIndex;
+
+    function AddChildren(node, iParent)
+        for k = 1:length(node.Children)
+            n = n + 1;
+            if (n > length(nodes))
+                nodes{2*n}   = [];
+                parents(2*n) = 0;
+            end
+            nodes{n}   = node.Children{k};
+            parents(n) = iParent;
+            AddChildren(node.Children{k}, n - 1);
+        end
+    end
+end
+
+
+%% ===== GET ALL NODES =====
+function result = Get() %#ok<DEFNU>
+    global GlobalData;
+    jTree  = GetTree();
+    sIndex = GetIndex();
+    nodes  = sIndex.nodes;
+    result.revision = jTree.Revision;
+    result.ids      = sIndex.ids;
+    result.parents  = sIndex.parents;
+    result.types    = cellfun(@(c)c.Type,     nodes, 'UniformOutput', 0);
+    result.names    = cellfun(@(c)c.Comment,  nodes, 'UniformOutput', 0);
+    result.files    = cellfun(@(c)c.FileName, nodes, 'UniformOutput', 0);
+    result.marked   = find(cellfun(@(c)c.Marked, nodes)) - 1;
+    result.bad      = find(cellfun(@(c)c.Modifier == 1, nodes)) - 1;
+    % Folders not read yet
+    result.lazy     = find(cellfun(@(c)IsLazy(c), nodes)) - 1;
+    % Selection
+    result.selected = {};
+    for i = 1:length(jTree.SelNodes)
+        result.selected{end+1} = jTree.SelNodes(i).WebId;
+    end
+    result.reveal = '';
+    if ~isempty(jTree.Reveal)
+        result.reveal = jTree.Reveal.WebId;
+        jTree.Reveal  = [];
+    end
+    % Protocols, sorted by name
+    result.mode = bst_get('Layout', 'ExplorationMode');
+    names = {GlobalData.DataBase.ProtocolInfo.Comment};
+    [tmp, iSort] = sort(lower(names)); %#ok<ASGLU>
+    result.protocols  = names(iSort);
+    result.iProtocols = iSort;
+    result.iProtocol  = bst_get('iProtocol');
+    result.isReadOnly = logical(bst_get('ReadOnly'));
+    jTree.isChanged = false;
+    jTree.isMarked  = false;
+end
+
+function res = IsLazy(node)
+    res = (length(node.Children) == 1) && strcmp(node.Children{1}.Type, 'loading');
+end
+
+
+%% ===== GET NODES =====
+function nodes = GetNodes(ids)
+    if ischar(ids)
+        ids = {ids};
+    end
+    sIndex = GetIndex();
+    nodes  = org.brainstorm.tree.BstNode.empty;
+    for i = 1:length(ids)
+        iNode = find(strcmp(sIndex.ids, ids{i}), 1);
+        if isempty(iNode)
+            GetTree().isChanged = true;
+            error('BstWeb:NoNode', 'This item does not exist anymore in the database.');
+        end
+        nodes(i) = sIndex.nodes{iNode};
+    end
+    if isempty(nodes)
+        error('Nothing is selected.');
+    end
+end
+
+
+%% ===== SEND CHANGES =====
+function SendChanges() %#ok<DEFNU>
+    ctrl = bst_get('PanelControls', 'Protocols');
+    if isempty(ctrl)
+        return;
+    end
+    jTree = ctrl.jTreeProtocols;
+    if jTree.isChanged
+        bst_web('Send', 'tree', struct('revision', jTree.Revision));
+    elseif jTree.isMarked
+        sIndex = GetIndex();
+        isMarked = cellfun(@(c)c.Marked, sIndex.nodes);
+        bst_web('Send', 'tree.marked', struct('ids', {sIndex.ids(isMarked)}));
+        jTree.isMarked = false;
+    end
+    if jTree.isEdit
+        GetIndex();
+        bst_web('Send', 'tree.edit', struct('id', jTree.SelNodes(1).WebId));
+        jTree.isEdit = false;
+    end
+end
+
+
+%% ===== ACTIONS =====
+function Select(nodes)
+    jTree = GetTree();
+    jTree.SelNodes = nodes;
+    if (length(nodes) == 1)
+        panel_protocols('UpdateSearchSelNode', nodes);
+    end
+end
+
+function Click(id) %#ok<DEFNU>
+    node = GetNodes(id);
+    Select(node);
+    bst_call(@tree_callbacks, node, 'click');
+end
+
+function Open(id) %#ok<DEFNU>
+    node = GetNodes(id);
+    Select(node);
+    bst_call(@tree_callbacks, node, 'doubleclick');
+end
+
+function Expand(id) %#ok<DEFNU>
+    node = GetNodes(id);
+    if ismember(node.Type, {'condition', 'rawcondition', 'studysubject', 'study', 'defaultstudy'}) && (node.StudyIndex ~= 0)
+        panel_protocols('CreateStudyNode', node);
+    end
+end
+
+function Rename(id, newName) %#ok<DEFNU>
+    node = GetNodes(id);
+    % The special folders start with "("
+    if isempty(newName) || strcmp(node.Comment, newName) || (newName(1) == '(')
+        return;
+    end
+    CheckReadOnly();
+    bst_call(@node_rename, node, newName);
+    % The browser already shows the new name: read the real one
+    GetTree().isChanged = true;
+end
+
+function Delete(ids) %#ok<DEFNU>
+    nodes = GetNodes(ids);
+    if ismember(nodes(1).Type, {'subjectdb', 'studydbsubj', 'studydbcond'})
+        return;
+    end
+    CheckReadOnly();
+    % Link to raw file: delete the folder, except for spike-sorted files
+    if strcmpi(nodes(1).Type, 'rawdata') && strcmpi(nodes(1).Parent.Type, 'rawcondition') && isempty(strfind(nodes(1).FileName, '_0ephys'))
+        for i = 1:length(nodes)
+            nodes(i) = nodes(i).Parent;
+        end
+    end
+    bst_call(@node_delete, nodes);
+end
+
+function Copy(ids, isCut) %#ok<DEFNU>
+    CheckReadOnly();
+    panel_protocols('CopyNode', GetNodes(ids), isCut);
+end
+
+function Paste(ids) %#ok<DEFNU>
+    CheckReadOnly();
+    panel_protocols('PasteNode', GetNodes(ids));
+end
+
+function CheckReadOnly()
+    if bst_get('ReadOnly')
+        error('BstWeb:ReadOnly', 'This protocol is open in read-only mode.');
+    end
+end
+
+
+%% ===== EXPLORATION MODE =====
+% Same as protocolDisplayModeChanged_Callback in gui_brainstorm.m
+function SetMode(mode) %#ok<DEFNU>
+    if ~ismember(mode, {'Subjects', 'StudiesSubj', 'StudiesCond'})
+        error('Invalid exploration mode.');
+    end
+    if ~strcmpi(mode, bst_get('Layout', 'ExplorationMode'))
+        bst_set('Layout', 'PreviousExplorationMode', bst_get('Layout', 'ExplorationMode'));
+        bst_set('Layout', 'ExplorationMode', mode);
+        panel_protocols('UpdateTree', 0);
+    end
+    bst_set('Clipboard', []);
+end
+
+
+%% ===== SET PROTOCOL =====
+function SetProtocol(iProtocol) %#ok<DEFNU>
+    global GlobalData;
+    if (iProtocol < 1) || (iProtocol > length(GlobalData.DataBase.ProtocolInfo))
+        error('This protocol does not exist.');
+    end
+    if ~isequal(iProtocol, bst_get('iProtocol'))
+        gui_brainstorm('SetCurrentProtocol', iProtocol);
+    end
+end

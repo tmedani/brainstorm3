@@ -35,14 +35,15 @@ function test_nojava(BstDir, OutFile, RefFile)
 
 % Start Brainstorm without any window
 isJava = usejava('jvm');
+cd(BstDir);
 if isJava
     java.lang.System.setProperty('user.home', getenv('BST_WEB_HOME'));
+    brainstorm('server', 'local');
 else
-    setappdata(0, 'BrainstormWeb', 1);
-    addpath(fullfile(BstDir, 'web', 'nojava'));
+    % Same start as the web interface
+    brainstorm('setpath');
+    bst_web('Init', BstDir, 'local', []);
 end
-cd(BstDir);
-brainstorm('server', 'local');
 if ~bst_get('isProtocolLoaded')
     db_load_protocol(bst_get('iProtocol'));
 end

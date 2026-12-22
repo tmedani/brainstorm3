@@ -47,6 +47,11 @@ global GlobalData FileSelectorStatus;
 fileList   = {};
 fileFormat = '';
 fileFilter = [];
+% Interface in a web browser
+if bst_isweb()
+    [fileList, fileFormat] = bst_web_ask('file', DialogType, WindowTitle, DefaultDir, SelectionMode, FilesOrDir, Filters, defaultFilter);
+    return;
+end
 
 % DialogType
 if strcmpi(DialogType, 'save')

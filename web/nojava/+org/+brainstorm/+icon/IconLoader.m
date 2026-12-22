@@ -289,4 +289,9 @@ properties (Constant)
     ICON_ARROW_RIGHT           = javax.swing.ImageIcon('icon/iconArrowRight.gif');
     ICON_PIPELINE_LIST         = javax.swing.ImageIcon('icon/iconPipelineList.gif');
 end
+methods (Static)
+    function icon = scaleIcon(icon, varargin)
+        % The browser scales the icons
+    end
+end
 end

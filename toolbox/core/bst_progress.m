@@ -61,6 +61,11 @@ end
 
 
 %% ===== GET OR CREATE PROGRESS BAR =====
+% Interface in a web browser
+if bst_isweb()
+    pBar = bst_web('Progress', varargin{:});
+    return;
+end
 % Do nothing in case of server mode
 if ~isempty(GlobalData) && ~isempty(GlobalData.Program) && isfield(GlobalData.Program, 'GuiLevel') && (GlobalData.Program.GuiLevel == -1)
     if ismember(lower(commandName), {'pos','isvisible'})

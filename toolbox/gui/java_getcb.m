@@ -26,15 +26,6 @@ function CallbackFunction = java_getcb(jObj, CallbackName)
 % Old syntax, before Matlab2010b
 % CallbackFunction = get(jObj, CallbackName);
 
-% Interface in a web browser: the callbacks are saved in the object (see web/nojava)
-if isobject(jObj) && isprop(jObj, 'Callbacks')
-    CallbackFunction = [];
-    if isfield(jObj.Callbacks, CallbackName)
-        CallbackFunction = jObj.Callbacks.(CallbackName);
-    end
-    return;
-end
-
 % New syntax: Matlab 2010b
 hObj = handle(jObj, 'callbackProperties');
 CallbackFunction = get(hObj, CallbackName);

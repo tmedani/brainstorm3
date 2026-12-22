@@ -95,6 +95,14 @@ if isProgress
     bst_progress('hide');
 end
 
+% Interface in a web browser
+if bst_isweb()
+    [res, isCancel] = bst_web_ask(msgType, msg, msgTitle, varargin{:});
+    if isProgress
+        bst_progress('show');
+    end
+    return;
+end
 % Headless dialog displayed in command line
 if bst_get('GuiLevel') < 0
     switch(lower(msgType))

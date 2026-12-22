@@ -78,10 +78,9 @@ else
 end
 
 % MATLAB without Java: only for the interface in a web browser
-if ~usejava('jvm') && (nargin >= 1) && ismember(lower(varargin{1}), {'web', 'setpath', 'stop', 'status'})
-    addpath(fullfile(BrainstormHomeDir, 'web', 'nojava'));
+isWebNoJava = ~usejava('jvm') && (nargin >= 1) && ismember(lower(varargin{1}), {'web', 'setpath', 'stop', 'status'});
 % Set dynamic JAVA CLASS PATH
-elseif ~exist('org.brainstorm.tree.BstNode', 'class')
+if ~isWebNoJava && ~exist('org.brainstorm.tree.BstNode', 'class')
     % Brainstorm jar file
     BstJar = fullfile(BrainstormHomeDir, 'java', 'brainstorm.jar');
     UpdateFile = fullfile(BrainstormHomeDir, 'java', 'outdated_jar.txt');

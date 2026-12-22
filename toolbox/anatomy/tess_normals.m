@@ -40,7 +40,7 @@ if (size(Vertices, 2) ~= 3) || (size(Faces, 2) ~= 3)
 end
 
 % In server mode: do not try to create a figure, it might crash the OpenGL software driver...
-if (bst_get('GuiLevel') <= -1)
+if (bst_get('GuiLevel') <= -1) && ~bst_isweb()
     disp('BST> Warning: In server mode, it is not possible to use the patch() function to estimate the surface normals. Results are slightly different than in other graphical modes.');
     % Face corners index
     A = Faces(:,1);

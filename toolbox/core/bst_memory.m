@@ -3201,6 +3201,10 @@ function isCancel = UnloadAll(varargin)
     KeepSurface    = any(strcmpi(varargin, 'KeepSurface')); 
     KeepRegSurface = any(strcmpi(varargin, 'KeepRegSurface'));
     KeepChanEditor = any(strcmpi(varargin, 'KeepChanEditor'));
+    % Interface in a web browser: close the figures
+    if isForced && bst_isweb()
+        bst_web_figure('CloseAll');
+    end
     
     % ===== UNLOAD FUNCTIONAL DATA =====
     % Process all datasets

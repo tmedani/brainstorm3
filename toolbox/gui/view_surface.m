@@ -72,6 +72,12 @@ if (nargin < 2) || isempty(SurfAlpha)
     SurfAlpha = [];
 end
 
+% Interface in a web browser
+if bst_isweb()
+    bst_web_figure('ViewSurface', SurfaceFile, SurfAlpha, SurfColor, NewFigure);
+    return;
+end
+
 %% ===== GET INFORMATION =====
 % Get Subject that holds this surface
 [sSubject, iSubject, iSurface] = bst_get('SurfaceFile', SurfaceFile);

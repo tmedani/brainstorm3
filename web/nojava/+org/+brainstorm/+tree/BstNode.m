@@ -34,6 +34,7 @@ properties
     UserObject = [];
     Children   = {};
     Parent     = [];
+    WebId      = '';    % Identifier used by the browser, see bst_web_tree.m
 end
 
 methods

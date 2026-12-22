@@ -76,6 +76,10 @@ function [hFig, iFig, isNewFig] = CreateFigure(iDS, FigureId, CreateMode, Constr
     if (nargin < 3) || isempty(CreateMode)
         CreateMode = 'Default';
     end
+    % Interface in a web browser: see bst_web_figure.m for the figures that are available
+    if bst_isweb()
+        error('BstWeb:NotAvailable', 'This figure is not available in the browser yet. Use Brainstorm on the desktop for this.');
+    end
     isAlwaysCreate = strcmpi(CreateMode, 'AlwaysCreate');
     isDoLayout = 1;
     

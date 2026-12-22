@@ -1,0 +1,355 @@
+function varargout = bst_web( varargin )
+% BST_WEB: Interface of Brainstorm in a web browser: connection between MATLAB and the gateway.
+%
+% USAGE:  bst_web('Start', BrainstormHomeDir, BrainstormDbDir, TemplateName) : Open the interface in the web browser
+%         bst_web('Init',  BrainstormHomeDir, BrainstormDbDir, TemplateName) : Prepare this MATLAB, without the gateway (for the tests)
+%         bst_web('Send', eventName, sEvent)                                 : Send an event to the browser
+%         bst_web('Progress', commandName, ...)                              : Progress bar, see bst_progress.m
+%         bst_web('Error', errTitle, errMsg, errDetails)                     : Error message, see bst_error.m
+%         bst_web('ShowText', wndTitle, wndText)                            : Long text, see view_text.m
+%         bst_web('NotAvailable', actionName)                                : Say that an action exists only on the desktop
+%         [desc, bin] = bst_web('AddArray', bin, values)                    : Add a large array to an answer
+%         answer  = bst_web('Ask', sQuestion)                                : Ask a question and wait for the answer
+%         message = bst_web('CleanMessage', message)                         : Explain the errors caused by the missing Java
+%
+% NOTES:
+%    - Typed in MATLAB, "brainstorm web" starts the gateway (web/gateway, Node.js) and returns.
+%      The gateway starts another MATLAB, without Java and without any window. This second MATLAB calls
+%      bst_web('Start') again, and stays in the loop that executes the commands of the browser.
+%    - Format of the messages: web/README.md
+
+% @=============================================================================
+% This function is part of the Brainstorm software:
+% https://neuroimage.usc.edu/brainstorm
+% 
+% Copyright (c) University of Southern California & McGill University
+% This software is distributed under the terms of the GNU General Public License
+% as published by the Free Software Foundation. Further details on the GPLv3
+% license can be found at http://www.gnu.org/copyleft/gpl.html.
+% 
+% FOR RESEARCH PURPOSES ONLY. THE SOFTWARE IS PROVIDED "AS IS," AND THE
+% UNIVERSITY OF SOUTHERN CALIFORNIA AND ITS COLLABORATORS DO NOT MAKE ANY
+% WARRANTY, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF
+% MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE, NOR DO THEY ASSUME ANY
+% LIABILITY OR RESPONSIBILITY FOR THE USE OF THIS SOFTWARE.
+%
+% For more information type "brainstorm license" at command prompt.
+% =============================================================================@
+%
+% Authors: Takfarinas Medani, 2026
+
+eval(macro_method);
+end
+
+
+%% ===== START =====
+function Start(BrainstormHomeDir, BrainstormDbDir, TemplateName)
+    % Not started by the gateway: start the gateway
+    if isempty(getenv('BST_WEB_PORT'))
+        StartGateway(BrainstormHomeDir, BrainstormDbDir);
+        return;
+    end
+    % Connect to the gateway
+    t = tcpclient('127.0.0.1', str2double(getenv('BST_WEB_PORT')), 'Timeout', 60);
+    configureTerminator(t, 'LF');
+    Connection(t);
+    Write(struct('event', 'hello', 'secret', getenv('BST_WEB_SECRET'), 'release', version('-release')), {});
+    % The secret is not available for the other programs started by MATLAB
+    setenv('BST_WEB_SECRET', '');
+    setenv('BST_WEB_PORT', '');
+    % Start Brainstorm
+    try
+        Init(BrainstormHomeDir, BrainstormDbDir, TemplateName);
+    catch ME
+        disp(getReport(ME, 'extended', 'hyperlinks', 'off'));
+        Send('failed', struct('message', CleanMessage(ME.message)));
+        return;
+    end
+    Send('ready', struct());
+    % Execute the commands of the browser
+    Loop();
+    bst_exit();
+end
+
+
+%% ===== START GATEWAY =====
+function StartGateway(BrainstormHomeDir, BrainstormDbDir)
+    % Node.js is needed
+    [status, nodeVersion] = system('node --version');
+    if (status ~= 0)
+        error(['The web interface needs Node.js, version 20 or more recent.' 10 'Install it from https://nodejs.org and start MATLAB again.']);
+    end
+    if ispc
+        matlabExe = fullfile(matlabroot, 'bin', 'matlab.exe');
+    else
+        matlabExe = fullfile(matlabroot, 'bin', 'matlab');
+    end
+    cmd = ['node "' fullfile(BrainstormHomeDir, 'web', 'gateway', 'src', 'main.js') '" --matlab "' matlabExe '"'];
+    if isequal(BrainstormDbDir, 'local')
+        cmd = [cmd ' --local'];
+    end
+    disp(['BST> Starting the web interface (Node.js ' strtrim(nodeVersion) ')...']);
+    disp('BST> A page opens in your web browser. You can continue to use this MATLAB.');
+    if ispc
+        system(['start "Brainstorm" /min ' cmd]);
+    else
+        system([cmd ' > /dev/null 2>&1 &']);
+    end
+end
+
+
+%% ===== INITIALIZE =====
+function Init(BrainstormHomeDir, BrainstormDbDir, TemplateName)
+    global GlobalData;
+    if usejava('jvm')
+        error('The web interface needs a MATLAB started without Java: matlab -nojvm');
+    end
+    % Web mode, see bst_isweb.m
+    setappdata(0, 'BrainstormWeb', 1);
+    % Replacements of the Java classes: must be before the other folders in the path
+    addpath(fullfile(BrainstormHomeDir, 'web', 'nojava'));
+    % Another Brainstorm may be open
+    isOtherOpen = file_exist(fullfile(bst_get('BrainstormUserDir'), 'is_started.txt'));
+    % Start without any window
+    bst_startup(BrainstormHomeDir, -1, BrainstormDbDir, TemplateName);
+    % Keep one database explorer, that the browser can read
+    bst_web_tree('Create');
+    if isOtherOpen
+        bst_web_ask('warning', ['Brainstorm may already be open in another window, or it was not closed correctly.' 10 10 ...
+            'Do not modify the same database from two Brainstorm at the same time.'], 'Brainstorm already open');
+    end
+    % First start: no database folder yet
+    if isempty(GlobalData.DataBase.BrainstormDbDir) && isempty(getenv('BST_WEB_PORT')) && ~isempty(Connection())
+        gui_brainstorm('SetDatabaseFolder');
+    end
+end
+
+
+%% ===== CONNECTION =====
+% USAGE:  Connection(t)
+%         t = Connection()
+function t = Connection(t)
+    persistent tSave;
+    if (nargin >= 1)
+        tSave = t;
+    end
+    t = tSave;
+end
+
+
+%% ===== WRITE =====
+% One line of JSON, and then the binary data
+function Write(s, bin)
+    t = Connection();
+    if isempty(t)
+        return;
+    end
+    bytes = [unicode2native(jsonencode(s), 'UTF-8'), uint8(10), bin{:}];
+    write(t, bytes);
+end
+
+
+%% ===== READ =====
+% Wait for the next message of the gateway
+function sMsg = Read()
+    % The gateway sends a message every 5 seconds. After one minute without any message, it does not exist anymore.
+    MAX_WAIT = 60;
+    t = Connection();
+    tLast = tic;
+    while true
+        if (t.NumBytesAvailable > 0)
+            sMsg = jsondecode(char(readline(t)));
+            if ~strcmp(sMsg.command, 'ping')
+                return;
+            end
+            tLast = tic;
+        elseif (toc(tLast) > MAX_WAIT)
+            error('BstWeb:NoGateway', 'The gateway does not answer.');
+        else
+            pause(0.002);
+        end
+    end
+end
+
+
+%% ===== LOOP =====
+function Loop()
+    while true
+        try
+            sMsg = Read();
+        catch
+            % Connection closed
+            return;
+        end
+        switch (sMsg.command)
+            case 'quit'
+                return;
+            case 'answer'
+                % Late answer to a question that does not exist anymore: ignore
+            otherwise
+                Execute(sMsg);
+        end
+    end
+end
+
+
+%% ===== EXECUTE COMMAND =====
+function Execute(sMsg)
+    try
+        [result, bin] = bst_web_commands(sMsg.command, sMsg.params);
+        sAnswer.id     = sMsg.id;
+        sAnswer.ok     = true;
+        sAnswer.result = result;
+        sAnswer.bytes  = sum(cellfun(@length, bin));
+        Write(sAnswer, bin);
+    catch ME
+        disp(getReport(ME, 'extended', 'hyperlinks', 'off'));
+        Progress('stop');
+        sAnswer = struct();
+        sAnswer.id    = sMsg.id;
+        sAnswer.ok    = false;
+        sAnswer.error = struct('message', CleanMessage(ME.message), 'identifier', ME.identifier);
+        sAnswer.bytes = 0;
+        Write(sAnswer, {});
+    end
+    % Tell the browser what changed
+    bst_web_tree('SendChanges');
+    bst_web_figure('SendChanges');
+end
+
+
+%% ===== SEND EVENT =====
+function Send(eventName, sEvent)
+    sEvent.event = eventName;
+    Write(sEvent, {});
+end
+
+
+%% ===== ASK QUESTION =====
+% Wait for the answer. Returns [] if the user closed the question.
+function answer = Ask(sQuestion)
+    persistent iQuestion;
+    if isempty(iQuestion)
+        iQuestion = 0;
+    end
+    % No browser (tests): same as when the user closes the question
+    if isempty(Connection())
+        answer = [];
+        return;
+    end
+    iQuestion = iQuestion + 1;
+    sQuestion.id = iQuestion;
+    Send('question', sQuestion);
+    while true
+        sMsg = Read();
+        if strcmp(sMsg.command, 'quit')
+            error('BstWeb:Quit', 'Brainstorm is closing.');
+        elseif strcmp(sMsg.command, 'answer') && isequal(sMsg.params.id, iQuestion)
+            answer = sMsg.params.answer;
+            return;
+        end
+    end
+end
+
+
+%% ===== PROGRESS BAR =====
+% Same commands as bst_progress.m
+function pBar = Progress(commandName, varargin)
+    persistent sBar;
+    persistent tLast;
+    if isempty(sBar)
+        sBar = struct('isVisible', false, 'title', '', 'text', '', 'start', 0, 'stop', 0, 'value', 0);
+        tLast = tic;
+    end
+    pBar = [];
+    isImportant = true;
+    switch lower(commandName)
+        case 'start'
+            sBar.isVisible = true;
+            sBar.title = varargin{1};
+            sBar.text  = varargin{2};
+            sBar.start = 0;
+            sBar.stop  = 0;
+            if (length(varargin) >= 4) && ~isempty(varargin{3}) && ~isempty(varargin{4})
+                sBar.start = double(varargin{3});
+                sBar.stop  = double(varargin{4});
+            end
+            sBar.value = sBar.start;
+        case 'stop'
+            if ~sBar.isVisible
+                return;
+            end
+            sBar.isVisible = false;
+        case 'show'
+            sBar.isVisible = true;
+        case 'hide'
+            sBar.isVisible = false;
+        case 'text'
+            sBar.text = varargin{1};
+        case 'inc'
+            sBar.value  = min(sBar.stop, sBar.value + double(varargin{1}));
+            isImportant = false;
+        case 'set'
+            sBar.value  = double(varargin{1});
+            isImportant = false;
+        case 'get'
+            pBar = sBar.value;
+            return;
+        case 'isvisible'
+            pBar = double(sBar.isVisible);
+            return;
+        case 'pos'
+            pBar = 0;
+            return;
+        otherwise
+            % Images: not displayed in the browser
+            return;
+    end
+    % Not more than 10 updates per second
+    if isImportant || (toc(tLast) > 0.1)
+        tLast = tic;
+        Send('progress', sBar);
+    end
+end
+
+
+%% ===== ERROR MESSAGE =====
+function Error(errTitle, errMsg, errDetails)
+    Progress('stop');
+    Send('error', struct('title', errTitle, 'message', CleanMessage(errMsg), 'details', errDetails));
+end
+
+
+%% ===== SHOW TEXT =====
+function ShowText(wndTitle, wndText) %#ok<DEFNU>
+    Send('text', struct('title', wndTitle, 'text', wndText));
+end
+
+
+%% ===== ADD ARRAY =====
+% Large arrays are sent in binary after the JSON
+% USAGE:  [desc, bin] = bst_web('AddArray', bin, values)
+function [desc, bin] = AddArray(bin, values) %#ok<DEFNU>
+    offset = sum(cellfun(@length, bin));
+    desc = struct('binary', struct('type', class(values), 'size', size(values), 'offset', offset));
+    bytes = typecast(values(:)', 'uint8');
+    % Each array starts at a multiple of 8 bytes
+    bin{end+1} = [bytes, zeros(1, mod(-length(bytes), 8), 'uint8')];
+end
+
+
+%% ===== ACTION NOT AVAILABLE =====
+function NotAvailable(actionName)
+    Progress('stop');
+    Send('message', struct('level', 'info', 'title', 'Not in the browser yet', ...
+        'message', [actionName ' is not available in the browser yet. Use Brainstorm on the desktop for this.']));
+end
+
+
+%% ===== CLEAN ERROR MESSAGE =====
+% A window that is not available yet in the browser causes an error about Java
+function errMsg = CleanMessage(errMsg)
+    if ~isempty(regexp(errMsg, 'execute Java code|OpenJDK|''?javax?\.|java(ObjectEDT|MethodEDT|Array)|org\.brainstorm\.|JVM', 'once'))
+        errMsg = 'This window is not available in the browser yet. Use Brainstorm on the desktop for this.';
+    end
+end

@@ -136,6 +136,11 @@ end
 
 
 %% ===== CREATE A NEW FIGURE =====
+% Interface in a web browser
+if bst_isweb()
+    bst_web_figure('ViewTimeseries', iDS, DataFile, Modality, RowNames, NewFigure);
+    return;
+end
 bst_progress('start', 'View time series', 'Loading data...');
 if isempty(hFig)
     % Prepare FigureId structure
