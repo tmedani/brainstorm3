@@ -44,6 +44,12 @@ CortexSurface = [];
 ChannelMat = [];
 Channels = [];
 iChannels = [];
+ChannelsMod = [];   % Channels of the selected modality (Channels = montage rows when a montage is selected)
+% Arrows colored by amplitude (key K), sources close to the target only (key N), montage (key W)
+isColorAmp = 0;
+MaxDist = [];
+isMontage = 0;
+MontageName = '';
 allModalities = {'EEG', 'MEG', 'SEEG', 'ECOG'};
 markersLocs = [];
 bst_progress('start', 'View leadfields', 'Loading headmodels...');
@@ -248,9 +254,9 @@ bst_progress('stop');
                         if length(Channels) > 10
                             %hSensors = figure_3d('PlotSensorsNet', hAxes, markersLocs, 0, 0);
                             %set(hSensors,'Tag','allChannelName');
-                            channelAllName = cell(length(Channels),1);
-                            for iChan = 1 : length(Channels)
-                                channelAllName{iChan} = Channels(iChan).Name;
+                            channelAllName = cell(length(ChannelsMod),1);
+                            for iChan = 1 : length(ChannelsMod)
+                                channelAllName{iChan} = ChannelsMod(iChan).Name;
                             end
                             text(markersLocs(:,1), markersLocs(:,2), markersLocs(:,3),channelAllName,...
                                 'color','y',...
@@ -291,6 +297,29 @@ bst_progress('stop');
                 else
                     return;    
                 end
+            case 'k'
+                isColorAmp = ~isColorAmp;
+            case 'n'
+                if isempty(MaxDist)
+                    strDef = '';
+                else
+                    strDef = num2str(MaxDist * 1000);
+                end
+                res = java_dialog('input', ['<HTML>Show only the sources within this distance of the target channel (mm).<BR>' ...
+                                            'Empty: all the sources.<BR><BR>'], 'Sources near the target', [], strDef);
+                if ~ischar(res)
+                    return;
+                end
+                val = str2double(res);
+                if isnan(val) || (val <= 0)
+                    MaxDist = [];
+                else
+                    MaxDist = val / 1000;
+                end
+            case 'w'
+                if ~SelectMontage()
+                    return;
+                end
             case 'h'
                 java_dialog('msgbox', ['<HTML><TABLE>' ...
                     '<TR><TD><B>Left arrow</B></TD><TD>Previous target channel (red color)</TD></TR>' ....
@@ -311,6 +340,9 @@ bst_progress('stop');
                     '<TR><TD><B>S</B></TD><TD>Show/hide the source grid</TR>'....
                     '<TR><TD><B>E</B></TD><TD>Show/hide the sensors</TD></TR>'...
                     '<TR><TD><B>Shift + E</B></TD><TD>Show/hide the sensors labels</TD></TR>'...
+                    '<TR><TD><B>K</B></TD><TD>Arrows colored by amplitude (log bins)</TD></TR>'...
+                    '<TR><TD><B>N</B></TD><TD>Show only the sources <B>N</B>ear the target channel</TD></TR>'...
+                    '<TR><TD><B>W</B></TD><TD>Select a montage (<B>W</B>eighted combination of channels)</TD></TR>'...
                     '<TR><TD><B>0 to 9</B></TD><TD>Change view</TD></TR>'...
                     '</TABLE>'], 'Keyboard shortcuts', [], 0);
             otherwise
@@ -353,8 +385,12 @@ bst_progress('stop');
         end
         % Draw current LF
         for iLF = 1:length(LF_finale)
+            % Montage: rows of the montage, no reference
+            if isMontage
+                LeadField = LF_finale{iLF}(iChannel,:);
+                strRef = '';
             % EEG
-            if ismember(selectedModality, {'EEG','ECOG','SEEG'})
+            elseif ismember(selectedModality, {'EEG','ECOG','SEEG'})
                 if isAvgRef
                     LeadField = LF_finale{iLF}(iChannel,:) - mean(LF_finale{iLF},1);
                     strRef = ' / Ref: Avg';
@@ -374,6 +410,17 @@ bst_progress('stop');
             if(useLogScale)
                 LeadField = LogScaleLeadfield(LeadField);
             end
+            % Only the sources close to the target channel (key N)
+            GridLocShow = HeadmodelMat{iLF}.GridLoc;
+            if ~isempty(MaxDist) && ~isempty(Channels(iChannel).Loc)
+                distTarget = sqrt(sum(bst_bsxfun(@minus, GridLocShow, mean(Channels(iChannel).Loc, 2)').^2, 2));
+                iKeep = find(distTarget <= MaxDist);
+                if isempty(iKeep)
+                    [tmp, iKeep] = min(distTarget);
+                end
+                LeadField   = LeadField(iKeep, :);
+                GridLocShow = GridLocShow(iKeep, :);
+            end
             
             % thresholding
             normLF = sqrt((LeadField(:,1) ).^2 +(LeadField(:,2) ).^2 + (LeadField(:,3)).^2);
@@ -392,16 +439,20 @@ bst_progress('stop');
             dataValue = zeros(size(LeadFieldReordered));
             dataValue(index,:) = LeadFieldReordered(index,:);
 
-            hQuiver(iLF) = quiver3(...
-                ...HeadmodelMat{iLF}.GridLoc(:,1), HeadmodelMat{iLF}.GridLoc(:,2), HeadmodelMat{iLF}.GridLoc(:,3), ... % These two line are remaining in order to check if the thresholding display is correct
-                ...LeadField(:,1), LeadField(:,2), LeadField(:,3), ...
-                HeadmodelMat{iLF}.GridLoc(ind,1), HeadmodelMat{iLF}.GridLoc(ind,2), HeadmodelMat{iLF}.GridLoc(ind,3), ...
-                dataValue(:,1), dataValue(:,2), dataValue(:,3), ...
-                quiverSize, ...
-                'Parent',    hAxes, ...
-                'LineWidth', quiverWidth, ...
-                'Color',     ColorOrder(mod(iLF-1, length(ColorOrder)) + 1, :), ...
-                'Tag',       'lfArrows');
+            if isColorAmp
+                hQuiver(iLF) = PlotArrowsByAmplitude(GridLocShow(ind,:), dataValue);
+            else
+                hQuiver(iLF) = quiver3(...
+                    ...GridLocShow(:,1), GridLocShow(:,2), GridLocShow(:,3), ... % These two line are remaining in order to check if the thresholding display is correct
+                    ...LeadField(:,1), LeadField(:,2), LeadField(:,3), ...
+                    GridLocShow(ind,1), GridLocShow(ind,2), GridLocShow(ind,3), ...
+                    dataValue(:,1), dataValue(:,2), dataValue(:,3), ...
+                    quiverSize, ...
+                    'Parent',    hAxes, ...
+                    'LineWidth', quiverWidth, ...
+                    'Color',     ColorOrder(mod(iLF-1, length(ColorOrder)) + 1, :), ...
+                    'Tag',       'lfArrows');
+            end
             % Arrow legends
             strLegend{iLF} = [SubjectName{iLF} ' : ' selectedModality  ' ' HeadmodelMat{iLF}.Comment];
         end
@@ -425,7 +476,7 @@ bst_progress('stop');
             % Remove previous selected reference
             delete(findobj(hAxes, '-depth', 1, 'Tag', 'RefChannel'));
             % Plot the reference electrode
-            if ~isAvgRef && ~isempty(Channels(iRef).Loc)
+            if ~isAvgRef && ~isMontage && ~isempty(Channels(iRef).Loc)
                 line(Channels(iRef).Loc(1,1), Channels(iRef).Loc(2,1), Channels(iRef).Loc(3,1), ...
                     'Parent',          hAxes, ...
                     'LineWidth',       2, ...
@@ -437,7 +488,9 @@ bst_progress('stop');
                     'Tag',             'RefChannel');
             end
             % Title bar (channel name)
-            if isAvgRef
+            if isMontage
+                strTitle = sprintf('Target (red) #%d/%d  (%s) | Montage: %s | Amp threshold %s %s %%| Log. scale %s', iChannel, length(Channels), Channels(iChannel).Name, MontageName, iSymbole, num2str(thresholdAmplitude*100), useLogScaleLegendMsg);
+            elseif isAvgRef
                 strTitle = sprintf('Target channel(red) #%d/%d  (%s) | %s Ref Channel(green) = AvgRef  | Amp threshold %s %s %%| Log. scale %s', iChannel, length(Channels), Channels(iChannel).Name,selectedModality, iSymbole,  num2str(thresholdAmplitude*100),useLogScaleLegendMsg);
             else
                 strTitle = sprintf('Target channel(red) #%d/%d  (%s) | %s Ref Channel(green) = %s| Amp threshold %s %s %%| Log. scale %s', iChannel, length(Channels), Channels(iChannel).Name,selectedModality,Channels(iRef).Name, iSymbole, num2str(thresholdAmplitude*100),useLogScaleLegendMsg);
@@ -446,6 +499,12 @@ bst_progress('stop');
             strTitle = sprintf('Target channel (red) #%d/%d  (%s) | Amp threshold %s %s %%|Log. scale %s', iChannel, length(Channels), Channels(iChannel).Name, iSymbole,num2str(thresholdAmplitude*100),useLogScaleLegendMsg);
         end
         
+        if isColorAmp
+            strTitle = [strTitle ' | Color: amplitude (blue = low, red = high)'];
+        end
+        if ~isempty(MaxDist)
+            strTitle = [strTitle sprintf(' | Sources < %g mm from target', MaxDist * 1000)];
+        end
         if (iChannel == 1) && (length(Channels) > 1)
             strTitle = [strTitle, 10 '[Press arrows for next/previous channel (or H for help)]'];
         end
@@ -482,6 +541,9 @@ bst_progress('stop');
         % Get the corresponding channels
         iChannels = good_channel(ChannelMat.Channel, [], selectedModality);
         Channels = ChannelMat.Channel(iChannels);
+        ChannelsMod = Channels;
+        isMontage = 0;
+        MontageName = '';
         % Get channels locations
         if length(Channels) > 10
             % Center of mass of all coordinates for each sensor
@@ -509,6 +571,109 @@ bst_progress('stop');
                 isAvgRef = 0;
             end
         end
+    end
+
+%% ===== DRAW ARROWS COLORED BY AMPLITUDE =====
+    % Arrows grouped in 8 bins of log amplitude, one color per bin. All groups use the same scale
+    % (no automatic scaling per group): the longest arrow = quiverSize x mean spacing of the sources.
+    function hFirst = PlotArrowsByAmplitude(Loc, Vec)
+        nBins = 8;
+        cmap = jet(nBins + 2);
+        cmap = cmap(2:nBins+1, :);
+        amp = sqrt(sum(Vec.^2, 2));
+        iOk = find(amp > 0);
+        hFirst = [];
+        if ~isempty(iOk)
+            dims = max(Loc(iOk,:), [], 1) - min(Loc(iOk,:), [], 1);
+            dims = dims(dims > 0);
+            if isempty(dims)
+                spacing = 0.001;
+            else
+                spacing = (prod(dims) / length(iOk)) ^ (1 / length(dims));
+            end
+            scaleFactor = quiverSize * spacing / max(amp);
+            logAmp = log10(amp(iOk));
+            rangeAmp = max(logAmp) - min(logAmp);
+            if (rangeAmp == 0)
+                iBinOk = nBins * ones(size(logAmp));
+            else
+                iBinOk = min(nBins, 1 + floor((logAmp - min(logAmp)) / rangeAmp * nBins));
+            end
+            for iBin = 1:nBins
+                iArrow = iOk(iBinOk == iBin);
+                if isempty(iArrow)
+                    continue;
+                end
+                h = quiver3(Loc(iArrow,1), Loc(iArrow,2), Loc(iArrow,3), ...
+                    scaleFactor * Vec(iArrow,1), scaleFactor * Vec(iArrow,2), scaleFactor * Vec(iArrow,3), 0, ...
+                    'Parent',    hAxes, ...
+                    'LineWidth', quiverWidth, ...
+                    'Color',     cmap(iBin,:), ...
+                    'Tag',       'lfArrows');
+                if isempty(hFirst)
+                    hFirst = h;
+                end
+            end
+        end
+        if isempty(hFirst)
+            hFirst = quiver3(NaN, NaN, NaN, NaN, NaN, NaN, 'Parent', hAxes, 'Tag', 'lfArrows');
+        end
+    end
+
+
+%% ===== SET MONTAGE =====
+    % Montages of type "text" or "matrix" (Montage editor) that can be computed with the channels of the modality.
+    % Each row of the montage becomes a virtual channel: gain = Matrix * Gain (no reference added).
+    function isOk = SelectMontage()
+        isOk = 0;
+        sAll = panel_montage('GetMontage', []);
+        listNames = {};
+        listRows  = {};
+        for iMon = 1:length(sAll)
+            if ~ismember(sAll(iMon).Type, {'text', 'matrix'}) || isempty(sAll(iMon).Matrix)
+                continue;
+            end
+            [iChan, iMatChan, iMatDisp] = panel_montage('GetMontageChannels', sAll(iMon), {ChannelsMod.Name});
+            if ~isempty(iMatDisp)
+                listNames{end+1} = sAll(iMon).Name;
+                listRows{end+1}  = {iChan, iMatChan, iMatDisp, sAll(iMon)};
+            end
+        end
+        if isempty(listNames)
+            bst_error('No montage available for these channels. Create one with the Montage editor.', 'Select montage', 0);
+            return;
+        end
+        newName = java_dialog('combo', '<HTML>Select a montage (each row is displayed as a channel):<BR><BR>', 'Montage', [], [{'None'}, listNames]);
+        if isempty(newName)
+            return;
+        end
+        GetLeadField();
+        iSel = find(strcmp(listNames, newName), 1);
+        if isempty(iSel)
+            Channels = ChannelsMod;
+            isMontage = 0;
+            MontageName = '';
+        else
+            [iChan, iMatChan, iMatDisp, sMon] = deal(listRows{iSel}{:});
+            W = sMon.Matrix(iMatDisp, iMatChan);
+            for iLF = 1:length(LF_finale)
+                LF_finale{iLF} = W * LF_finale{iLF}(iChan, :);
+            end
+            % Virtual channels: located at the center of the channels with a positive weight
+            Channels = repmat(ChannelsMod(1), 1, length(iMatDisp));
+            for iRow = 1:length(iMatDisp)
+                iPos = iChan(W(iRow,:) > 0);
+                if isempty(iPos)
+                    iPos = iChan(W(iRow,:) ~= 0);
+                end
+                Channels(iRow).Name = sMon.DispNames{iMatDisp(iRow)};
+                Channels(iRow).Loc  = mean(cat(2, ChannelsMod(iPos).Loc), 2);
+            end
+            isMontage = 1;
+            MontageName = sMon.Name;
+        end
+        iChannel = 1;
+        isOk = 1;
     end
 
 %% ===== SET TARGET =====
