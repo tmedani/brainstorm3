@@ -7,6 +7,7 @@ function varargout = channel_directional(varargin)
 %         sContacts = channel_directional('LayoutFromRules', ColumnAngles, ColumnFirstZ, Pitch, NPerColumn)
 %         [Channel, sElec, Info] = channel_directional('PlaceContacts', sModel, Tip, Entry, Roll, OPTIONS)
 %         [u, e1, e2, Info]      = channel_directional('GetFrame', Tip, Entry, RefDir)
+%         sSurf     = channel_directional('CreateShaft', sModel, Tip, Entry, OPTIONS)
 %
 % DESCRIPTION:
 %    The electrode models of the iEEG panel (panel_ieeg>GetElectrodeModels) are rows of ring contacts,
@@ -63,6 +64,12 @@ function varargout = channel_directional(varargin)
 %      The 3D display draws SEEG contacts as cylinders along the axis: it does not use Orient.
 %    - OPTIONS: ElecName ('A': channel names <ElecName><Index>), RefDir ([1;0;0]),
 %      ContactRadius (model value), ShaftLength (|Entry-Tip|), Color (first color of the iEEG panel)
+%
+% SHAFT SURFACE (CreateShaft):
+%    Closed surface of the shaft, with outward normals, in meters: cylinder of diameter ElecDiameter from
+%    the model origin to the entry (or ShaftLength), flat top, and a flat tip or a cone tip below the origin.
+%    It can be used as a surface of a FEM mesh.
+%    OPTIONS: ElecName ('A'), RefDir ([1;0;0]), ShaftLength (|Entry-Tip|), NSides (32 facets around the axis)
 
 % @=============================================================================
 % This function is part of the Brainstorm software:
@@ -390,6 +397,97 @@ function [Channel, sElec, Info] = PlaceContacts(sModel, Tip, Entry, Roll, OPTION
 end
 
 
+%% ===== CREATE SHAFT =====
+% Closed surface of the shaft, with outward normals (db_template('surfacemat'), meters)
+function sSurf = CreateShaft(sModel, Tip, Entry, OPTIONS)
+    % Default options
+    Def = struct('ElecName',    'A', ...
+                 'RefDir',      [1;0;0], ...
+                 'ShaftLength', [], ...
+                 'NSides',      32);
+    if (nargin < 4) || isempty(OPTIONS)
+        OPTIONS = Def;
+    else
+        OPTIONS = struct_copy_fields(Def, OPTIONS, 1);
+    end
+    if ischar(sModel)
+        sModel = ReadModel(sModel);
+    else
+        sModel = CheckModel(sModel);
+    end
+    if ~IsPositiveScalar(OPTIONS.NSides) || (OPTIONS.NSides < 8) || (OPTIONS.NSides ~= round(OPTIONS.NSides))
+        error('NSides must be an integer >= 8.');
+    end
+    if ~isempty(OPTIONS.ShaftLength) && ~IsPositiveScalar(OPTIONS.ShaftLength)
+        error('Option ShaftLength must be a positive value in meters.');
+    end
+    % Frame of the electrode
+    [u, e1, e2, Info] = GetFrame(Tip, Entry, OPTIONS.RefDir);
+    Tip = double(Tip(:));
+    if isempty(OPTIONS.ShaftLength)
+        ShaftLength = Info.Distance;
+    else
+        ShaftLength = OPTIONS.ShaftLength;
+    end
+    % Size of the surface: refuse before allocating it
+    R = sModel.ElecDiameter / 2;
+    nRings = max(2, ceil(ShaftLength / (2*pi*R/OPTIONS.NSides)) + 1);
+    nVert = nRings * OPTIONS.NSides + 2;
+    if (nVert > 1e6)
+        error(sprintf('The shaft surface would have %d vertices (maximum 1e6): reduce NSides or ShaftLength.', nVert));
+    end
+    % Surface in the frame of the electrode, then in the coordinates of the head
+    if strcmpi(sModel.TipShape, 'cone')
+        TipLength = sModel.TipLength;
+    else
+        TipLength = 0;
+    end
+    [VertLocal, Faces] = TessShaft(R, ShaftLength, OPTIONS.NSides, TipLength);
+    Vertices = bst_bsxfun(@plus, Tip', VertLocal(:,1) * e1' + VertLocal(:,2) * e2' + VertLocal(:,3) * u');
+    % Surface structure
+    sSurf = db_template('surfacemat');
+    sSurf.Comment  = ['shaft_' OPTIONS.ElecName];
+    sSurf.Vertices = Vertices;
+    sSurf.Faces    = Faces;
+    sSurf = bst_history('add', sSurf, 'directional', sprintf('Shaft of electrode %s, model %s, tip [%1.2f %1.2f %1.2f] mm, entry [%1.2f %1.2f %1.2f] mm', ...
+        OPTIONS.ElecName, GetModelName(sModel), 1000 * Tip, 1000 * Entry(:)));
+end
+
+
+%% ===== TESSELLATE SHAFT =====
+% Cylinder of radius R from z=0 to z=L along +z, nSides facets around the axis, closed at both ends
+% TipLength > 0: cone tip from z=0 to z=-TipLength
+% Edges along the axis have about the same length as the edges around the axis
+function [Vertices, Faces] = TessShaft(R, L, nSides, TipLength)
+    theta = 2*pi * (0:nSides-1)' / nSides;
+    zRings = linspace(0, L, max(2, ceil(L / (2*pi*R/nSides)) + 1))';
+    nRings = length(zRings);
+    % Vertices of the rings
+    Vertices = zeros(nRings * nSides, 3);
+    for k = 1:nRings
+        Vertices((k-1)*nSides + (1:nSides), :) = [R*cos(theta), R*sin(theta), repmat(zRings(k), nSides, 1)];
+    end
+    % Faces between the rings
+    Faces = zeros(2 * nSides * (nRings-1), 3);
+    iNext = [2:nSides, 1]';
+    iSide = (1:nSides)';
+    for k = 1:nRings-1
+        a = (k-1) * nSides;
+        b = k * nSides;
+        iFace = 2*nSides*(k-1) + (1:2:2*nSides);
+        Faces(iFace,:)   = [a + iSide, a + iNext, b + iNext];
+        Faces(iFace+1,:) = [a + iSide, b + iNext, b + iSide];
+    end
+    % Top (entry end): fan around a center vertex
+    Vertices(end+1,:) = [0, 0, L];
+    a = (nRings-1) * nSides;
+    Faces = [Faces; a + iSide, a + iNext, repmat(size(Vertices,1), nSides, 1)];
+    % Tip: fan around the center (flat) or around the apex of the cone
+    Vertices(end+1,:) = [0, 0, -TipLength];
+    Faces = [Faces; iNext, iSide, repmat(size(Vertices,1), nSides, 1)];
+end
+
+
 %% ===== HELPERS =====
 % Positive finite real scalar
 function isOk = IsPositiveScalar(x)
@@ -399,4 +497,12 @@ end
 % Point [x;y;z] with finite real values
 function isOk = IsPoint(x)
     isOk = isnumeric(x) && (numel(x) == 3) && isreal(x) && all(isfinite(x(:)));
+end
+
+% Name and version of the model, for the history of the files
+function strModel = GetModelName(sModel)
+    strModel = sModel.Model;
+    if ~isempty(sModel.Version)
+        strModel = [strModel ' ' sModel.Version];
+    end
 end

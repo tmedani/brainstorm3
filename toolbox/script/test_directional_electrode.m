@@ -188,6 +188,7 @@ end
 function AllTests = GetTestList()
     AllTests = {'model_rules', 'model_check', 'model_files', 'model_json_example'};
     AllTests = [AllTests, {'place_convention', 'place_oblique', 'place_roll', 'place_frame', 'place_inputs', 'place_structures'}];
+    AllTests = [AllTests, {'shaft_closed', 'shaft_cone', 'shaft_position', 'shaft_inputs'}];
 end
 
 
@@ -428,6 +429,87 @@ function test_place_structures(ctx)
 end
 
 
+%% ===== TEST: SHAFT CLOSED AND OUTWARD =====
+% Every edge shared by two faces, signed volume = volume of the prism with nSides facets
+function test_shaft_closed(ctx)
+    mm = 1e-3;
+    sModel = GetTestModel();
+    Tip = [12; -20; 35]*mm;
+    Entry = [40; -55; 70]*mm;
+    nSides = [8, 32];
+    for i = 1:length(nSides)
+        sSurf = channel_directional('CreateShaft', sModel, Tip, Entry, struct('NSides', nSides(i)));
+        assert(isequal(fieldnames(sSurf), fieldnames(db_template('surfacemat'))), 'Fields different from db_template(''surfacemat'').');
+        AssertClosed(sSurf);
+        R = sModel.ElecDiameter / 2;
+        VolRef = nSides(i) / 2 * R^2 * sin(2*pi/nSides(i)) * norm(Entry - Tip);
+        Vol = SignedVolume(sSurf);
+        assert(abs(Vol / VolRef - 1) < 1e-9, sprintf('NSides=%d: signed volume %g m3, expected %g m3 (outward normals).', nSides(i), Vol, VolRef));
+    end
+end
+
+
+%% ===== TEST: CONE TIP =====
+% Cone below the model origin: apex at -TipLength, contacts measured from the base of the cone
+function test_shaft_cone(ctx)
+    mm = 1e-3;
+    sModel = GetTestModel();
+    sModel.TipShape = 'cone';
+    sModel.TipLength = 0.7*mm;
+    nSides = 32;
+    Tip = [5; 8; 40]*mm;
+    Entry = [-20; 30; 75]*mm;
+    u = (Entry - Tip) / norm(Entry - Tip);
+    sSurf = channel_directional('CreateShaft', sModel, Tip, Entry, struct('NSides', nSides));
+    AssertClosed(sSurf);
+    R = sModel.ElecDiameter / 2;
+    Area = nSides / 2 * R^2 * sin(2*pi/nSides);
+    VolRef = Area * norm(Entry - Tip) + Area * sModel.TipLength / 3;
+    assert(abs(SignedVolume(sSurf) / VolRef - 1) < 1e-9, 'Cone tip: wrong volume.');
+    % Absolute positions: apex, base of the cone (= model origin = Tip), first contact
+    assert(max(abs(sSurf.Vertices(end,:)' - (Tip - sModel.TipLength * u))) < 1e-15, 'The apex of the cone must be at Tip - TipLength*u.');
+    zAxis = u' * bsxfun(@minus, sSurf.Vertices(1:nSides,:)', Tip);
+    assert(max(abs(zAxis)) < 1e-15, 'The first ring of the cylinder (base of the cone) must be at the model origin.');
+    Channel = channel_directional('PlaceContacts', sModel, Tip, Entry, 0);
+    zContact = u' * (Channel(1).Loc - Tip);
+    assert(abs(zContact - sModel.Contacts.Z_m(1)) < 1e-15, 'Contacts must be measured from the base of the cone.');
+end
+
+
+%% ===== TEST: SHAFT POSITION =====
+% Vertices of the side at ElecDiameter/2 from the axis, between the tip and the entry
+function test_shaft_position(ctx)
+    mm = 1e-3;
+    sModel = GetTestModel();
+    Tip = [5; 8; 40]*mm;
+    Entry = [-20; 30; 75]*mm;
+    sSurf = channel_directional('CreateShaft', sModel, Tip, Entry);
+    [u, e1] = channel_directional('GetFrame', Tip, Entry, [1;0;0]);
+    V = bsxfun(@minus, sSurf.Vertices(1:end-2,:)', Tip);
+    zAxis = u' * V;
+    rAxis = sqrt(sum((V - u * zAxis).^2, 1));
+    assert(max(abs(rAxis - sModel.ElecDiameter/2)) < 1e-15, 'Side vertices not at ElecDiameter/2 from the axis.');
+    assert((min(zAxis) > -1e-15) && (max(zAxis) - norm(Entry - Tip) < 1e-15), 'Side vertices outside of the segment tip-entry.');
+    % First vertex at angle 0 (direction e1)
+    assert(max(abs(sSurf.Vertices(1,:)' - (Tip + sModel.ElecDiameter/2 * e1))) < 1e-15, 'First vertex must be at angle 0.');
+    % Option ShaftLength
+    sSurf = channel_directional('CreateShaft', sModel, Tip, Entry, struct('ShaftLength', 20*mm));
+    zAxis = u' * bsxfun(@minus, sSurf.Vertices', Tip);
+    assert(abs(max(zAxis) - 20*mm) < 1e-15, 'Option ShaftLength not applied.');
+end
+
+
+%% ===== TEST: INVALID SHAFT OPTIONS =====
+function test_shaft_inputs(ctx)
+    mm = 1e-3;
+    sModel = GetTestModel();
+    AssertError(@() channel_directional('CreateShaft', sModel, [0;0;0], [0;0;10]*mm, struct('NSides', 4)), 'NSides');
+    AssertError(@() channel_directional('CreateShaft', sModel, [0;0;0], [0;0;10]*mm, struct('NSides', 7.5)), 'NSides');
+    AssertError(@() channel_directional('CreateShaft', sModel, [0;0;0], [0;0;10]*mm, struct('ShaftLength', -1)), 'ShaftLength');
+    AssertError(@() channel_directional('CreateShaft', sModel, [0;0;0], [0;0;100]*mm, struct('NSides', 1000)), 'maximum 1e6');
+end
+
+
 %% ===== HELPERS =====
 % Small model: 4 columns every 90 degrees, 3 contacts per column, pitch 1 mm, odd columns 0.5 mm higher
 function sModel = GetTestModel()
@@ -454,4 +536,19 @@ function AssertError(fcn, strExpected)
         return;
     end
     error(['No error raised (expected: "' strExpected '").']);
+end
+
+% Closed surface: every edge is shared by exactly two faces, with opposite directions
+function AssertClosed(sSurf)
+    F = sSurf.Faces;
+    Edges = [F(:,[1 2]); F(:,[2 3]); F(:,[3 1])];
+    assert(size(unique(Edges, 'rows'), 1) == size(Edges, 1), 'An edge is used twice in the same direction (faces not consistently oriented).');
+    assert(isequal(sortrows(Edges), sortrows(Edges(:,[2 1]))), 'The surface is not closed.');
+end
+
+% Signed volume of a closed surface (positive for outward normals)
+function Vol = SignedVolume(sSurf)
+    V = sSurf.Vertices;
+    F = sSurf.Faces;
+    Vol = sum(dot(V(F(:,1),:), cross(V(F(:,2),:), V(F(:,3),:), 2), 2)) / 6;
 end
