@@ -105,6 +105,8 @@ function [bstPanelNew, panelName] = CreatePanel() %#ok<DEFNU>
         jSliderScaling.setMajorTickSpacing(1);
         jSliderScaling.setPaintLabels(1);
         jPanelScaling.add('hfill', jSliderScaling);
+        % Interface theme (gui_theme): applied when Brainstorm starts
+        jCheckGuiTheme = gui_component('CheckBox', jPanelScaling, 'br', 'Modern theme (restarts Brainstorm)', [], [], []);
     jPanelLeft.add('br hfill', jPanelScaling);
     
     % ===== RIGHT =====
@@ -246,6 +248,8 @@ function [bstPanelNew, panelName] = CreatePanel() %#ok<DEFNU>
             case 300,       jSliderScaling.setValue(6);
             case 400,       jSliderScaling.setValue(7);
         end    
+        % Interface theme
+        jCheckGuiTheme.setSelected(gui_theme('IsEnabled'));
         % Temporary folder
         jTextTempDir.setText(bst_get('BrainstormTmpDir'));
         % BrainSuite folder
@@ -342,6 +346,11 @@ function [bstPanelNew, panelName] = CreatePanel() %#ok<DEFNU>
             case 7,  InterfaceScaling = 400;
         end
         bst_set('InterfaceScaling', InterfaceScaling);
+        % ===== INTERFACE THEME =====
+        changedTheme = (gui_theme('IsEnabled') ~= jCheckGuiTheme.isSelected());
+        if changedTheme
+            gui_theme('SetEnabled', jCheckGuiTheme.isSelected());
+        end
         
         % ===== DATA IMPORT =====
         % Temporary directory
@@ -417,8 +426,8 @@ function [bstPanelNew, panelName] = CreatePanel() %#ok<DEFNU>
         % Stop applying preferences
         bst_progress('stop');
         
-        % If the scaling was changed: Restart brainstorm
-        if (previousScaling ~= InterfaceScaling) || changedJLF
+        % If the scaling, the look and feel or the interface theme was changed: Restart brainstorm
+        if (previousScaling ~= InterfaceScaling) || changedJLF || changedTheme
             brainstorm stop;
             brainstorm;
         end

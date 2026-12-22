@@ -31,8 +31,8 @@ function varargout = gui_theme(varargin)
 %    - Icons: brainstorm.jar keeps the original drawings of the redrawn icons and uses them by default.
 %      The new drawings are used only when the theme is on (set by 'Init', before any icon is shown),
 %      so turning the theme off also brings back the original icons.
-%    - Turn the theme off: gui_theme('SetEnabled', 0), then restart Brainstorm (preference GuiTheme).
-%      Turn it on again: gui_theme('SetEnabled', 1), then restart Brainstorm.
+%    - Turn the theme on or off: File > Preferences > "Modern theme (restarts Brainstorm)",
+%      or gui_theme('SetEnabled', 0 or 1) and then restart Brainstorm (preference GuiTheme).
 %    - Best effort: styling errors are ignored and never stop the interface from being created; the
 %      components styled before an error keep their new style.
 %    - Debugging: setappdata(0, 'BstThemePlatform', 'aqua') (or 'windows', 'plastic') applies the rules
