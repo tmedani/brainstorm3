@@ -190,6 +190,7 @@ function AllTests = GetTestList()
     AllTests = [AllTests, {'place_convention', 'place_oblique', 'place_roll', 'place_frame', 'place_inputs', 'place_structures'}];
     AllTests = [AllTests, {'shaft_closed', 'shaft_cone', 'shaft_position', 'shaft_inputs'}];
     AllTests = [AllTests, {'db_add', 'db_second_electrode', 'db_existing_file', 'db_refuse', 'db_no_partial_add', 'db_shared_channel', 'db_default_anat'}];
+    AllTests = [AllTests, {'panel_is_directional'}];
     AllTests = [AllTests, {'process_add', 'process_refdir', 'process_errors'}];
 end
 
@@ -677,6 +678,30 @@ function test_db_default_anat(ctx)
     assert(any(~cellfun(@isempty, strfind(Info.Warnings, 'default anatomy'))), 'Default anatomy: warning expected.');
     sDefSubject = bst_get('Subject', 0);
     assert(~any(strncmp({sDefSubject.Surface.Comment}, 'shaft_', 6)), 'A shaft surface was added to the default anatomy.');
+end
+
+
+%% ===== TEST: DIRECTIONAL ELECTRODE DETECTED BY THE iEEG PANEL =====
+function test_panel_is_directional(ctx)
+    mm = 1e-3;
+    [Channel, sElec] = channel_directional('PlaceContacts', GetTestModel(), [12; -20; 35]*mm, [40; -55; 70]*mm, 0);
+    assert(channel_directional('IsDirectional', Channel, sElec) == 1, 'Directional electrode not detected.');
+    % Ring electrode: no Orient
+    ChannelRing = Channel;
+    [ChannelRing.Orient] = deal([]);
+    assert(channel_directional('IsDirectional', ChannelRing, sElec) == 0, 'Contacts without Orient: not directional.');
+    % Orient along the axis
+    ChannelAxis = Channel;
+    u = (sElec.Loc(:,2) - sElec.Loc(:,1)) / norm(sElec.Loc(:,2) - sElec.Loc(:,1));
+    [ChannelAxis.Orient] = deal(u);
+    assert(channel_directional('IsDirectional', ChannelAxis, sElec) == 0, 'Orient along the axis: not directional.');
+    % One contact without Orient
+    ChannelMixed = Channel;
+    ChannelMixed(3).Orient = [];
+    assert(channel_directional('IsDirectional', ChannelMixed, sElec) == 0, 'One contact without Orient: not directional.');
+    % The guard of AlignContacts is in panel_ieeg, called by the menus of the panel
+    strPanel = fileread(which('panel_ieeg'));
+    assert(~isempty(strfind(strPanel, 'channel_directional(''IsDirectional''')), 'panel_ieeg>AlignContacts does not call IsDirectional.');
 end
 
 

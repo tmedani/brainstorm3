@@ -9,6 +9,7 @@ function varargout = channel_directional(varargin)
 %         [u, e1, e2, Info]      = channel_directional('GetFrame', Tip, Entry, RefDir)
 %         sSurf     = channel_directional('CreateShaft', sModel, Tip, Entry, OPTIONS)
 %         [ChannelFile, ShaftFile, Info] = channel_directional('AddToStudy', iStudy, sModel, Tip, Entry, Roll, OPTIONS)
+%         isDir     = channel_directional('IsDirectional', Channels, sElec)
 %
 % DESCRIPTION:
 %    The electrode models of the iEEG panel (panel_ieeg>GetElectrodeModels) are rows of ring contacts,
@@ -82,6 +83,11 @@ function varargout = channel_directional(varargin)
 %    - Subject that uses the default anatomy: contacts added, shaft surface not added (warning in Info).
 %    OPTIONS: options of PlaceContacts and CreateShaft, AddShaft (1). Default color: next color of the
 %    iEEG panel.
+%
+% DIRECTIONAL ELECTRODE IN THE iEEG PANEL (IsDirectional):
+%    Returns 1 if all the contacts have an Orient vector perpendicular to the axis of the electrode
+%    (Brainstorm does not set Orient for other SEEG contacts). The iEEG panel uses it to keep the menus
+%    "Use default positions" and "(SEEG) Project on electrode" from moving the contacts onto the axis.
 
 % @=============================================================================
 % This function is part of the Brainstorm software:
@@ -622,6 +628,31 @@ function [ChannelFile, ShaftFile, Info] = AddToStudy(iStudy, sModel, Tip, Entry,
                    'Create it with channel_directional(''CreateShaft'') and import it in the anatomy of the subject.']);
         end
     end
+end
+
+
+%% ===== IS DIRECTIONAL =====
+% Returns 1 if all the contacts have a unit Orient vector perpendicular to the axis of the electrode
+% INPUTS:
+%    - Channels : Channel structures of the contacts of one electrode
+%    - sElec    : IntraElectrodes entry of this electrode (Loc = [tip, entry])
+function isDir = IsDirectional(Channels, sElec)
+    isDir = 0;
+    if isempty(Channels) || isempty(sElec) || (size(sElec.Loc, 2) < 2)
+        return;
+    end
+    u = sElec.Loc(:,2) - sElec.Loc(:,1);
+    if (sqrt(sum(u.^2)) == 0)
+        return;
+    end
+    u = u / sqrt(sum(u.^2));
+    for i = 1:length(Channels)
+        Orient = Channels(i).Orient;
+        if (numel(Orient) ~= 3) || any(~isfinite(Orient(:))) || (abs(sqrt(sum(Orient(:).^2)) - 1) > 1e-3) || (abs(Orient(:)' * u) > 0.1)
+            return;
+        end
+    end
+    isDir = 1;
 end
 
 

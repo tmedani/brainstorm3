@@ -3413,6 +3413,13 @@ function Channels = AlignContacts(iDS, iFig, Method, sElectrodes, Channels, isUp
                 disp(['BST> Warning: Contact spacing is not defined for electrode "' sElectrodes(iElec).Name '".']);
                 continue;
             end
+            % Directional electrode (contacts around the shaft): positions cannot be computed from the axis
+            if ismember(Method, {'default', 'project'}) && isUpdateDS && channel_directional('IsDirectional', Channels(iChan), sElectrodes(iElec))
+                java_dialog('warning', ['Electrode "' sElectrodes(iElec).Name '" has contacts around the shaft (directional electrode).' 10 ...
+                    'The positions of its contacts were not changed.' 10 10 ...
+                    'To move it, add it again with the process "Add directional depth electrode".'], 'Align contacts');
+                continue;
+            end
             % Get electrode orientation
             elecTip = sElectrodes(iElec).Loc(:,1);
             orient = (sElectrodes(iElec).Loc(:,2) - elecTip);
