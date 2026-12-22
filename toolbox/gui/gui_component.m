@@ -124,7 +124,7 @@ switch lower(compType)
     case 'combobox'
         if ~isempty(compModel)
             %jComp = java_create('javax.swing.JComboBox', 'Ljavax.swing.ComboBoxModel;', compModel);
-            if exist('javaObjectEDT', 'builtin')
+            if bst_hasjava() && exist('javaObjectEDT', 'builtin')
                 jComp = javaObjectEDT('javax.swing.JComboBox', compModel);
             else
                 jComp = javax.swing.JComboBox(compModel);

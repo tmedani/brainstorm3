@@ -374,8 +374,12 @@ switch contextName
         argout1 = GlobalData.DataBase.BrainstormDbDir;
     case 'UserDir'
         try
-            if ispc
+            if bst_isweb() && ~isempty(getenv('BST_WEB_HOME'))
+                userDir = getenv('BST_WEB_HOME');
+            elseif ispc
                 userDir = getenv('USERPROFILE');
+            elseif ~bst_hasjava()
+                userDir = getenv('HOME');
             else
                 userDir = char(java.lang.System.getProperty('user.home'));
             end
@@ -4132,6 +4136,11 @@ switch contextName
         end
         
     case 'Font'
+        % Without Java: the fonts are selected by the web browser
+        if ~bst_hasjava()
+            argout1 = java.awt.Font();
+            return;
+        end
         % Default font size
         if (nargin < 2)
             if strncmp(computer,'MAC',3)

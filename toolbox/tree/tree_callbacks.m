@@ -36,7 +36,6 @@ function jPopup = tree_callbacks( varargin )
 
 import org.brainstorm.icon.*;
 import java.awt.event.KeyEvent;
-import javax.swing.KeyStroke;
 
 
 %% ===== PARSE INPUTS =====
@@ -78,8 +77,8 @@ switch lower(nodeType)
         filenameFull = '';
 end
 % Is special node (starting with '(')
-if (bstNodes(1).getComment().length() > 0)
-    isSpecialNode = ismember(char(bstNodes(1).getType()), {'subject','defaultstudy'}) && (bstNodes(1).getComment().charAt(0) == '(');
+if ~isempty(char(bstNodes(1).getComment()))
+    isSpecialNode = ismember(char(bstNodes(1).getType()), {'subject','defaultstudy'}) && strncmp(char(bstNodes(1).getComment()), '(', 1);
 else
     isSpecialNode = 0;
 end
@@ -2689,24 +2688,24 @@ switch (lower(action))
             % ===== COPY/CUT =====
             if ~bst_get('ReadOnly') && isfile && ~isSpecialNode && ~isstudy && ~issubject && ~ismember(nodeType, {'studysubject','condition','datalist', 'matrixlist','link','rawcondition','rawdata', 'image', 'video'})
                 jItem = gui_component('MenuItem', jMenuFile, [], 'Copy', IconLoader.ICON_COPY, [], @(h,ev)panel_protocols('CopyNode', bstNodes, 0));
-                jItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_C, KeyEvent.CTRL_MASK));
+                jItem.setAccelerator(java_keystroke(KeyEvent.VK_C, KeyEvent.CTRL_MASK));
                 jItem = gui_component('MenuItem', jMenuFile, [], 'Cut',  IconLoader.ICON_CUT, [], @(h,ev)panel_protocols('CopyNode', bstNodes, 1));
-                jItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_X, KeyEvent.CTRL_MASK));
+                jItem.setAccelerator(java_keystroke(KeyEvent.VK_X, KeyEvent.CTRL_MASK));
             end
             % ===== PASTE =====
             if ~bst_get('ReadOnly') && isone && (isstudy || issubject) && ~isempty(bst_get('Clipboard'))
                 jItem = gui_component('MenuItem', jMenuFile, [], 'Paste',  IconLoader.ICON_PASTE, [], @(h,ev)panel_protocols('PasteNode', bstNodes));
-                jItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_V, KeyEvent.CTRL_MASK));
+                jItem.setAccelerator(java_keystroke(KeyEvent.VK_V, KeyEvent.CTRL_MASK));
             end
             % ===== DELETE =====
             if ~bst_get('ReadOnly') && ~isSpecialNode && ~ismember(nodeType, {'defaultstudy', 'link'})
                 jItem = gui_component('MenuItem', jMenuFile, [], 'Delete', IconLoader.ICON_DELETE, [], @(h,ev)node_delete(bstNodes));
-                jItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0));
+                jItem.setAccelerator(java_keystroke(KeyEvent.VK_DELETE, 0));
             end
             % ===== RENAME =====
             if ~bst_get('ReadOnly') && isone && isfile && ~isSpecialNode && ~ismember(nodeType, {'link', 'image', 'video'})
                 jItem = gui_component('MenuItem', jMenuFile, [], 'Rename', IconLoader.ICON_EDIT, [], @(h,ev)EditNode_Callback(bstNodes(1)));
-                jItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F2, 0));
+                jItem.setAccelerator(java_keystroke(KeyEvent.VK_F2, 0));
             end
             % ===== DUPLICATE =====
             if ~bst_get('ReadOnly') && isone && ~isSpecialNode

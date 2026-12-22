@@ -754,12 +754,12 @@ end
 % Open a new file to track if Brainstorm is opened
 fid = fopen(StartFile, 'w');
 fwrite(fid, ['Brainstorm started: ' datestr(now) 10]);
-fwrite(fid, ['User: ' char(java.lang.System.getProperty('user.name')) 10]);
 try
+    fwrite(fid, ['User: ' char(java.lang.System.getProperty('user.name')) 10]);
     jLocalHost = java.net.InetAddress.getLocalHost();
     fwrite(fid, ['Host: ' char(jLocalHost.getHostName()) ' / ' char(jLocalHost.getHostAddress()) ' (' char(java.lang.System.getProperty('os.name')) ' ' char(java.lang.System.getProperty('os.version')) ')' 10]);
 catch
-    fwrite(fid, ['Host: Unknown (' char(java.lang.System.getProperty('os.name')) ' ' char(java.lang.System.getProperty('os.version')) ')' 10]);
+    fwrite(fid, ['Host: Unknown (' computer ')' 10]);
 end
 fclose(fid);
 

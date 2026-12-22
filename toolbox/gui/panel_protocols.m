@@ -895,7 +895,7 @@ function nodeStudy = SelectStudyNode( varargin )
     % ===== UNMARK ALL OTHER NODES =====
     % Umark all marked nodes
     for i=1:length(TreeMarkedNode)
-        if ishandle(TreeMarkedNode(i))
+        if ishandle(TreeMarkedNode(i)) || isobject(TreeMarkedNode(i))
             TreeMarkedNode(i).setMarked(0);
         end
     end
@@ -1028,7 +1028,7 @@ function MarkUniqueNode( bstNode ) %#ok<DEFNU>
         if (nodeParent.getChildAt(iNode) == bstNode)
             bstNode.setMarked(1);
         % If node type is target node type : unmark the node
-        elseif nodeParent.getChildAt(iNode).getType.equalsIgnoreCase(bstNode.getType())
+        elseif strcmpi(char(nodeParent.getChildAt(iNode).getType()), char(bstNode.getType()))
             nodeParent.getChildAt(iNode).setMarked(0);
         end
     end

@@ -533,7 +533,11 @@ end
 % Loop through all nodes and create java objects where appropriate
 nNodes = iNode - 1;
 if nodesDisplayed > 0
-    CreatedNodes = javaArray('org.brainstorm.tree.BstNode', nodesDisplayed);
+    if bst_hasjava()
+        CreatedNodes = javaArray('org.brainstorm.tree.BstNode', nodesDisplayed);
+    else
+        CreatedNodes = org.brainstorm.tree.BstNode.empty;
+    end
 else
     CreatedNodes = [];
 end

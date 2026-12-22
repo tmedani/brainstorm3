@@ -29,7 +29,9 @@ else
     nParam = length(varargin);
 end
 % Call the creation with the latest available function
-if exist('javaObjectEDT', 'builtin')
+if ~bst_hasjava()
+    jObject = feval(objClass, varargin{:});
+elseif exist('javaObjectEDT', 'builtin')
     if (nParam == 0)
         jObject = javaObjectEDT(objClass);
     else

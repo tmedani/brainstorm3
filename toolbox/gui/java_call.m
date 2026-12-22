@@ -30,6 +30,10 @@ else
 end
 % Initialize output
 res = [];
+% Without Java: there is no Java object to configure (see web/nojava)
+if ~bst_hasjava()
+    return;
+end
 % Call the creation with the latest available function
 if exist('javaMethodEDT', 'builtin')
     if (nParam == 0)

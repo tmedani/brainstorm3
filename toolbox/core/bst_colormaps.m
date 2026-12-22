@@ -769,7 +769,7 @@ function CreateColormapMenu(jMenu, ColormapType, DisplayUnits)
         % Create base menu entry
         jPanel = gui_component('Panel');
         jPanel.setOpaque(0);
-        jPanel.setBorder(BorderFactory.createEmptyBorder(0,30,0,0));
+        jPanel.setBorder(java_call('javax.swing.BorderFactory', 'createEmptyBorder', 'IIII', 0,30,0,0));
         jMenu.add(jPanel);
         % Title
         jLabel = gui_component('label', [], '', 'Contrast:  ');
@@ -787,7 +787,7 @@ function CreateColormapMenu(jMenu, ColormapType, DisplayUnits)
         % Create base menu entry
         jPanel = gui_component('Panel');
         jPanel.setOpaque(0);
-        jPanel.setBorder(BorderFactory.createEmptyBorder(0,30,0,0));
+        jPanel.setBorder(java_call('javax.swing.BorderFactory', 'createEmptyBorder', 'IIII', 0,30,0,0));
         jMenu.add(jPanel);
         % Title
         jLabel = gui_component('label', [], '', 'Brightness:  ');

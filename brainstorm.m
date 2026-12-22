@@ -23,6 +23,7 @@ function varargout = brainstorm( varargin )
 %        brainstorm compile         : Compile Brainstorm with Matlab mcc compiler, including all plugins
 %        brainstorm compile noplugs : Compile Brainstorm with Matlab mcc compiler, without the plugins
 %        brainstorm workshop        : Download OpenMEEG and the SPM atlases, and run some small tests
+%        brainstorm web             : Start Brainstorm in a web browser (see web/README.md)
 %  res = brainstorm('status')       : Return brainstorm status (1=running, 0=stopped)
 
 % @=============================================================================
@@ -76,8 +77,11 @@ else
     end
 end
 
+% MATLAB without Java: only for the interface in a web browser
+if ~usejava('jvm') && (nargin >= 1) && ismember(lower(varargin{1}), {'web', 'setpath', 'stop', 'status'})
+    addpath(fullfile(BrainstormHomeDir, 'web', 'nojava'));
 % Set dynamic JAVA CLASS PATH
-if ~exist('org.brainstorm.tree.BstNode', 'class')
+elseif ~exist('org.brainstorm.tree.BstNode', 'class')
     % Brainstorm jar file
     BstJar = fullfile(BrainstormHomeDir, 'java', 'brainstorm.jar');
     UpdateFile = fullfile(BrainstormHomeDir, 'java', 'outdated_jar.txt');
@@ -120,7 +124,7 @@ if (nargin == 0)
 else
     action = lower(varargin{1});
     % Local start
-    if ismember(action, {'start', 'nogui', 'server'}) && (nargin == 2) && strcmpi(varargin{2}, 'local')
+    if ismember(action, {'start', 'nogui', 'server', 'web'}) && (nargin == 2) && strcmpi(varargin{2}, 'local')
         BrainstormDbDir = 'local';
     else
         BrainstormDbDir = [];
@@ -138,6 +142,9 @@ switch action
     case 'server'
         bst_set_path(BrainstormHomeDir);
         bst_startup(BrainstormHomeDir, -1, BrainstormDbDir, TemplateName);
+    case 'web'
+        bst_set_path(BrainstormHomeDir);
+        bst_web('Start', BrainstormHomeDir, BrainstormDbDir, TemplateName);
     case 'autopilot'
         if ~isappdata(0, 'BrainstormRunning')
             bst_set_path(BrainstormHomeDir);
@@ -328,6 +335,7 @@ switch action
             disp('Usage : brainstorm start           : Start Brainstorm');
             disp('        brainstorm nogui           : Start Brainstorm with hidden interface (for scripts)');
             disp('        brainstorm server          : Start Brainstorm on a distant server (completely headless)');
+            disp('        brainstorm web             : Start Brainstorm in a web browser');
             disp('        brainstorm <script> <args> : Start Brainstorm in server mode, execute the input script and quit');
             disp('        brainstorm ... local       : Start Brainstorm with a local database (in .brainstorm folder)');
             disp('        brainstorm stop            : Quit Brainstorm');
