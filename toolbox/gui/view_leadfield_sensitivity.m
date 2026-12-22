@@ -138,6 +138,9 @@ if strcmpi(HeadmodelMat.HeadModelType, 'surface')
 end
 % Isosurface threshold
 Thresh = [];
+% Display scale: linear (default) or dB relative to the maximum (key B)
+isDb = 0;
+DbFloor = -40;
 % Update figure name
 set(hFig, 'Name', ['Leadfield: ' HeadmodelFile]);
 % Save channel file in dataset
@@ -181,6 +184,9 @@ switch (Modality)
         dispFactor = 1;
 end
 setappdata(hFig, 'Colormap', ColormapInfo);
+% Linear units, restored when leaving the dB scale
+strUnitsLin = ColormapInfo.DisplayUnits;
+dispFactorLin = dispFactor;
 % Display SEEG/ECOG electrodes
 if ismember(Modality, {'SEEG', 'ECOG'})
     switch lower(DisplayMode)
@@ -274,6 +280,12 @@ panel_surface('SetSizeThreshold', hFig, 1, 1);
                     directionOfSensitivity = 1;
                 end               
                 isUpdate = 1;                     
+            case 'b'
+                if ~isNirs
+                    isDb = ~isDb;
+                    SetDisplayScale();
+                    isUpdate = 1;
+                end
             case 'i'
                 if strcmpi(DisplayMode, 'isosurface') && SelectThreshold()
                     isUpdate = 1;
@@ -307,6 +319,10 @@ panel_surface('SetSizeThreshold', hFig, 1, 1);
                 end
                 strHelpHtml = [strHelpHtml, ...
                                '<TR><TD><B>L</B></TD><TD>Show/hide legend</TD></TR>' ];
+                if ~isNirs
+                    strHelpHtml = [strHelpHtml, ...
+                               '<TR><TD><B>B</B></TD><TD>Linear scale / dB scale (relative to the maximum)</TD></TR>'];
+                end
                 if isEeg
                     strHelpHtml = [strHelpHtml, ...
                                '<TR><TD><B>R</B></TD><TD>Select the <B>R</B>eference channel</TD></TR>'];
@@ -410,6 +426,10 @@ panel_surface('SetSizeThreshold', hFig, 1, 1);
                 end  
             end
         end
+        % dB relative to the maximum: 0 = DbFloor or less, -DbFloor = maximum (values must be >= 0 for the colormaps)
+        if isDb
+            normLF = max(0, 20 * log10(normLF ./ max(normLF(:))) - DbFloor);
+        end
         % Surface or volume
         switch lower(DisplayMode)
             case {'mriviewer', 'mri3d'}
@@ -476,6 +496,9 @@ panel_surface('SetSizeThreshold', hFig, 1, 1);
             strTarget = sprintf('Target channel #%d/%d : %s (red)', iChannel, length(Channels), Channels(iChannel).Name);
         end
         strTarget = [strTarget ' [' directionLabels{directionOfSensitivity} ']'];
+        if isDb
+            strTarget = [strTarget sprintf(' [dB: 0 = %d dB re max]', DbFloor)];
+        end
         if ~isEeg
             strTitle = strTarget;
         elseif isAvgRef
@@ -550,6 +573,22 @@ panel_surface('SetSizeThreshold', hFig, 1, 1);
                 'MarkerSize',      8, ...
                 'Tag',             'RefChannel');
         end
+    end
+
+
+%% ===== SET DISPLAY SCALE =====
+    function SetDisplayScale()
+        ColormapInfo = getappdata(hFig, 'Colormap');
+        if isDb
+            ColormapInfo.DisplayUnits = 'dB';
+            dispFactor = 1;
+        else
+            ColormapInfo.DisplayUnits = strUnitsLin;
+            dispFactor = dispFactorLin;
+        end
+        setappdata(hFig, 'Colormap', ColormapInfo);
+        % Isosurface threshold is in the units of the display
+        Thresh = [];
     end
 
 
