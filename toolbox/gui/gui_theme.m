@@ -176,6 +176,16 @@ function isTabs = HasJarTabs()
 end
 
 
+% 1 if brainstorm.jar can style on/off buttons and check boxes
+function isCtrl = HasJarControls()
+    persistent isCtrlCache;
+    if isempty(isCtrlCache)
+        isCtrlCache = HasJarStyle() && (exist('org.brainstorm.style.CheckBoxIcon', 'class') == 8);
+    end
+    isCtrl = isCtrlCache;
+end
+
+
 %% ===== PALETTE =====
 % Color tokens: one accent, neutral cool greys; the semantic red/green set by Brainstorm are kept
 function C = GetColors()
@@ -368,6 +378,14 @@ function ButtonFill(jComp, C)
 end
 
 
+% White check boxes, same size (brainstorm.jar only; native check boxes are kept on Windows and macOS)
+function WhiteCheck(jComp)
+    if isa(jComp, 'javax.swing.JCheckBox') && HasJarControls() && ~IsAqua()
+        JarEDT('styleCheckBox', 'org.brainstorm.style.BstTheme', jComp);
+    end
+end
+
+
 %% ===== COMPONENT (called from gui_component) =====
 function Component(jComp, compType) %#ok<DEFNU>
     if isempty(jComp) || ~IsEnabled()
@@ -396,6 +414,10 @@ function Component(jComp, compType) %#ok<DEFNU>
                 % Same rounded frame as the buttons (no size change)
                 if ~isAqua && IsDefault(jComp.getBorder())
                     jComp.setBorder(FrameKeepInsets(jComp, jComp.getBorder(), C.BorderStrong, 6));
+                    % Light blue when on (instead of the look-and-feel dark grey)
+                    if HasJarControls()
+                        JarEDT('styleToggle', 'org.brainstorm.style.BstTheme', jComp);
+                    end
                 end
             case {'toolbarbutton', 'toolbartoggle'}
                 Flat(jComp);
@@ -411,6 +433,7 @@ function Component(jComp, compType) %#ok<DEFNU>
             case {'checkbox', 'radio'}
                 jComp.setOpaque(0);
                 LabelGap(jComp);
+                WhiteCheck(jComp);
             case 'toolbar'
                 Flat(jComp);
                 jComp.setOpaque(0);
@@ -761,6 +784,7 @@ function StylePanelTree(jComp, C, depth)
         elseif isa(jComp, 'javax.swing.JRadioButton') || isa(jComp, 'javax.swing.JCheckBox')
             LabelGap(jComp);
             Canvas(jComp);
+            WhiteCheck(jComp);
         elseif isa(jComp, 'javax.swing.JSlider')
             % Room for the thumb at its minimum position, so it does not touch the label on its left
             if isempty(jComp.getBorder()) || IsDefault(jComp.getBorder())
