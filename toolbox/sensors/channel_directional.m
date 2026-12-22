@@ -5,6 +5,8 @@ function varargout = channel_directional(varargin)
 %         sModel    = channel_directional('CheckModel', sModel)
 %                     channel_directional('SaveModel', ModelFile, sModel)
 %         sContacts = channel_directional('LayoutFromRules', ColumnAngles, ColumnFirstZ, Pitch, NPerColumn)
+%         [Channel, sElec, Info] = channel_directional('PlaceContacts', sModel, Tip, Entry, Roll, OPTIONS)
+%         [u, e1, e2, Info]      = channel_directional('GetFrame', Tip, Entry, RefDir)
 %
 % DESCRIPTION:
 %    The electrode models of the iEEG panel (panel_ieeg>GetElectrodeModels) are rows of ring contacts,
@@ -45,6 +47,22 @@ function varargout = channel_directional(varargin)
 %                       "Z_m": [0.001,0.001,0.001,0.003,0.003,0.003,0.005,0.005,0.005]}}
 %    - .mat : a variable named "Model" with the structure above
 %    - LayoutFromRules writes the Contacts structure of a layout in columns.
+%
+% PLACEMENT (PlaceContacts):
+%    - Tip   : [3x1] position of the model origin (z=0), in meters, in the coordinates of the channel file (SCS)
+%    - Entry : [3x1] other point on the axis of the shaft, in meters. Axis u = (Entry-Tip)/|Entry-Tip|
+%    - Roll  : Rotation of the electrode around its axis, in degrees (default 0)
+%    - Angle 0 is the reference direction RefDir (default [1;0;0] = SCS +x, anterior) projected on the plane
+%      normal to the axis (vector e1). Angles increase right-handed about u (e2 = u x e1): counterclockwise
+%      when looking from the entry towards the tip.
+%    - If the axis is within 8 degrees of RefDir, the projection is not reliable: SCS +z is used instead
+%      (+y if the axis is also within 8 degrees of +z). Info.RefDirUsed and Info.Warnings say so, and
+%      AddToStudy saves it in the history of the channel file. To avoid this, choose another RefDir.
+%    - Contact i: Loc = Tip + Z_m(i)*u + ContactRadius*n(i), with n(i) = cos(a)*e1 + sin(a)*e2,
+%      a = Angle_deg(i) + Roll. The unit vector n(i) (outward normal) is saved in Channel(i).Orient.
+%      The 3D display draws SEEG contacts as cylinders along the axis: it does not use Orient.
+%    - OPTIONS: ElecName ('A': channel names <ElecName><Index>), RefDir ([1;0;0]),
+%      ContactRadius (model value), ShaftLength (|Entry-Tip|), Color (first color of the iEEG panel)
 
 % @=============================================================================
 % This function is part of the Brainstorm software:
@@ -219,8 +237,166 @@ function sContacts = LayoutFromRules(ColumnAngles, ColumnFirstZ, Pitch, NPerColu
 end
 
 
+%% ===== GET FRAME =====
+% Frame of the electrode: u = axis from the tip to the entry, e1 = angle 0, e2 = angle 90 degrees
+function [u, e1, e2, Info] = GetFrame(Tip, Entry, RefDir)
+    if (nargin < 3) || isempty(RefDir)
+        RefDir = [1;0;0];
+    end
+    if ~IsPoint(Tip) || ~IsPoint(Entry)
+        error('Tip and Entry must be two points [x;y;z] with finite values.');
+    end
+    Tip = double(Tip(:));
+    Entry = double(Entry(:));
+    if any(abs([Tip; Entry]) > 1)
+        error('Tip and Entry must be in meters (coordinates larger than 1 m).');
+    end
+    if ~IsPoint(RefDir) || (sqrt(sum(RefDir(:).^2)) == 0)
+        error('RefDir must be a non-zero vector [x;y;z].');
+    end
+    Info.Warnings = {};
+    u = Entry - Tip;
+    Info.Distance = sqrt(sum(u.^2));
+    if (Info.Distance < 1e-6)
+        error('Tip and Entry must be different points.');
+    end
+    u = u / Info.Distance;
+    % Reference direction for angle 0: replaced if almost parallel to the axis
+    ref = double(RefDir(:)) / sqrt(sum(RefDir(:).^2));
+    if (abs(u' * ref) > cosd(8))
+        refAsked = ref;
+        ref = [0;0;1];
+        if (abs(u' * ref) > cosd(8))
+            ref = [0;1;0];
+        end
+        Info.Warnings{end+1} = sprintf(['Axis of the electrode at %1.1f degrees of the reference direction [%g;%g;%g]: ' ...
+            'angle 0 defined from [%g;%g;%g] instead.'], acosd(min(1, abs(u' * refAsked))), refAsked, ref);
+    end
+    e1 = ref - (u' * ref) * u;
+    e1 = e1 / sqrt(sum(e1.^2));
+    e2 = cross(u, e1);
+    Info.RefDirUsed = ref;
+end
+
+
+%% ===== PLACE CONTACTS =====
+% Positions and outward normals of the contacts of a model placed in the head
+% OUTPUTS:
+%    - Channel : [1xN] channel structures (db_template('channeldesc')): Loc in meters, Orient = unit vectors
+%    - sElec   : IntraElectrodes entry (db_template('intraelectrode')), used for display in the iEEG panel
+%    - Info    : Frame (u, e1, e2, RefDirUsed), angles of the contacts, shaft length, warnings
+function [Channel, sElec, Info] = PlaceContacts(sModel, Tip, Entry, Roll, OPTIONS)
+    % Default options
+    Def = struct('ElecName',      'A', ...
+                 'RefDir',        [1;0;0], ...
+                 'ContactRadius', [], ...
+                 'ShaftLength',   [], ...
+                 'Color',         []);
+    if (nargin < 5) || isempty(OPTIONS)
+        OPTIONS = Def;
+    else
+        OPTIONS = struct_copy_fields(Def, OPTIONS, 1);
+    end
+    if (nargin < 4) || isempty(Roll)
+        Roll = 0;
+    end
+    if ~isnumeric(Roll) || ~isscalar(Roll) || ~isreal(Roll) || ~isfinite(Roll)
+        error('Roll must be a finite value in degrees.');
+    end
+    if ischar(sModel)
+        sModel = ReadModel(sModel);
+    else
+        sModel = CheckModel(sModel);
+    end
+    if isempty(OPTIONS.ElecName) || ~ischar(OPTIONS.ElecName)
+        error('The electrode name is empty.');
+    end
+    if ~isempty(OPTIONS.ContactRadius) && ~IsPositiveScalar(OPTIONS.ContactRadius)
+        error('Option ContactRadius must be a positive value in meters.');
+    end
+    if ~isempty(OPTIONS.ShaftLength) && ~IsPositiveScalar(OPTIONS.ShaftLength)
+        error('Option ShaftLength must be a positive value in meters.');
+    end
+    % Frame of the electrode
+    [u, e1, e2, Info] = GetFrame(Tip, Entry, OPTIONS.RefDir);
+    Tip = double(Tip(:));
+    % Contact positions and normals
+    Angle = sModel.Contacts.Angle_deg + Roll;
+    Z = sModel.Contacts.Z_m;
+    ContactRadius = sModel.ContactRadius;
+    if ~isempty(OPTIONS.ContactRadius)
+        ContactRadius = OPTIONS.ContactRadius;
+    end
+    Orient = e1 * cosd(Angle) + e2 * sind(Angle);
+    Loc = bst_bsxfun(@plus, Tip, u * Z + ContactRadius * Orient);
+    % Length of the shaft
+    if isempty(OPTIONS.ShaftLength)
+        ShaftLength = Info.Distance;
+    else
+        ShaftLength = OPTIONS.ShaftLength;
+    end
+    if (min(Z) < 0) || (max(Z) > ShaftLength)
+        Info.Warnings{end+1} = sprintf('Contacts from z = %1.3f to %1.3f mm, but the shaft is from 0 to %1.3f mm.', 1000*min(Z), 1000*max(Z), 1000*ShaftLength);
+    end
+    % Channel structures
+    nContacts = length(Z);
+    Channel = repmat(db_template('channeldesc'), 1, nContacts);
+    for i = 1:nContacts
+        Channel(i).Name    = sprintf('%s%d', OPTIONS.ElecName, sModel.Contacts.Index(i));
+        Channel(i).Comment = sprintf('%s: angle %g deg, z %1.3f mm', sModel.Model, mod(sModel.Contacts.Angle_deg(i), 360), 1000*Z(i));
+        Channel(i).Type    = sModel.Type;
+        Channel(i).Group   = OPTIONS.ElecName;
+        Channel(i).Loc     = Loc(:,i);
+        Channel(i).Orient  = Orient(:,i);
+        Channel(i).Weight  = 1;
+    end
+    % Electrode: display properties for the iEEG panel
+    % The panel draws ring contacts: ContactSpacing = smallest axial distance between two contacts
+    ContactSpacing = sModel.ContactSpacing;
+    if isempty(ContactSpacing)
+        dz = diff(unique(round(Z * 1e9) / 1e9));
+        if ~isempty(dz)
+            ContactSpacing = min(dz);
+        end
+    end
+    if isempty(OPTIONS.Color)
+        ColorTable = panel_ieeg('GetElectrodeColorTable');
+        OPTIONS.Color = ColorTable(1,:);
+    end
+    sElec = db_template('intraelectrode');
+    sElec.Name            = OPTIONS.ElecName;
+    sElec.Type            = sModel.Type;
+    sElec.Model           = sModel.Model;
+    sElec.Loc             = [Tip, Tip + u * ShaftLength];
+    sElec.Color           = OPTIONS.Color;
+    sElec.ContactNumber   = nContacts;
+    sElec.ContactSpacing  = ContactSpacing;
+    sElec.ContactDiameter = sModel.ContactDiameter;
+    sElec.ContactLength   = sModel.ContactDiameter;
+    sElec.ElecDiameter    = sModel.ElecDiameter;
+    sElec.ElecLength      = ShaftLength;
+    sElec.Visible         = 1;
+    % Information
+    Info.u = u;
+    Info.e1 = e1;
+    Info.e2 = e2;
+    Info.Roll = Roll;
+    Info.Angle_deg = Angle;
+    Info.ContactRadius = ContactRadius;
+    Info.ShaftLength = ShaftLength;
+    for i = 1:length(Info.Warnings)
+        disp(['BST> channel_directional: ' Info.Warnings{i}]);
+    end
+end
+
+
 %% ===== HELPERS =====
 % Positive finite real scalar
 function isOk = IsPositiveScalar(x)
     isOk = isnumeric(x) && isscalar(x) && isreal(x) && isfinite(x) && (x > 0);
+end
+
+% Point [x;y;z] with finite real values
+function isOk = IsPoint(x)
+    isOk = isnumeric(x) && (numel(x) == 3) && isreal(x) && all(isfinite(x(:)));
 end

@@ -187,6 +187,7 @@ end
 %% ===== TEST LIST =====
 function AllTests = GetTestList()
     AllTests = {'model_rules', 'model_check', 'model_files', 'model_json_example'};
+    AllTests = [AllTests, {'place_convention', 'place_oblique', 'place_roll', 'place_frame', 'place_inputs', 'place_structures'}];
 end
 
 
@@ -293,6 +294,137 @@ function test_model_json_example(ctx)
     assert(isequal(sModel.Contacts.Index, 1:9), 'Wrong contact numbers.');
     assert(isequal(sModel.Contacts.Angle_deg, repmat([0 120 240], 1, 3)), 'Wrong angles.');
     assert(isequal(sModel.Contacts.Z_m, [0.001 0.001 0.001 0.003 0.003 0.003 0.005 0.005 0.005]), 'Wrong axial positions.');
+end
+
+
+%% ===== TEST: PLACEMENT CONVENTION =====
+% Axis +z from the origin, roll 0: angle 0 along +x, angle 90 along +y (values computed by hand)
+function test_place_convention(ctx)
+    mm = 1e-3;
+    sModel = GetTestModel();
+    Channel = channel_directional('PlaceContacts', sModel, [0;0;0], [0;0;10]*mm, 0);
+    LocRef = [0.4 0 1; 0.4 0 2; 0.4 0 3; 0 0.4 1.5; 0 0.4 2.5; 0 0.4 3.5; -0.4 0 1; -0.4 0 2; -0.4 0 3; 0 -0.4 1.5; 0 -0.4 2.5; 0 -0.4 3.5]' * mm;
+    err = max(abs([Channel.Loc] - LocRef), [], 1);
+    assert(max(err) < 1e-15, sprintf('Wrong contact positions: max error %g m.', max(err)));
+    OrientRef = [1 0 0; 0 1 0; -1 0 0; 0 -1 0]';
+    err = max(abs([Channel(1:3:12).Orient] - OrientRef), [], 1);
+    assert(max(err) < 1e-15, 'Wrong normals.');
+    % Roll 90 degrees: contact 1 along +y
+    Channel = channel_directional('PlaceContacts', sModel, [0;0;0], [0;0;10]*mm, 90);
+    assert(max(abs(Channel(1).Loc - [0; 0.4; 1]*mm)) < 1e-15, 'Roll 90 deg: contact 1 must be along +y.');
+end
+
+
+%% ===== TEST: OBLIQUE AXIS =====
+% Every contact at ContactRadius from the axis, at its axial position, with a unit normal perpendicular to the axis
+function test_place_oblique(ctx)
+    mm = 1e-3;
+    sModel = GetTestModel();
+    Tip = [12; -20; 35]*mm;
+    Entry = [40; -55; 70]*mm;
+    [Channel, sElec, Info] = channel_directional('PlaceContacts', sModel, Tip, Entry, 30);
+    Loc = [Channel.Loc];
+    Orient = [Channel.Orient];
+    u = Info.u;
+    zAxis = u' * bsxfun(@minus, Loc, Tip);
+    rAxis = sqrt(sum(bsxfun(@minus, Loc, bsxfun(@plus, Tip, u * zAxis)).^2, 1));
+    errR = max(abs(rAxis - sModel.ContactRadius));
+    errZ = max(abs(zAxis - sModel.Contacts.Z_m));
+    errN = max(abs(sqrt(sum(Orient.^2, 1)) - 1));
+    errP = max(abs(u' * Orient));
+    assert(max([errR, errZ]) < 1e-15, sprintf('Contacts not on the shaft: radial error %g m, axial error %g m.', errR, errZ));
+    assert(max([errN, errP]) < 1e-14, sprintf('Normals: |n|-1 = %g, n.u = %g.', errN, errP));
+    % Contact = center + radius * normal
+    errC = max(max(abs(Loc - bsxfun(@plus, Tip, u * zAxis) - sModel.ContactRadius * Orient)));
+    assert(errC < 1e-15, 'Normals must point from the axis to the contacts.');
+    % Shaft from the tip to the entry
+    assert(max(max(abs(sElec.Loc - [Tip, Entry]))) < 1e-15, 'sElec.Loc must be [Tip, Entry].');
+    % Option ContactRadius
+    Channel2 = channel_directional('PlaceContacts', sModel, Tip, Entry, 30, struct('ContactRadius', 0.5*mm));
+    zAxis2 = u' * bsxfun(@minus, [Channel2.Loc], Tip);
+    rAxis2 = sqrt(sum(bsxfun(@minus, [Channel2.Loc], bsxfun(@plus, Tip, u * zAxis2)).^2, 1));
+    assert(max(abs(rAxis2 - 0.5*mm)) < 1e-15, 'Option ContactRadius not applied.');
+end
+
+
+%% ===== TEST: ROLL =====
+% 8 columns every 45 degrees, same axial positions: a roll of 45 degrees moves column k to column k+1
+function test_place_roll(ctx)
+    mm = 1e-3;
+    sModel = GetTestModel();
+    sModel.Contacts = channel_directional('LayoutFromRules', 0:45:315, 1*mm, 0.5*mm, 4);
+    Tip = [5; 8; 40]*mm;
+    Entry = [-20; 30; 75]*mm;
+    Channel0  = channel_directional('PlaceContacts', sModel, Tip, Entry, 0);
+    Channel45 = channel_directional('PlaceContacts', sModel, Tip, Entry, 45);
+    Loc0  = reshape([Channel0.Loc],  3, 4, 8);
+    Loc45 = reshape([Channel45.Loc], 3, 4, 8);
+    err = max(max(max(abs(Loc45(:,:,1:7) - Loc0(:,:,2:8)))));
+    assert(err < 1e-15, sprintf('Roll 45 deg: column k not at the position of column k+1 (error %g m).', err));
+    err = max(max(abs(Loc45(:,:,8) - Loc0(:,:,1))));
+    assert(err < 1e-15, 'Roll 45 deg: column 8 not at the position of column 1.');
+    % Roll 360 = roll 0
+    Channel360 = channel_directional('PlaceContacts', sModel, Tip, Entry, 360);
+    assert(max(max(abs([Channel360.Loc] - [Channel0.Loc]))) < 1e-15, 'Roll 360 deg must give the same positions as roll 0.');
+end
+
+
+%% ===== TEST: FRAME =====
+function test_place_frame(ctx)
+    mm = 1e-3;
+    % Axis along +x (the default reference direction): reference replaced, with a warning
+    [u, e1, e2, Info] = channel_directional('GetFrame', [0;0;0], [10;0;0]*mm, [1;0;0]);
+    assert(~isempty(Info.Warnings) && isequal(Info.RefDirUsed, [0;0;1]), 'Axis along x: the reference direction must be +z.');
+    assert(max(abs([u'*e1, u'*e2, e1'*e2, norm(e1)-1, norm(e2)-1])) < 1e-15, 'The frame is not orthonormal.');
+    assert(det([e1, e2, u]) > 0, 'The frame must be right-handed.');
+    % Both sides of the 8-degree limit, in the xy plane
+    [u, e1, e2, Info] = channel_directional('GetFrame', [0;0;0], [cosd(7.9);sind(7.9);0]*10*mm, [1;0;0]);
+    assert(~isempty(Info.Warnings) && isequal(Info.RefDirUsed, [0;0;1]), '7.9 deg from x: the reference direction must be +z.');
+    [u, e1, e2, Info] = channel_directional('GetFrame', [0;0;0], [cosd(8.1);sind(8.1);0]*10*mm, [1;0;0]);
+    assert(isempty(Info.Warnings) && isequal(Info.RefDirUsed, [1;0;0]), '8.1 deg from x: the reference direction must stay +x.');
+    % Oblique axis: no warning, e1 = reference direction projected on the plane normal to the axis
+    [u, e1, e2, Info] = channel_directional('GetFrame', [0;0;0], [10;10;20]*mm, [1;0;0]);
+    assert(isempty(Info.Warnings), 'Oblique axis: no warning expected.');
+    assert((abs(e1' * cross(u, [1;0;0])) < 1e-15) && (e1(1) > 0), 'e1 must be the reference direction projected on the plane normal to the axis.');
+    % Other reference direction
+    [u, e1] = channel_directional('GetFrame', [0;0;0], [10;0;0]*mm, [0;1;0]);
+    assert(max(abs(e1 - [0;1;0])) < 1e-15, 'RefDir = +y: e1 must be +y.');
+    % Errors
+    AssertError(@() channel_directional('GetFrame', [0;0;0], [10;10;20], [1;0;0]), 'must be in meters');
+    AssertError(@() channel_directional('GetFrame', [0;0;0]*mm, [0;0;0]*mm, [1;0;0]), 'different points');
+    AssertError(@() channel_directional('GetFrame', [0;0;0], [0;0;10]*mm, [0;0;0]), 'non-zero vector');
+    AssertError(@() channel_directional('GetFrame', [0;NaN;0], [0;0;10]*mm, [1;0;0]), 'finite values');
+end
+
+
+%% ===== TEST: INVALID PLACEMENT =====
+function test_place_inputs(ctx)
+    mm = 1e-3;
+    sModel = GetTestModel();
+    AssertError(@() channel_directional('PlaceContacts', sModel, [0;0;0], [0;0;10]*mm, NaN), 'Roll must be a finite value');
+    AssertError(@() channel_directional('PlaceContacts', sModel, [0;0;0], [0;0;10]*mm, [0 1]), 'Roll must be a finite value');
+    AssertError(@() channel_directional('PlaceContacts', sModel, [0;0;0], [0;0;10]*mm, 0, struct('ElecName', '')), 'electrode name is empty');
+    AssertError(@() channel_directional('PlaceContacts', sModel, [0;0;0], [0;0;10]*mm, 0, struct('ContactRadius', -1)), 'ContactRadius');
+    AssertError(@() channel_directional('PlaceContacts', sModel, [0;0;0], [0;0;10]*mm, 0, struct('ShaftLength', Inf)), 'ShaftLength');
+end
+
+
+%% ===== TEST: BRAINSTORM STRUCTURES =====
+% Same fields as the Brainstorm templates, names <ElecName><Index>, electrode properties
+function test_place_structures(ctx)
+    mm = 1e-3;
+    sModel = GetTestModel();
+    [Channel, sElec, Info] = channel_directional('PlaceContacts', sModel, [0;0;0], [0;0;10]*mm, 0, struct('ElecName', 'B'));
+    assert(isequal(fieldnames(Channel), fieldnames(db_template('channeldesc'))), 'Channel: fields different from db_template(''channeldesc'').');
+    assert(isequal(fieldnames(sElec), fieldnames(db_template('intraelectrode'))), 'sElec: fields different from db_template(''intraelectrode'').');
+    assert(isequal({Channel.Name}, arrayfun(@(i) sprintf('B%d', i), 1:12, 'UniformOutput', 0)), 'Wrong channel names.');
+    assert(all(strcmp({Channel.Type}, 'SEEG')) && all(strcmp({Channel.Group}, 'B')), 'Wrong channel type or group.');
+    assert(strcmp(sElec.Name, 'B') && strcmp(sElec.Model, sModel.Model) && (sElec.ContactNumber == 12), 'Wrong electrode properties.');
+    assert(abs(sElec.ContactSpacing - 0.5*mm) < 1e-15, 'ContactSpacing must be the smallest axial distance (0.5 mm).');
+    assert(abs(sElec.ElecLength - 10*mm) < 1e-15, 'ElecLength must be |Entry-Tip|.');
+    % Contacts outside of the shaft: warning
+    [Channel, sElec, Info] = channel_directional('PlaceContacts', sModel, [0;0;0], [0;0;2]*mm, 0);
+    assert(~isempty(Info.Warnings), 'Contacts outside of the shaft: warning expected.');
 end
 
 
