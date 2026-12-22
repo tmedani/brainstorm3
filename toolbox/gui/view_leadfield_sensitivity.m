@@ -141,6 +141,11 @@ Thresh = [];
 % Display scale: linear (default) or dB relative to the maximum (key B)
 isDb = 0;
 DbFloor = -40;
+% Montage (key W): rows of the montage replace the channels, without reference
+isMontage = 0;
+MontageName = '';
+ChannelsOrig = Channels;
+GainOrig = GainMod;
 % Update figure name
 set(hFig, 'Name', ['Leadfield: ' HeadmodelFile]);
 % Save channel file in dataset
@@ -241,7 +246,7 @@ panel_surface('SetSizeThreshold', hFig, 1, 1);
                 end
                 isUpdate = 1;
             case 'downarrow'
-                if isEeg
+                if isEeg && ~isMontage
                     if isempty(iRef)
                         iRef = length(Channels) + 1;
                     end
@@ -258,7 +263,7 @@ panel_surface('SetSizeThreshold', hFig, 1, 1);
                     isUpdate = 1;
                 end
             case 'uparrow'
-                if isEeg
+                if isEeg && ~isMontage
                     if isempty(iRef)
                         iRef = 0;
                     end
@@ -280,6 +285,10 @@ panel_surface('SetSizeThreshold', hFig, 1, 1);
                     directionOfSensitivity = 1;
                 end               
                 isUpdate = 1;                     
+            case 'w'
+                if ~isNirs && SelectMontage()
+                    isUpdate = 1;
+                end
             case 'b'
                 if ~isNirs
                     isDb = ~isDb;
@@ -321,7 +330,8 @@ panel_surface('SetSizeThreshold', hFig, 1, 1);
                                '<TR><TD><B>L</B></TD><TD>Show/hide legend</TD></TR>' ];
                 if ~isNirs
                     strHelpHtml = [strHelpHtml, ...
-                               '<TR><TD><B>B</B></TD><TD>Linear scale / dB scale (relative to the maximum)</TD></TR>'];
+                               '<TR><TD><B>B</B></TD><TD>Linear scale / dB scale (relative to the maximum)</TD></TR>' ...
+                               '<TR><TD><B>W</B></TD><TD>Select a montage (<B>W</B>eighted combination of channels)</TD></TR>'];
                 end
                 if isEeg
                     strHelpHtml = [strHelpHtml, ...
@@ -371,7 +381,7 @@ panel_surface('SetSizeThreshold', hFig, 1, 1);
         bst_progress('start', 'View leadfields', 'Computing sensitivity...');
         % Sum all the channels
         if (iChannel == 0)
-            if isNirs
+            if isNirs || isMontage
                 LeadField = GainMod;
             elseif isAvgRef
                 LeadField = bst_bsxfun(@minus, GainMod, mean(GainMod,1));
@@ -399,7 +409,7 @@ panel_surface('SetSizeThreshold', hFig, 1, 1);
             end
         % Compute the sensitivity for one sensor
         else
-            if isNirs
+            if isNirs || isMontage
                 LeadField = GainMod(iChannel,:);
             elseif isAvgRef
                 LeadField = GainMod(iChannel,:) - mean(GainMod,1);
@@ -501,6 +511,8 @@ panel_surface('SetSizeThreshold', hFig, 1, 1);
         end
         if ~isEeg
             strTitle = strTarget;
+        elseif isMontage
+            strTitle = [strTarget '  |  Montage: ' MontageName];
         elseif isAvgRef
             strTitle = [strTarget '  |  Average reference'];
         else
@@ -562,7 +574,7 @@ panel_surface('SetSizeThreshold', hFig, 1, 1);
         % Remove previous selected reference
         delete(findobj(hAxes, '-depth', 1, 'Tag', 'RefChannel'));
         % Plot the reference electrode
-        if isEeg && ~isAvgRef
+        if isEeg && ~isAvgRef && ~isempty(iRef)
             line(Channels(iRef).Loc(1,1), Channels(iRef).Loc(2,1), Channels(iRef).Loc(3,1), ...
                 'Parent',          hAxes, ...
                 'LineWidth',       2, ...
@@ -592,10 +604,68 @@ panel_surface('SetSizeThreshold', hFig, 1, 1);
     end
 
 
+%% ===== SELECT MONTAGE =====
+    % Montages of type "text" or "matrix" (Montage editor) that can be computed with the channels of the figure.
+    % Each row of the montage becomes a virtual channel: gain = Matrix * Gain (no reference added).
+    function isOk = SelectMontage()
+        isOk = 0;
+        sAll = panel_montage('GetMontage', []);
+        listNames = {};
+        listRows  = {};
+        for iMon = 1:length(sAll)
+            if ~ismember(sAll(iMon).Type, {'text', 'matrix'}) || isempty(sAll(iMon).Matrix)
+                continue;
+            end
+            [iChan, iMatChan, iMatDisp] = panel_montage('GetMontageChannels', sAll(iMon), {ChannelsOrig.Name});
+            if ~isempty(iMatDisp)
+                listNames{end+1} = sAll(iMon).Name;
+                listRows{end+1}  = {iChan, iMatChan, iMatDisp, sAll(iMon)};
+            end
+        end
+        if isempty(listNames)
+            bst_error('No montage available for these channels. Create one with the Montage editor.', 'Select montage', 0);
+            return;
+        end
+        newName = java_dialog('combo', '<HTML>Select a montage (each row is displayed as a channel):<BR><BR>', 'Montage', [], [{'None'}, listNames]);
+        if isempty(newName)
+            return;
+        end
+        iSel = find(strcmp(listNames, newName), 1);
+        if isempty(iSel)
+            % No montage: back to the channels, average reference
+            Channels  = ChannelsOrig;
+            GainMod   = GainOrig;
+            isMontage = 0;
+            isAvgRef  = 1;
+            MontageName = '';
+        else
+            [iChan, iMatChan, iMatDisp, sMon] = deal(listRows{iSel}{:});
+            W = sMon.Matrix(iMatDisp, iMatChan);
+            GainMod = W * GainOrig(iChan, :);
+            % Virtual channels: located at the center of the channels with a positive weight
+            Channels = repmat(ChannelsOrig(1), 1, length(iMatDisp));
+            for iRow = 1:length(iMatDisp)
+                iPos = iChan(W(iRow,:) > 0);
+                if isempty(iPos)
+                    iPos = iChan(W(iRow,:) ~= 0);
+                end
+                Channels(iRow).Name = sMon.DispNames{iMatDisp(iRow)};
+                Channels(iRow).Loc  = mean(cat(2, ChannelsOrig(iPos).Loc), 2);
+            end
+            isMontage = 1;
+            isAvgRef  = 0;
+            MontageName = sMon.Name;
+        end
+        iRef = [];
+        iChannel = 1;
+        isOk = 1;
+    end
+
+
 %% ===== SELECT REFERENCE =====
     function isOk = SelectReference()
         isOk = 0;
-        if isEeg
+        if isEeg && ~isMontage
             % Ask for the reference electrode
             refChan = java_dialog('combo', '<HTML>Select the reference channel:<BR><BR>', [Modality ' reference'], [], {'Average Ref', Channels.Name});
             if isempty(refChan)
