@@ -14,17 +14,19 @@ function varargout = gui_theme(varargin)
 %    - Style only: no callback, label or order of controls is modified, and the controls keep the size
 %      given by the look and feel, except for a few deliberate spacing rules (scaled with the interface):
 %      tree rows of at least 22 px, a small gap between check boxes / radio buttons and their text,
-%      padding around sliders, padded tab titles.
+%      a margin around the panels of the main window, padded tab titles.
 %    - Nothing is changed globally: the Swing look and feel and the UIManager defaults shared with
 %      the Matlab desktop are left untouched. Only per-component properties are used.
 %    - Colors that Brainstorm sets on purpose (enabled/disabled/warning states) are never replaced:
 %      only the look-and-feel defaults (UIResource) are restyled.
 %    - Adapts to the look and feel used by Matlab (see GetPlatform): Linux (JGoodies Plastic),
 %      Windows (Windows L&F), macOS (Aqua: lighter theme that keeps the native macOS controls).
-%    - The style classes of brainstorm.jar (package org.brainstorm.style, source:
-%      https://github.com/brainstorm-tools/bst-java) paint the database tree, lists and toolbar buttons.
-%      They are off by default and turned on by the first call to this function when the theme is on,
-%      before the trees and lists are created. No effect with an older brainstorm.jar.
+%    - Two parts: this function styles the components created from Matlab, and the style classes of
+%      brainstorm.jar (package org.brainstorm.style, source: https://github.com/brainstorm-tools/bst-java)
+%      paint the database tree, lists, toolbar buttons, rounded borders and segmented tabs. The Java part
+%      is off by default; it is turned on by the first call to this function when the theme is on, before
+%      the trees and lists are created. With an older brainstorm.jar (no style classes), the same theme
+%      falls back to Swing/JIDE borders and tab labels.
 %    - Turn the theme off: gui_theme('SetEnabled', 0), then restart Brainstorm (preference GuiTheme).
 %    - Best effort: styling errors are ignored and never stop the interface from being created; the
 %      components styled before an error keep their new style.
@@ -115,7 +117,7 @@ end
 %    'plastic' : JGoodies Plastic (Matlab on Linux)       => full theme
 %    'windows' : Windows look and feel (Matlab on Windows) => full theme, native tab and button shapes
 %    'aqua'    : macOS Aqua (Matlab on macOS)              => light theme, native macOS controls kept
-%    'other'   : any other look and feel (Metal, GTK...)   => same as 'windows'
+%    'other'   : any other look and feel (Metal, GTK...)   => same as 'windows' (+ segmented tabs)
 function lafType = GetPlatform()
     persistent lafClass lafCache;
     try
@@ -148,16 +150,45 @@ function isAqua = IsAqua()
 end
 
 
+%% ===== BRAINSTORM.JAR STYLE CLASSES =====
+% 1 if brainstorm.jar provides the style package (org.brainstorm.style), 0 with an older jar
+function isJar = HasJarStyle()
+    persistent isJarCache;
+    if isempty(isJarCache)
+        isJarCache = (exist('org.brainstorm.style.RoundedBorder', 'class') == 8) && (exist('org.brainstorm.style.BstTheme', 'class') == 8);
+        % Share Brainstorm's interface scaling with the jar (sizes given at 100%)
+        if isJarCache
+            try
+                org.brainstorm.style.BstTheme.setInterfaceScaling(bst_get('InterfaceScaling') / 100);
+            catch
+            end
+        end
+    end
+    isJar = isJarCache;
+end
+
+function isTabs = HasJarTabs()
+    persistent isTabsCache;
+    if isempty(isTabsCache)
+        isTabsCache = HasJarStyle() && (exist('org.brainstorm.style.BstTabbedPaneUI', 'class') == 8);
+    end
+    isTabs = isTabsCache;
+end
+
+
 %% ===== PALETTE =====
+% Color tokens: one accent, neutral cool greys; the semantic red/green set by Brainstorm are kept
 function C = GetColors()
     persistent Cache;
     if isempty(Cache)
         rgb = @(r,g,b) java.awt.Color(r/255, g/255, b/255);
-        Cache.Surface      = rgb(255, 255, 255);   % Header strips, lists, text fields
+        Cache.Canvas       = rgb(250, 251, 252);   % Window and panel background (almost white)
+        Cache.Surface      = rgb(255, 255, 255);   % Lists, trees, text fields, menu bar
         Cache.Border       = rgb(214, 218, 224);   % 1px frames and separators
-        Cache.BorderStrong = rgb(176, 183, 194);   % Text fields, buttons
+        Cache.BorderStrong = rgb(128, 136, 150);   % Text fields, buttons (3.6:1 on white, 3.4:1 on Canvas)
         Cache.Text         = rgb( 31,  41,  55);   % Primary text (14.7:1 on white)
-        Cache.Accent       = rgb( 13,  82, 204);   % Brainstorm blue (6.8:1 on white, 5.6:1 on panel grey)
+        Cache.TextTitle    = rgb( 55,  65,  81);   % Section titles (10.0:1 on Canvas)
+        Cache.Accent       = rgb( 13,  82, 204);   % Brainstorm blue (6.8:1 on white, 6.6:1 on Canvas)
     end
     C = Cache;
 end
@@ -173,15 +204,25 @@ function v = px(v)
     end
 end
 
-% 1px line border. radius>0: rounded corners (JIDE PartialLineBorder, shipped with Matlab on all
-% platforms); falls back to the standard Swing border when it is not available
-function jBorder = LineBorder(jColor, radius)
+% Rounded line border (radius at 100%). Antialiased org.brainstorm.style.RoundedBorder when available
+% (line scaled with the interface: 1 px at 100%, 2 px at 200%), else JIDE PartialLineBorder (shipped with
+% Matlab on all platforms), else Swing LineBorder (both 1 px). isThin=1: always a 1 px line (no jar border).
+function jBorder = LineBorder(jColor, radius, isThin)
     persistent isJide;
     if isempty(isJide)
         isJide = (exist('com.jidesoft.swing.PartialLineBorder', 'class') == 8);
     end
+    if (nargin < 3)
+        isThin = 0;
+    end
     jBorder = [];
-    if (radius > 0) && isJide
+    if (radius > 0) && HasJarStyle() && ~isThin
+        try
+            jBorder = org.brainstorm.style.RoundedBorder(jColor, radius);
+        catch
+        end
+    end
+    if isempty(jBorder) && (radius > 0) && isJide
         try
             jBorder = com.jidesoft.swing.PartialLineBorder(jColor, 1, true, px(radius));
         catch
@@ -193,6 +234,16 @@ function jBorder = LineBorder(jColor, radius)
     end
 end
 
+% Static method of brainstorm.jar that replaces a UI delegate: called on the Swing event thread
+% (the window may already be painting), when this Matlab version offers javaMethodEDT
+function res = JarEDT(methodName, className, jComp)
+    if exist('javaMethodEDT', 'builtin')
+        res = javaMethodEDT(methodName, className, jComp);
+    else
+        res = javaMethod(methodName, className, jComp);
+    end
+end
+
 function jBorder = EmptyBorder(t, l, b, r)
     jBorder = javax.swing.BorderFactory.createEmptyBorder(px(t), px(l), px(b), px(r));
 end
@@ -201,13 +252,12 @@ function jBorder = Compound(jOuter, jInner)
     jBorder = javax.swing.BorderFactory.createCompoundBorder(jOuter, jInner);
 end
 
+% Rounded frame that keeps exactly the insets of the border it replaces (no layout change)
 % Buttons: the look-and-feel border is a frame + the button margin, and Brainstorm often changes the margin
 % after creating the button (setMargin). So only the frame part is fixed here, and the margin is read live
 % (Swing MarginBorder, as in the look-and-feel border): a later setMargin resizes the button as before.
 function jBorder = FrameKeepInsets(jComp, jOldBorder, jColor, radius)
     jIns = jOldBorder.getBorderInsets(jComp);
-    jLine = LineBorder(jColor, radius);
-    jLin = jLine.getBorderInsets(jComp);
     jMar = [];
     if isa(jComp, 'javax.swing.AbstractButton')
         jMar = jComp.getMargin();
@@ -218,11 +268,28 @@ function jBorder = FrameKeepInsets(jComp, jOldBorder, jColor, radius)
     else
         isLive = 1;
     end
+    jLine = LineBorder(jColor, radius);
+    jLin = jLine.getBorderInsets(jComp);   % Line thickness: 1 px, or scaled with the interface (jar RoundedBorder)
+    % Line thicker than the room it replaces (high interface scaling): 1 px rounded line instead, so the size is kept
+    if (jLin.top + jMar.top > jIns.top) || (jLin.left + jMar.left > jIns.left) || (jLin.bottom + jMar.bottom > jIns.bottom) || (jLin.right + jMar.right > jIns.right)
+        jLine = LineBorder(jColor, radius, 1);
+        jLin = jLine.getBorderInsets(jComp);
+    end
     jFixed = javax.swing.BorderFactory.createEmptyBorder(max(jIns.top-jLin.top-jMar.top,0), max(jIns.left-jLin.left-jMar.left,0), ...
         max(jIns.bottom-jLin.bottom-jMar.bottom,0), max(jIns.right-jLin.right-jMar.right,0));
     jBorder = Compound(jLine, jFixed);
     if isLive
         jBorder = Compound(jBorder, javaObject('javax.swing.plaf.basic.BasicBorders$MarginBorder'));
+    end
+end
+
+% Card: rounded frame filled with a surface color (the component must not be opaque)
+function jBorder = CardBorder(jLine, jFill, radius, pad)
+    if HasJarStyle()
+        p = px(pad) + 1;
+        jBorder = org.brainstorm.style.RoundedBorder(jLine, jFill, radius, 1, java.awt.Insets(p, p, p, p));
+    else
+        jBorder = Compound(LineBorder(jLine, radius), EmptyBorder(pad, pad, pad, pad));
     end
 end
 
@@ -237,6 +304,69 @@ function isDef = IsDefault(jObj)
     isDef = ~isempty(jObj) && isa(jObj, 'javax.swing.plaf.UIResource');
 end
 
+% Background is the look-and-feel panel grey (explicitly copied or default): replace with the canvas
+% color. Any other color (white lists, colored warnings, disabled greys...) is kept.
+function Canvas(jComp)
+    persistent jPanelGrey;
+    if IsAqua()
+        return;
+    end
+    if isempty(jPanelGrey)
+        jPanelGrey = javax.swing.UIManager.getColor('Panel.background');
+    end
+    jBg = jComp.getBackground();
+    if isempty(jBg) || isempty(jPanelGrey)
+        return;
+    end
+    if IsDefault(jBg) || jBg.equals(jPanelGrey)
+        if (jBg.getRGB() == jPanelGrey.getRGB())
+            C = GetColors();
+            jComp.setBackground(C.Canvas);   % Not a UIResource: kept when Brainstorm calls updateUI()
+        end
+    end
+end
+
+
+% Combo box (JGoodies Plastic only, brainstorm.jar style classes): the square dark frame painted by the
+% combo button becomes a rounded frame with a white fill, with exactly the same insets (no size change)
+function ComboFrame(jCombo)
+    if ~HasJarStyle() || ~strcmp(GetPlatform(), 'plastic')
+        return;
+    end
+    C = GetColors();
+    for i = 0:jCombo.getComponentCount()-1
+        jChild = jCombo.getComponent(i);
+        jBorder = jChild.getBorder();
+        if ~isempty(strfind(char(jChild.getClass().getName()), 'ComboBoxButton')) && isa(jBorder, 'javax.swing.border.CompoundBorder') && isempty(jChild.getClientProperty('BstThemeFrame'))
+            jOut = jBorder.getOutsideBorder();
+            jIns = jOut.getBorderInsets(jChild);
+            jBg = jCombo.getBackground();
+            if isempty(jBg) || (jBg.getRGB() == C.Canvas.getRGB()) || IsDefault(jBg)
+                jBg = C.Surface;
+            end
+            % Line: border of the combo button (same insets as its look-and-feel frame)
+            jRound = org.brainstorm.style.RoundedBorder(C.BorderStrong, [], 6, 1, java.awt.Insets(jIns.top, jIns.left, jIns.bottom, jIns.right));
+            jChild.setBorder(Compound(jRound, jBorder.getInsideBorder()));
+            jChild.putClientProperty('BstThemeFrame', java.lang.Boolean.TRUE);
+            jChild.setOpaque(0);
+            % Fill: border of the combo box itself, painted before its children, with zero insets (no size change)
+            if isempty(jCombo.getBorder())
+                jCombo.setBorder(org.brainstorm.style.RoundedBorder([], jBg, 6, 1, java.awt.Insets(0, 0, 0, 0)));
+                jCombo.setOpaque(0);
+            end
+        end
+    end
+end
+
+
+% White buttons. Only the default look-and-feel grey is replaced (colors set by Brainstorm are kept, e.g. the surface
+% color button). Not on Windows and macOS: native buttons, painted by the system.
+function ButtonFill(jComp, C)
+    if ~any(strcmp(GetPlatform(), {'aqua', 'windows'})) && IsDefault(jComp.getBackground())
+        jComp.setBackground(C.Surface);
+    end
+end
+
 
 %% ===== COMPONENT (called from gui_component) =====
 function Component(jComp, compType) %#ok<DEFNU>
@@ -247,22 +377,36 @@ function Component(jComp, compType) %#ok<DEFNU>
     isAqua = IsAqua();
     try
         switch lower(compType)
+            case 'panel'
+                Canvas(jComp);
             case 'button'
                 Flat(jComp);
+                ButtonFill(jComp, C);
                 % Rounded 1px frame, same total insets as the look-and-feel border (no size change)
                 if ~isAqua && IsDefault(jComp.getBorder())
-                    jComp.setBorder(FrameKeepInsets(jComp, jComp.getBorder(), C.BorderStrong, 5));
+                    jComp.setBorder(FrameKeepInsets(jComp, jComp.getBorder(), C.BorderStrong, 6));
                 end
-            case {'toggle', 'combobox', 'toolbarbutton', 'toolbartoggle'}
+            case 'combobox'
                 Flat(jComp);
-            case {'text', 'texttime'}
+                Canvas(jComp);
+                ComboFrame(jComp);
+            case 'toggle'
+                Flat(jComp);
+                ButtonFill(jComp, C);
+                % Same rounded frame as the buttons (no size change)
+                if ~isAqua && IsDefault(jComp.getBorder())
+                    jComp.setBorder(FrameKeepInsets(jComp, jComp.getBorder(), C.BorderStrong, 6));
+                end
+            case {'toolbarbutton', 'toolbartoggle'}
+                Flat(jComp);
+            case {'text', 'texttime', 'textfreq'}
                 % macOS: keep the native rounded field and focus ring
                 if ~isAqua
-                    jComp.setBorder(Compound(LineBorder(C.BorderStrong, 5), EmptyBorder(2, 3, 3, 3)));
+                    jComp.setBorder(Compound(LineBorder(C.BorderStrong, 6), EmptyBorder(2, 3, 3, 3)));
                 end
             case 'spinner'
                 if ~isAqua
-                    jComp.setBorder(LineBorder(C.BorderStrong, 5));
+                    jComp.setBorder(LineBorder(C.BorderStrong, 6));
                 end
             case {'checkbox', 'radio'}
                 jComp.setOpaque(0);
@@ -281,11 +425,11 @@ function Component(jComp, compType) %#ok<DEFNU>
                     jComp.setBorder(EmptyBorder(3, 2, 3, 8));
                 end
             case 'menubar'
-                % Panel toolbars (Record, Scout, iEEG...): white strip with a thin separator line
+                % Panel toolbars (Record, Scout, iEEG...): strip on the window background, thin separator line
                 Flat(jComp);
                 jComp.setOpaque(1);
-                jComp.setBackground(C.Surface);
-                jComp.setBorder(javax.swing.BorderFactory.createMatteBorder(0, 0, 1, 0, C.Border));
+                jComp.setBackground(C.Canvas);
+                jComp.setBorder(Compound(javax.swing.BorderFactory.createMatteBorder(0, 0, 1, 0, C.Border), EmptyBorder(0, 2, 0, 2)));
         end
     catch
         % Styling must never break the interface
@@ -294,7 +438,7 @@ end
 
 
 %% ===== TITLED BORDER (called from java_scaled) =====
-% Section frame: 1px soft line, bold accent title. Remains a javax.swing.border.TitledBorder
+% Section frame: 1px soft rounded line, bold dark title. Remains a javax.swing.border.TitledBorder
 % (setTitle is used on it). Disabled sections keep a grey title (painted by Swing).
 function jBorder = TitledBorder(jBorder) %#ok<DEFNU>
     if ~IsEnabled() || ~isa(jBorder, 'javax.swing.border.TitledBorder')
@@ -303,7 +447,7 @@ function jBorder = TitledBorder(jBorder) %#ok<DEFNU>
     C = GetColors();
     try
         jBorder.setBorder(LineBorder(C.Border, 8));
-        jBorder.setTitleColor(C.Accent);
+        jBorder.setTitleColor(C.TextTitle);
         jFont = jBorder.getTitleFont();
         if ~isempty(jFont)
             jBorder.setTitleFont(java.awt.Font(jFont.getName(), java.awt.Font.BOLD, jFont.getSize()));
@@ -313,29 +457,50 @@ function jBorder = TitledBorder(jBorder) %#ok<DEFNU>
 end
 
 
-%% ===== TABBED PANE: FLAT TABS =====
-% JGoodies Plastic options (Matlab on Linux); ignored by the other look and feels.
+%% ===== TABBED PANE =====
+% brainstorm.jar with BstTabbedPaneUI: segmented tabs (rounded track, white pill on the selected tab),
+% only on cross-platform looks (the jar keeps the native tabs on Windows and macOS).
+% Otherwise: JGoodies Plastic options (flat embedded tabs) + accent underline labels (TabSelection).
 function TabbedPane(jTab)
     if isempty(jTab) || ~IsEnabled()
         return;
     end
     try
+        Canvas(jTab);
         jTab.putClientProperty('jgoodies.embeddedTabs', java.lang.Boolean.TRUE);
         jTab.putClientProperty('Plastic.is3D', java.lang.Boolean.FALSE);
     catch
     end
+    if HasJarTabs() && ~IsAqua() && ~strcmp(GetPlatform(), 'windows')
+        try
+            isOk = JarEDT('install', 'org.brainstorm.style.BstTabbedPaneUI', jTab);
+            if isOk
+                return;
+            end
+        catch
+        end
+    end
     TabSelection(jTab);
+end
+
+function isSeg = IsSegmented(jTab)
+    isSeg = 0;
+    try
+        isSeg = HasJarTabs() && org.brainstorm.style.BstTabbedPaneUI.isInstalled(jTab);
+    catch
+    end
 end
 
 
 %% ===== TAB SELECTION: ACCENT UNDERLINE =====
+% (Fallback when the segmented tabs are not available.)
 % Each tab title is displayed by a label that mirrors the tab (same title, icon and state), with an
 % accent underline on the selected tab. The tab titles themselves are not modified (used as keys).
 % The title painted by the look and feel is made transparent; a color set on purpose on a tab
 % (SetToolTabColor, e.g. red "Filter" tab when a filter is active) is kept and shown by the label.
 function TabSelection(jTab)
-    % macOS: the native selected tab is already clear
-    if isempty(jTab) || ~IsEnabled() || IsAqua()
+    % macOS: the native selected tab is already clear. Segmented tabs: painted by the jar
+    if isempty(jTab) || ~IsEnabled() || IsAqua() || IsSegmented(jTab)
         return;
     end
     C = GetColors();
@@ -409,12 +574,17 @@ function SplitPane(jSplit)
         return;
     end
     try
+        Canvas(jSplit);
         if IsDefault(jSplit.getBorder())
             jSplit.setBorder([]);
         end
         jUI = jSplit.getUI();
-        if ismethod(jUI, 'getDivider') && IsDefault(jUI.getDivider().getBorder())
-            jUI.getDivider().setBorder(javax.swing.BorderFactory.createEmptyBorder());
+        if ismethod(jUI, 'getDivider')
+            jDiv = jUI.getDivider();
+            if IsDefault(jDiv.getBorder())
+                jDiv.setBorder(javax.swing.BorderFactory.createEmptyBorder());
+            end
+            Canvas(jDiv);
         end
     catch
     end
@@ -427,10 +597,20 @@ function MainWindow(jFrame, jMenuBar, jTabTools, jTabProcess, jSplitV, jSplitH) 
         return;
     end
     C = GetColors();
+    isAqua = IsAqua();
+    HasJarStyle();   % Shares the interface scaling with the jar
+    % Window background
+    try
+        if ~isAqua
+            jFrame.getContentPane().setBackground(C.Canvas);
+            jFrame.getRootPane().setBackground(C.Canvas);
+        end
+    catch
+    end
     % Menu bar: white strip with a separator line (Brainstorm only removes the look-and-feel border
     % of the menu bar, in CreateWindow; the separator is part of the theme)
     try
-        if ~isempty(jMenuBar) && ~IsAqua()
+        if ~isempty(jMenuBar) && ~isAqua
             Flat(jMenuBar);
             jMenuBar.setOpaque(1);
             jMenuBar.setBackground(C.Surface);
@@ -438,19 +618,49 @@ function MainWindow(jFrame, jMenuBar, jTabTools, jTabProcess, jSplitV, jSplitH) 
         end
     catch
     end
-    % Database explorer header (protocol list + view modes): white strip with a separator line
+    % Margin between the window edges and the three areas (explorer, tools, process)
+    try
+        if ~isAqua
+            if ~isempty(jSplitH) && isequal(jFrame.getContentPane(), jSplitH.getParent())
+                jSplitH.setBorder(EmptyBorder(6, 6, 6, 6));
+            elseif ~isempty(jSplitV)
+                jSplitV.setBorder(EmptyBorder(6, 6, 6, 6));
+            end
+        end
+    catch
+    end
+    % Database explorer: one white card (rounded frame) holding the header (protocol list + view
+    % modes) and the tree. Replaces the empty etched frame; the tree's own frame is removed (no double line)
     try
         jPanelExplorer = jSplitV.getLeftComponent();
         jHeader = jPanelExplorer.getLayout().getLayoutComponent(java.awt.BorderLayout.NORTH);
+        if isa(jPanelExplorer.getBorder(), 'javax.swing.border.TitledBorder') && isempty(char(jPanelExplorer.getBorder().getTitle()))
+            jPanelExplorer.setOpaque(0);
+            jPanelExplorer.setBorder(CardBorder(C.Border, C.Surface, 8, 2));
+            jPanelExplorer.putClientProperty('BstThemeCard', java.lang.Boolean.TRUE);
+        end
         if ~isempty(jHeader)
-            jHeader.setOpaque(1);
-            jHeader.setBackground(C.Surface);
-            jHeader.setBorder(Compound(javax.swing.BorderFactory.createMatteBorder(0, 0, 1, 0, C.Border), EmptyBorder(2, 2, 1, 2)));
+            jHeader.setOpaque(0);
+            jHeader.setBorder(Compound(javax.swing.BorderFactory.createMatteBorder(0, 0, 1, 0, C.Border), EmptyBorder(1, 1, 2, 1)));
             for i = 0:jHeader.getComponentCount()-1
                 jChild = jHeader.getComponent(i);
                 if isa(jChild, 'javax.swing.JComboBox')
                     jChild.setBackground(C.Surface);
+                    ComboFrame(jChild);
                 end
+            end
+        end
+    catch
+    end
+    % Time / frequency panels above the tools: rounded frames, same insets as the etched frames
+    try
+        jTopRight = jSplitV.getRightComponent();
+        jTop = jTopRight.getLayout().getLayoutComponent(java.awt.BorderLayout.NORTH);
+        for i = 0:jTop.getComponentCount()-1
+            jChild = jTop.getComponent(i);
+            jBorder = jChild.getBorder();
+            if isa(jBorder, 'javax.swing.border.TitledBorder') && isempty(char(jBorder.getTitle()))
+                jChild.setBorder(FrameKeepInsets(jChild, jBorder, C.Border, 8));
             end
         end
     catch
@@ -464,12 +674,13 @@ end
 
 
 %% ===== PANEL TREE (called from gui_show) =====
-% Light pass over a panel: scroll pane frames, tree rows, tabbed panes, split panes.
+% Light pass over a panel: backgrounds, scroll pane frames, tree rows, tabbed panes, split panes.
 % Only look-and-feel defaults are replaced: borders and colors set by Brainstorm are kept.
 function Panel(jRoot)
     if isempty(jRoot) || ~IsEnabled()
         return;
     end
+    HasJarStyle();
     StylePanelTree(jRoot, GetColors(), 0);
 end
 
@@ -491,6 +702,29 @@ function LabelGap(jComp)
 end
 
 
+% Component placed inside a card (an ancestor flagged by MainWindow, at most 8 levels up)
+function isCard = InCard(jComp)
+    isCard = 0;
+    jPar = jComp.getParent();
+    for k = 1:8
+        if isempty(jPar)
+            return;
+        end
+        if isa(jPar, 'javax.swing.JComponent') && ~isempty(jPar.getClientProperty('BstThemeCard'))
+            isCard = 1;
+            return;
+        end
+        jPar = jPar.getParent();
+    end
+end
+
+
+% Text field that is the editor of a spinner or a combo box (the frame belongs to its parent)
+function isEd = IsEditor(jComp)
+    isEd = ~isempty(javax.swing.SwingUtilities.getAncestorOfClass(java.lang.Class.forName('javax.swing.JSpinner'), jComp)) || ...
+           ~isempty(javax.swing.SwingUtilities.getAncestorOfClass(java.lang.Class.forName('javax.swing.JComboBox'), jComp));
+end
+
 function StylePanelTree(jComp, C, depth)
     if isempty(jComp) || (depth > 40)
         return;
@@ -501,9 +735,22 @@ function StylePanelTree(jComp, C, depth)
             return;
         end
         if isa(jComp, 'javax.swing.JScrollPane')
-            if IsDefault(jComp.getBorder())
-                jComp.setBorder(LineBorder(C.Border, 5));
+            if InCard(jComp)
+                % Inside a card (database explorer): the card is the frame. The frame of the scroll pane is
+                % replaced by an empty border with the same insets (no double line, no layout change)
+                jBorder = jComp.getBorder();
+                if ~isempty(jBorder) && ~strcmp(char(jBorder.getClass().getName()), 'javax.swing.border.EmptyBorder')
+                    jIns = jBorder.getBorderInsets(jComp);
+                    jComp.setBorder(javax.swing.BorderFactory.createEmptyBorder(jIns.top, jIns.left, jIns.bottom, jIns.right));
+                end
+                jComp.setOpaque(0);
+                jComp.getViewport().setOpaque(1);
+            elseif IsDefault(jComp.getBorder())
+                % Rounded frame (lists, text areas, tables): antialiased with brainstorm.jar
+                jComp.setBorder(LineBorder(C.Border, 6));
             end
+            Canvas(jComp);
+            Canvas(jComp.getViewport());
             Flat(jComp.getVerticalScrollBar());
             Flat(jComp.getHorizontalScrollBar());
         elseif isa(jComp, 'javax.swing.JTree')
@@ -513,15 +760,25 @@ function StylePanelTree(jComp, C, depth)
             end
         elseif isa(jComp, 'javax.swing.JRadioButton') || isa(jComp, 'javax.swing.JCheckBox')
             LabelGap(jComp);
+            Canvas(jComp);
         elseif isa(jComp, 'javax.swing.JSlider')
             % Room for the thumb at its minimum position, so it does not touch the label on its left
             if isempty(jComp.getBorder()) || IsDefault(jComp.getBorder())
                 jComp.setBorder(EmptyBorder(0, 4, 0, 0));
             end
+            Canvas(jComp);
         elseif isa(jComp, 'javax.swing.JTabbedPane')
             TabbedPane(jComp);
         elseif isa(jComp, 'javax.swing.JSplitPane')
             SplitPane(jComp);
+        elseif isa(jComp, 'javax.swing.JPanel') || isa(jComp, 'javax.swing.JToolBar') || isa(jComp, 'javax.swing.JRootPane') || isa(jComp, 'javax.swing.JLayeredPane')
+            Canvas(jComp);
+        elseif isa(jComp, 'javax.swing.JComboBox')
+            Canvas(jComp);
+            ComboFrame(jComp);
+        elseif isa(jComp, 'javax.swing.JTextField') && ~IsAqua() && IsDefault(jComp.getBorder()) && ~IsEditor(jComp)
+            % Text fields created directly in Java (not with gui_component): same rounded frame, same size
+            jComp.setBorder(FrameKeepInsets(jComp, jComp.getBorder(), C.BorderStrong, 6));
         end
     catch
     end
