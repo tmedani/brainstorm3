@@ -1,0 +1,3 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" shape-rendering="geometricPrecision">
+<circle cx="8" cy="8" r="5.5" fill="#2E9E4F" stroke="#1D6E36" stroke-width="1"/><path d="M12 4 L4 12 A5.5 5.5 0 0 0 12 4 Z" fill="#D93C3C" /><circle cx="8" cy="8" r="5.5" fill="none" stroke="#3B4859" stroke-width="1"/><polyline points="12,4 4,12" fill="none" stroke="#3B4859" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

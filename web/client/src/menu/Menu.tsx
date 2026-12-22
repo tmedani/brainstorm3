@@ -1,0 +1,263 @@
+// This file is part of the Brainstorm software: https://neuroimage.usc.edu/brainstorm
+// Copyright (c) University of Southern California & McGill University
+// Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
+// Authors: Takfarinas Medani, 2026
+
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { call } from '../api/connection';
+import { toList } from '../api/decode';
+import type { Colormap, MenuItem } from '../api/types';
+import { toGradient } from '../figures/colors';
+import { runMenu } from '../state/actions';
+import { hasIcon, Icon } from '../text/Icon';
+import { Label } from '../text/Label';
+import { plainText } from '../text/parse_label';
+
+export interface Place {
+  x: number;
+  y: number;
+  /** Submenu: other side of the parent, if there is no space on the right */
+  xOther?: number;
+}
+
+interface MenuProps {
+  items: MenuItem[] | Promise<MenuItem[]>;
+  place: Place;
+  onClose: () => void;
+  /** Left arrow in a submenu, or in the menu bar */
+  onLeft?: () => void;
+  onRight?: () => void;
+  isSubmenu?: boolean;
+}
+
+const isActive = (item: MenuItem) => item.kind !== 'separator' && item.enabled !== false;
+const getText = (item: MenuItem) => (/^\s*<html>/i.test(item.text ?? '') ? <Label text={item.text!} /> : item.text);
+
+/** Popup menu: same items as in the desktop version, they are described by MATLAB. */
+export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu = false }: MenuProps) {
+  const [items, setItems] = useState<MenuItem[] | null>(Array.isArray(source) ? source : null);
+  const [error, setError] = useState('');
+  const [current, setCurrent] = useState(-1);
+  const [submenu, setSubmenu] = useState<{ index: number; place: Place; items: MenuItem[] | Promise<MenuItem[]> } | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  const timer = useRef(0);
+
+  useEffect(() => {
+    if (Array.isArray(source)) return;
+    let isOpen = true;
+    source.then((list) => isOpen && setItems(list), (err: Error) => isOpen && setError(err.message));
+    return () => {
+      isOpen = false;
+    };
+  }, [source]);
+
+  // Keep the menu inside the page
+  useLayoutEffect(() => {
+    const element = ref.current!;
+    const { offsetWidth: width, offsetHeight: height } = element;
+    let { x, y } = place;
+    if (x + width > innerWidth - 4) x = place.xOther !== undefined ? Math.max(4, place.xOther - width) : Math.max(4, innerWidth - width - 4);
+    if (y + height > innerHeight - 4) y = Math.max(4, innerHeight - height - 4);
+    element.style.left = `${x}px`;
+    element.style.top = `${y}px`;
+  }, [place, items, error]);
+
+  useEffect(() => ref.current?.focus({ preventScroll: true }), []);
+
+  // Click outside of the menu, or window without focus
+  useEffect(() => {
+    if (isSubmenu) return;
+    const close = (e: Event) => {
+      if (!(e.target instanceof Element && e.target.closest('.menu, .menubar-button'))) onClose();
+    };
+    addEventListener('pointerdown', close, true);
+    addEventListener('blur', onClose);
+    addEventListener('resize', onClose);
+    return () => {
+      removeEventListener('pointerdown', close, true);
+      removeEventListener('blur', onClose);
+      removeEventListener('resize', onClose);
+    };
+  }, [isSubmenu, onClose]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const openSubmenu = (index: number) => {
+    const item = items![index]!;
+    if (item.kind !== 'menu' || item.enabled === false || submenu?.index === index) return;
+    const box = ref.current!.querySelectorAll<HTMLElement>(':scope > [data-index]')[index]!.getBoundingClientRect();
+    const list = item.load?.() ?? item.items ?? call<{ items: MenuItem[] }>('menu.open', { id: item.id }).then((r) => toList(r.items));
+    setSubmenu({ index, place: { x: box.right - 3, y: box.top - 5, xOther: box.left + 3 }, items: list });
+  };
+
+  const select = (index: number) => {
+    const item = items![index]!;
+    if (!isActive(item)) return;
+    if (item.kind === 'menu') {
+      openSubmenu(index);
+      return;
+    }
+    if (item.kind === 'spinner') return;
+    onClose();
+    if (item.run) item.run();
+    else void runMenu(item.id!);
+  };
+
+  const hover = (index: number) => {
+    setCurrent(index);
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      if (items![index]?.kind === 'menu') openSubmenu(index);
+      else setSubmenu(null);
+    }, 120);
+  };
+
+  const move = (step: number) => {
+    if (!items || !items.some(isActive)) return;
+    let i = current;
+    do i = (i + step + items.length) % items.length; while (!isActive(items[i]!));
+    setCurrent(i);
+    setSubmenu(null);
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    e.stopPropagation();
+    if (e.target instanceof HTMLInputElement && !['Escape', 'Tab'].includes(e.key)) return;
+    switch (e.key) {
+      case 'ArrowDown': move(1); break;
+      case 'ArrowUp': move(current < 0 ? 0 : -1); break;
+      case 'Home': setCurrent(-1); queueMicrotask(() => setCurrent(items?.findIndex(isActive) ?? -1)); break;
+      case 'ArrowRight':
+        if (items?.[current]?.kind === 'menu') openSubmenu(current);
+        else onRight?.();
+        break;
+      case 'ArrowLeft': onLeft?.(); break;
+      case 'Enter':
+      case ' ': if (current >= 0) select(current); break;
+      case 'Escape': if (isSubmenu) onLeft?.(); else onClose(); break;
+      case 'Tab': onClose(); break;
+      default: {
+        // First letter of an item
+        if (e.key.length !== 1 || e.ctrlKey || e.metaKey || !items) return;
+        const isMatch = (item: MenuItem) => isActive(item) && plainText(item.text ?? '').toLowerCase().startsWith(e.key.toLowerCase());
+        const next = [...items.keys()].map((k) => (current + 1 + k + items.length) % items.length).find((k) => isMatch(items[k]!));
+        if (next !== undefined) setCurrent(next);
+        break;
+      }
+    }
+    e.preventDefault();
+  };
+
+  return createPortal(
+    <>
+      <div className="menu" role="menu" tabIndex={-1} ref={ref} onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()}>
+        {error && <div className="menu-note">{error}</div>}
+        {!items && !error && <div className="menu-note"><span className="spinner" />Reading the menu…</div>}
+        {items?.length === 0 && <div className="menu-note">No action for this selection</div>}
+        {items?.map((item, i) => (
+          <MenuRow key={i} item={item} index={i} isCurrent={current === i || submenu?.index === i} onHover={() => hover(i)} onSelect={() => select(i)} onClose={onClose} />
+        ))}
+      </div>
+      {submenu && (
+        <Menu
+          key={submenu.index}
+          items={submenu.items}
+          place={submenu.place}
+          onClose={onClose}
+          onLeft={() => {
+            setSubmenu(null);
+            ref.current?.focus({ preventScroll: true });
+          }}
+          isSubmenu
+        />
+      )}
+    </>,
+    document.body,
+  );
+}
+
+interface RowProps {
+  item: MenuItem;
+  index: number;
+  isCurrent: boolean;
+  onHover: () => void;
+  onSelect: () => void;
+  onClose: () => void;
+}
+
+function MenuRow({ item, index, isCurrent, onHover, onSelect, onClose }: RowProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (isCurrent) ref.current?.scrollIntoView({ block: 'nearest' });
+  }, [isCurrent]);
+  if (item.kind === 'separator') return <div className="menu-separator" role="separator" data-index={index} />;
+  if (item.kind === 'spinner') return <SpinnerRow item={item} index={index} onClose={onClose} />;
+  const isDisabled = item.enabled === false;
+  let mark: ReactNode = null;
+  if (item.kind === 'check') mark = <span className={`menu-check${item.isRadio ? ' is-radio' : ''}${item.checked ? ' is-checked' : ''}`} />;
+  return (
+    <div
+      ref={ref}
+      className={`menu-item${isCurrent ? ' is-current' : ''}`}
+      role={item.kind === 'check' ? (item.isRadio ? 'menuitemradio' : 'menuitemcheckbox') : 'menuitem'}
+      aria-checked={item.kind === 'check' ? item.checked : undefined}
+      aria-haspopup={item.kind === 'menu' || undefined}
+      aria-disabled={isDisabled || undefined}
+      data-index={index}
+      title={item.tooltip ? plainText(item.tooltip) : undefined}
+      onPointerEnter={onHover}
+      onClick={onSelect}
+    >
+      <span className="menu-mark">{mark}</span>
+      <span className="menu-icon">
+        {item.icon && hasIcon(item.icon) ? <Icon name={item.icon} />
+          : item.icon?.startsWith('iconColormap') ? <ColormapIcon name={item.icon} text={item.text ?? ''} /> : null}
+      </span>
+      <span className="menu-text" style={item.color ? { color: `rgb(${item.color.join(' ')})` } : undefined}>{getText(item)}</span>
+      <span className="menu-end">{item.kind === 'menu' ? <span className="menu-arrow" /> : item.shortcut}</span>
+    </div>
+  );
+}
+
+/** Contrast and brightness of a colormap. */
+function SpinnerRow({ item, index, onClose }: { item: MenuItem; index: number; onClose: () => void }) {
+  const [value, setValue] = useState(String(item.value ?? 0));
+  const send = (text: string) => {
+    const number = Number(text);
+    if (text.trim() !== '' && Number.isFinite(number) && number !== item.value) void runMenu(item.id!, number);
+  };
+  return (
+    <label className="menu-item menu-spinner" data-index={index}>
+      <span className="menu-mark" />
+      <span className="menu-icon" />
+      <span className="menu-text">{item.text?.trim()}</span>
+      <input
+        type="number" min={item.min} max={item.max} step={item.step} value={value}
+        onChange={(e) => {
+          setValue(e.target.value);
+          send(e.target.value);
+        }}
+        onKeyDown={(e) => e.key === 'Enter' && onClose()}
+      />
+    </label>
+  );
+}
+
+// ===== COLORMAPS =====
+// Main colors of the colormaps, from the lowest to the highest value: small pictures of the menus
+const SWATCHES: Record<string, string> = {
+  anatomy: '#000,#fff', recordings: '#00f,#0ff,#ff0,#f00', sources: '#000,#a00,#fa0,#ff8', stat: '#00f,#fff,#f00', time: '#000,#08f,#fff',
+  hot: '#000,#e00,#fc0,#fff', hot2: '#000,#900,#e80,#ff9', bone: '#000,#557,#9bb,#fff', gray: '#000,#fff', grey: '#000,#fff', pink: '#311,#c88,#dc9,#fff',
+  copper: '#000,#c85,#fc8', cool: '#0ff,#f0f', parula: '#352a87,#0f7,#f9fb0e', magma: '#000004,#721f81,#f1605d,#fcfdbf', viridis: '#440154,#21918c,#fde725',
+  viridis2: '#440154,#21918c,#fde725', royal_gramma: '#0b0f9c,#b1f,#fa4,#ff8', royalgramma: '#0b0f9c,#b1f,#fa4,#ff8', nihfire: '#000,#408,#e30,#fd0,#fff',
+  nih_fire: '#000,#408,#e30,#fd0,#fff', jet: '#008,#00f,#0ff,#ff0,#f00,#800', hsv: '#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00', rbw: '#00f,#fff,#f00',
+  turbo: '#30123b,#28bbec,#a2fc3c,#fb8022,#7a0403', ge: '#000,#08a,#c0c,#fa0,#fff', tpac: '#00c,#0cc,#cc0,#c00', tbar: '#00c,#0cc,#cc0,#c00',
+};
+
+function ColormapIcon({ name, text }: { name: string; text: string }) {
+  const key = name.slice('iconColormap'.length).toLowerCase();
+  const colors = SWATCHES[key] ?? SWATCHES[text.toLowerCase()] ?? Object.entries(SWATCHES).find(([k]) => key.startsWith(k))?.[1] ?? '#888,#ddd';
+  return <span className="menu-swatch" style={{ background: `linear-gradient(to right, ${colors})` }} />;
+}
+
+export const ColormapSwatch = ({ map }: { map: Colormap }) => <span className="menu-swatch" style={{ background: toGradient(map) }} />;

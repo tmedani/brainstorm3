@@ -95,7 +95,7 @@ export class Matlab extends EventEmitter {
     delete env.DISPLAY;
     if (home) env.BST_WEB_HOME = home;
     // -nojvm: the page replaces all the Java windows
-    return spawn(matlab, ['-nojvm', '-nosplash', '-batch', code], {
+    return spawn(matlab, ['-nojvm', '-batch', code], {
       cwd: path.dirname(brainstormDir),
       env,
       stdio: ['ignore', 'pipe', 'pipe'],

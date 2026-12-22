@@ -1,0 +1,269 @@
+// This file is part of the Brainstorm software: https://neuroimage.usc.edu/brainstorm
+// Copyright (c) University of Southern California & McGill University
+// Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
+// Authors: Takfarinas Medani, 2026
+
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import { call } from '../api/connection';
+import { toList } from '../api/decode';
+import type { ExplorerMode, MenuItem } from '../api/types';
+import { Menu, type Place } from '../menu/Menu';
+import { openNode, renameNode, run, selectNodes, setMode, setNodeOpen, setProtocol } from '../state/actions';
+import { getState, setState, useStore } from '../state/store';
+import { Icon } from '../text/Icon';
+import { canRename, getNodeIcon, getNodeStyle, getRows, restrictSelection, type TreeNode, type TreeRow } from './model';
+
+export const ROW_HEIGHT = 22;
+export const DRAG_TYPE = 'application/x-brainstorm-nodes';
+
+const MODES: { mode: ExplorerMode; icon: string; title: string }[] = [
+  { mode: 'Subjects', icon: 'iconSubjectDB', title: 'Anatomy' },
+  { mode: 'StudiesSubj', icon: 'iconStudyDBSubj', title: 'Functional data (sorted by subjects)' },
+  { mode: 'StudiesCond', icon: 'iconStudyDBCond', title: 'Functional data (sorted by conditions)' },
+];
+
+export function Explorer() {
+  const protocols = useStore((s) => s.protocols);
+  const iProtocol = useStore((s) => s.iProtocol);
+  const mode = useStore((s) => s.mode);
+  return (
+    <section className="explorer" aria-label="Database explorer">
+      <select className="protocol-list" aria-label="Protocol" value={iProtocol} onChange={(e) => void setProtocol(Number(e.target.value))}>
+        {protocols.length === 0 && <option value={0}>No protocol</option>}
+        {protocols.map((p) => <option key={p.index} value={p.index}>{p.name}</option>)}
+      </select>
+      <div className="explorer-tools">
+        {MODES.map((m) => (
+          <button key={m.mode} type="button" className="tool-button is-toggle" aria-pressed={mode === m.mode} title={m.title} aria-label={m.title} onClick={() => void setMode(m.mode)}>
+            <Icon name={m.icon} />
+          </button>
+        ))}
+        <span className="spacer" />
+        <button type="button" className="tool-button" disabled title="Search the database: not available in the browser yet"><Icon name="iconZoom" /></button>
+      </div>
+      <TreeView />
+    </section>
+  );
+}
+
+function TreeView() {
+  const tree = useStore((s) => s.tree);
+  const opened = useStore((s) => s.opened);
+  const selection = useStore((s) => s.selection);
+  const editing = useStore((s) => s.editing);
+  const rows = useMemo(() => getRows(tree, opened), [tree, opened]);
+  const selected = useMemo(() => new Set(selection), [selection]);
+  const box = useRef<HTMLDivElement>(null);
+  const anchor = useRef<string | null>(null);
+  const [view, setView] = useState({ top: 0, height: 600 });
+  const [menu, setMenu] = useState<{ place: Place; items: Promise<MenuItem[]> } | null>(null);
+  const closeMenu = useCallback(() => {
+    setMenu(null);
+    box.current?.focus({ preventScroll: true });
+  }, []);
+  const cursor = selection.at(-1);
+  const iCursor = rows.findIndex((r) => r.node.id === cursor);
+
+  useLayoutEffect(() => {
+    const element = box.current!;
+    const observer = new ResizeObserver(() => setView({ top: element.scrollTop, height: element.clientHeight }));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  // Keep the selected node visible
+  useEffect(() => {
+    const element = box.current!;
+    if (iCursor < 0) return;
+    const top = iCursor * ROW_HEIGHT;
+    if (top < element.scrollTop) element.scrollTop = top;
+    else if (top + ROW_HEIGHT > element.scrollTop + element.clientHeight) element.scrollTop = top + ROW_HEIGHT - element.clientHeight;
+  }, [iCursor, cursor]);
+
+  const click = (e: MouseEvent, node: TreeNode) => {
+    box.current?.focus({ preventScroll: true });
+    if (e.shiftKey && anchor.current) {
+      const i1 = rows.findIndex((r) => r.node.id === anchor.current);
+      const i2 = rows.findIndex((r) => r.node === node);
+      const range = rows.slice(Math.min(i1, i2), Math.max(i1, i2) + 1).map((r) => r.node);
+      // The cursor stays on the last node
+      selectNodes(restrictSelection(i1 <= i2 ? range : range.reverse(), node).map((n) => n.id));
+      return;
+    }
+    anchor.current = node.id;
+    if (e.ctrlKey || e.metaKey) {
+      const nodes = selection.filter((id) => id !== node.id).map((id) => tree.nodes.get(id)!);
+      selectNodes(selected.has(node.id) ? nodes.map((n) => n.id) : restrictSelection([...nodes, node], node).map((n) => n.id));
+      return;
+    }
+    if (selection.length !== 1 || cursor !== node.id) selectNodes([node.id]);
+  };
+
+  const showMenu = (ids: string[], place: Place) =>
+    setMenu({ place, items: call<{ items: MenuItem[] }>('menu.tree', { ids }).then((r) => toList(r.items)) });
+
+  const openMenu = (e: MouseEvent, node: TreeNode) => {
+    e.preventDefault();
+    if (node.type === 'loading') return;
+    let ids = selection;
+    if (!selected.has(node.id)) {
+      ids = [node.id];
+      anchor.current = node.id;
+      setState({ selection: ids });
+    }
+    showMenu(ids, { x: e.clientX, y: e.clientY });
+  };
+
+  const moveCursor = (i: number) => {
+    const row = rows[Math.max(0, Math.min(rows.length - 1, i))];
+    if (!row) return;
+    anchor.current = row.node.id;
+    selectNodes([row.node.id]);
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.target !== box.current) return;
+    const row = rows[iCursor];
+    const isControl = e.ctrlKey || e.metaKey;
+    const page = Math.max(1, Math.floor(view.height / ROW_HEIGHT) - 1);
+    switch (isControl ? `Ctrl+${e.key.toLowerCase()}` : e.key) {
+      case 'ArrowDown': moveCursor(iCursor + 1); break;
+      case 'ArrowUp': moveCursor(iCursor < 0 ? 0 : iCursor - 1); break;
+      case 'PageDown': moveCursor(iCursor + page); break;
+      case 'PageUp': moveCursor(iCursor - page); break;
+      case 'Home': moveCursor(0); break;
+      case 'End': moveCursor(rows.length - 1); break;
+      case 'ArrowRight':
+        if (row?.hasChildren && !row.isOpen) setNodeOpen(row.node.id, true);
+        else if (row?.isOpen) moveCursor(iCursor + 1);
+        break;
+      case 'ArrowLeft':
+        if (row?.isOpen) setNodeOpen(row.node.id, false);
+        else if (row?.node.parent) moveCursor(rows.findIndex((r) => r.node === row.node.parent));
+        break;
+      case 'Enter':
+      case ' ': if (selection[0]) openNode(selection[0]); break;
+      case 'F2': if (row && canRename(row.node)) setState({ editing: row.node.id }); break;
+      case 'F5': void run(call('tree.refresh'), 'Database explorer'); break;
+      case 'Delete':
+      case 'Backspace': if (selection.length > 0) void run(call('tree.delete', { ids: selection }), 'Delete'); break;
+      case 'Ctrl+c': if (selection.length > 0) void run(call('tree.copy', { ids: selection }), 'Copy'); break;
+      case 'Ctrl+x': if (selection.length > 0) void run(call('tree.cut', { ids: selection }), 'Cut'); break;
+      case 'Ctrl+v': if (selection.length > 0) void run(call('tree.paste', { ids: selection }), 'Paste'); break;
+      case 'ContextMenu':
+        if (row) {
+          const { left, top } = box.current!.getBoundingClientRect();
+          showMenu(selection, { x: left + 40, y: top + (iCursor + 1) * ROW_HEIGHT - view.top });
+        }
+        break;
+      default: return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  const onDragStart = (e: DragEvent, node: TreeNode) => {
+    const ids = selected.has(node.id) ? selection : [node.id];
+    if (!selected.has(node.id)) setState({ selection: ids });
+    e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(ids));
+    e.dataTransfer.effectAllowed = 'copy';
+  };
+
+  const first = Math.max(0, Math.floor(view.top / ROW_HEIGHT) - 10);
+  const last = Math.min(rows.length, Math.ceil((view.top + view.height) / ROW_HEIGHT) + 10);
+  return (
+    <div
+      className="tree" role="tree" aria-label="Files of the protocol" aria-multiselectable="true" tabIndex={0} ref={box}
+      aria-activedescendant={iCursor >= first && iCursor < last ? `node-${iCursor}` : undefined}
+      onKeyDown={onKeyDown}
+      onScroll={(e) => setView({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {rows.length === 0 && <p className="tree-empty">This database is empty. The creation of a protocol is not available in the browser yet: create it with the desktop version.</p>}
+      <div style={{ height: rows.length * ROW_HEIGHT, position: 'relative' }}>
+        {rows.slice(first, last).map((row, i) => (
+          <Row
+            key={row.node.id} row={row} index={first + i} isSelected={selected.has(row.node.id)} isEditing={editing === row.node.id}
+            onClick={click} onMenu={openMenu} onDragStart={onDragStart}
+          />
+        ))}
+      </div>
+      {menu && <Menu items={menu.items} place={menu.place} onClose={closeMenu} />}
+    </div>
+  );
+}
+
+interface RowProps {
+  row: TreeRow;
+  index: number;
+  isSelected: boolean;
+  isEditing: boolean;
+  onClick: (e: MouseEvent, node: TreeNode) => void;
+  onMenu: (e: MouseEvent, node: TreeNode) => void;
+  onDragStart: (e: DragEvent, node: TreeNode) => void;
+}
+
+const INDENT = 20;
+
+function Row({ row, index, isSelected, isEditing, onClick, onMenu, onDragStart }: RowProps) {
+  const { node, depth, hasChildren, isOpen, isLast, lines } = row;
+  const icon = getNodeIcon(node, isOpen);
+  const style = getNodeStyle(node);
+  const left = depth * INDENT;
+  return (
+    <div
+      id={`node-${index}`} className={`tree-row${isSelected ? ' is-selected' : ''}`} style={{ top: index * ROW_HEIGHT }}
+      role="treeitem" aria-level={depth + 1} aria-selected={isSelected} aria-expanded={hasChildren ? isOpen : undefined}
+      draggable={!isEditing && node.type !== 'loading'}
+      onDragStart={(e) => onDragStart(e, node)}
+      onClick={(e) => onClick(e, node)}
+      onDoubleClick={() => !isEditing && openNode(node.id)}
+      onContextMenu={(e) => onMenu(e, node)}
+    >
+      {lines.map((isLine, i) => isLine && <span key={i} className="tree-line" style={{ left: (i + 1) * INDENT - 9 }} />)}
+      {depth > 0 && <span className={`tree-line is-branch${isLast ? ' is-last' : ''}`} style={{ left: left - 9 }} />}
+      {hasChildren && depth > 0 && (
+        <button
+          type="button" className={`tree-arrow${isOpen ? ' is-open' : ''}`} style={{ left: left - 16 }} tabIndex={-1} aria-hidden="true"
+          onClick={(e) => {
+            e.stopPropagation();
+            setNodeOpen(node.id, !isOpen);
+          }}
+          onDoubleClick={(e) => e.stopPropagation()}
+        />
+      )}
+      <span className="tree-content" style={{ marginLeft: left + 4 }}>
+        {icon && <span className="tree-icon"><Icon name={icon} />{node.isBad && <span className="tree-bad"><Icon name="iconModifBad" /></span>}</span>}
+        {isEditing ? <NameEditor node={node} /> : (
+          <span className={`tree-name${style.isItalic ? ' is-italic' : ''}${style.isUnderlined ? ' is-underlined' : ''}${style.isGreen ? ' is-green' : ''}`} title={style.text}>{style.text}</span>
+        )}
+      </span>
+    </div>
+  );
+}
+
+function NameEditor({ node }: { node: TreeNode }) {
+  const [name, setName] = useState(node.name);
+  const isDone = useRef(false);
+  const finish = (isSaved: boolean) => {
+    if (isDone.current) return;
+    isDone.current = true;
+    if (isSaved) void renameNode(node.id, name);
+    else setState({ editing: null });
+    if (getState().editing === null) document.querySelector<HTMLElement>('.tree')?.focus({ preventScroll: true });
+  };
+  return (
+    <input
+      className="tree-editor" value={name} autoFocus aria-label="New name"
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => setName(e.target.value)}
+      onBlur={() => finish(true)}
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') finish(true);
+        else if (e.key === 'Escape') finish(false);
+      }}
+    />
+  );
+}

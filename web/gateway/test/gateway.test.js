@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -205,6 +205,17 @@ test('MATLAB stops during a command: no request waits, and it can start again', 
   assert.equal((await call(url, 'echo')).ok, false);
   assert.deepEqual(await (await post(`${url}/api/restart`, {})).json(), { ok: true });
   assert.equal((await call(url, 'echo', { n: 3 })).result.n, 3);
+});
+
+test('folders: content, and first parent that exists', async () => {
+  const { url } = await open();
+  const folder = mkdtempSync(path.join(tmpdir(), 'bst-folder-'));
+  writeFileSync(path.join(folder, 'b.mat'), '');
+  mkdirSync(path.join(folder, 'z'));
+  const list = await (await post(`${url}/api/folder`, { path: path.join(folder, 'none', 'file.mat') })).json();
+  assert.equal(list.path, folder);
+  assert.deepEqual(list.entries, [{ name: 'z', isFolder: true }, { name: 'b.mat', isFolder: false }]);
+  assert.equal((await fetch(`${url}/api/folder`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401);
 });
 
 test('quit', async () => {

@@ -1,0 +1,3 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" shape-rendering="geometricPrecision">
+<defs><clipPath id="c"><circle cx="8" cy="8" r="6"/></clipPath></defs><g clip-path="url(#c)"><rect x="0" y="0" width="8" height="8" fill="#5B9BE6"/><rect x="8" y="0" width="8" height="8" fill="#F4C542"/><rect x="0" y="8" width="8" height="8" fill="#6CC46F"/><rect x="8" y="8" width="8" height="8" fill="#EE7B55"/></g><circle cx="8" cy="8" r="6" fill="none" stroke="#3B4859" stroke-width="1"/><rect x="7.5" y="2" width="1" height="12" fill="#3B4859"/><rect x="2" y="7.5" width="12" height="1" fill="#3B4859"/>
+</svg>

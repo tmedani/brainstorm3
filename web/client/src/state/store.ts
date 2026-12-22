@@ -1,0 +1,127 @@
+// This file is part of the Brainstorm software: https://neuroimage.usc.edu/brainstorm
+// Copyright (c) University of Southern California & McGill University
+// Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
+// Authors: Takfarinas Medani, 2026
+
+import { create } from 'zustand';
+import type {
+  ExplorerMode, Figure, FileType, ProcessForm, ProcessInfo, Progress, Question, SessionInfo, SessionState,
+} from '../api/types';
+import { EMPTY_TREE, type Tree } from '../tree/model';
+
+/** Options of the tab "Surface", for each figure. */
+export interface SurfaceOptions {
+  alpha: number;
+  smooth: number;
+  isSulci: boolean;
+  isEdges: boolean;
+  threshold: number;
+  dataAlpha: number;
+  resect: [number, number, number];
+  hemisphere: 'none' | 'left' | 'right' | 'struct';
+}
+
+/** Options of the tab "Record", for each figure. */
+export interface SignalOptions {
+  isColumn: boolean;
+  isFlipY: boolean;
+  gain: number;
+  /** Part of the time axis that is visible, null: everything */
+  zoom: [number, number] | null;
+}
+
+export interface Notice {
+  id: number;
+  level: 'info' | 'warning' | 'error';
+  title: string;
+  message: string;
+  details?: string;
+}
+
+export type ToolTab = 'record' | 'filter' | 'surface' | 'scout';
+
+export interface ProcessWindow {
+  files: string[];
+  processes: ProcessInfo[] | null;
+  form: ProcessForm | null;
+}
+
+export interface State {
+  session: SessionState;
+  reason: string;
+  log: string;
+  info: SessionInfo | null;
+  /** The last answer of MATLAB takes more than a few tenths of a second */
+  isSlow: boolean;
+
+  tree: Tree;
+  opened: ReadonlySet<string>;
+  selection: string[];
+  editing: string | null;
+  mode: ExplorerMode;
+  protocols: { index: number; name: string }[];
+  iProtocol: number;
+
+  figures: Figure[];
+  active: number | null;
+  maximized: number | null;
+  surfaceOptions: Record<number, SurfaceOptions>;
+  signalOptions: Record<number, SignalOptions>;
+  isUniform: boolean;
+  /** Changes when the values of the figures must be read again */
+  dataRevision: number;
+  colormapRevision: number;
+  /** Global field power of the active recordings, for the time line */
+  overview: { figureId: number; start: number; stop: number; power: Float32Array } | null;
+
+  tab: ToolTab;
+  processIds: string[];
+  processFiles: Record<FileType, string[]>;
+  processType: FileType;
+  processWindow: ProcessWindow | null;
+
+  question: Question | null;
+  progress: Progress | null;
+  notices: Notice[];
+  text: { title: string; text: string } | null;
+  toast: string;
+}
+
+export const NO_FILES: Record<FileType, string[]> = { data: [], results: [], timefreq: [], matrix: [] };
+
+export const useStore = create<State>(() => ({
+  session: 'connecting',
+  reason: '',
+  log: '',
+  info: null,
+  isSlow: false,
+  tree: EMPTY_TREE,
+  opened: new Set(),
+  selection: [],
+  editing: null,
+  mode: 'StudiesSubj',
+  protocols: [],
+  iProtocol: 0,
+  figures: [],
+  active: null,
+  maximized: null,
+  surfaceOptions: {},
+  signalOptions: {},
+  isUniform: true,
+  dataRevision: 0,
+  colormapRevision: 0,
+  overview: null,
+  tab: 'record',
+  processIds: [],
+  processFiles: NO_FILES,
+  processType: 'data',
+  processWindow: null,
+  question: null,
+  progress: null,
+  notices: [],
+  text: null,
+  toast: '',
+}));
+
+export const getState = useStore.getState;
+export const setState = useStore.setState;

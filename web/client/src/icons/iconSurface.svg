@@ -1,0 +1,3 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" shape-rendering="geometricPrecision">
+<defs><radialGradient id="sf" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#EEF3F9"/><stop offset="1" stop-color="#9DB0C8"/></radialGradient></defs><circle cx="8" cy="8" r="5.5" fill="url(#sf)" stroke="#5A6E87" stroke-width="1"/>
+</svg>

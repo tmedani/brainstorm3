@@ -5,8 +5,9 @@
 
 import { randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { toBody } from './messages.js';
 import { isSameSecret } from './matlab.js';
@@ -107,6 +108,9 @@ export function createServer({ matlab, key, commands, pageDir, onQuit }) {
       case '/api/answer':
         sendJson(res, { ok: matlab.answer(body.id, body.answer ?? null) });
         return;
+      case '/api/folder':
+        sendJson(res, await listFolder(body.path));
+        return;
       case '/api/restart':
         await matlab.quit();
         await matlab.start();
@@ -181,6 +185,32 @@ export function createServer({ matlab, key, commands, pageDir, onQuit }) {
     return openCode.value;
   };
   return server;
+}
+
+/**
+ * Content of a folder, for the selection of files: MATLAB cannot answer while it waits for the user.
+ * If the folder does not exist, its first parent that exists is used.
+ */
+async function listFolder(name) {
+  let folder = path.resolve(typeof name === 'string' && name !== '' ? name : os.homedir());
+  for (;;) {
+    const list = await readdir(folder, { withFileTypes: true }).catch((err) => err);
+    const parent = path.dirname(folder);
+    if (Array.isArray(list)) {
+      const entries = await Promise.all(list.map(async (entry) => ({
+        name: entry.name,
+        isFolder: entry.isSymbolicLink()
+          ? await stat(path.join(folder, entry.name)).then((info) => info.isDirectory(), () => false)
+          : entry.isDirectory(),
+      })));
+      entries.sort((a, b) => b.isFolder - a.isFolder || a.name.localeCompare(b.name, undefined, { numeric: true }));
+      return { path: folder, parent: parent === folder ? null : parent, separator: path.sep, entries };
+    }
+    if (parent === folder || !['ENOENT', 'ENOTDIR'].includes(list.code)) {
+      throw new HttpError(404, `Could not read this folder: ${folder}`);
+    }
+    folder = parent;
+  }
 }
 
 /** Refuses the requests of other web sites (DNS rebinding, cross-site requests). */

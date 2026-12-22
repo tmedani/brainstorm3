@@ -1,0 +1,23 @@
+// This file is part of the Brainstorm software: https://neuroimage.usc.edu/brainstorm
+// Copyright (c) University of Southern California & McGill University
+// Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
+// Authors: Takfarinas Medani, 2026
+
+import { parseLabel } from './parse_label';
+
+/** Text of Brainstorm, with its simple tags (bold, italic, color, new line). */
+export function Label({ text }: { text: string }) {
+  return parseLabel(text).map((parts, i) => (
+    <span key={i} className="label-line">
+      {parts.map((p, k) => (
+        <span
+          key={k}
+          className={p.color ? 'label-muted' : undefined}
+          style={{ fontWeight: p.bold ? 600 : undefined, fontStyle: p.italic ? 'italic' : undefined, textDecoration: p.underline ? 'underline' : undefined }}
+        >
+          {p.text}
+        </span>
+      ))}
+    </span>
+  ));
+}
