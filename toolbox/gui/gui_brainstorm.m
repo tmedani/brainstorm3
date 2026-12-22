@@ -75,6 +75,8 @@ function GUI = CreateWindow() %#ok<DEFNU>
     bst_mutex('setReleaseCallback', 'Brainstorm', @closeWindow_Callback);
     
     % ===== CREATE JFRAME =====
+    % Interface theme: pass its state to brainstorm.jar (tree, lists, new or original icons) before any icon is used
+    gui_theme('Init');
     % Get interface scaling
     InterfaceScaling = bst_get('InterfaceScaling') / 100;
     % Create main Brainstorm window (JFrame)

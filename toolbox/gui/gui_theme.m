@@ -3,6 +3,7 @@ function varargout = gui_theme(varargin)
 %
 % USAGE:  isOn   = gui_theme('IsEnabled')
 %                  gui_theme('SetEnabled', isOn)              % Restart Brainstorm to apply
+%                  gui_theme('Init')                           % Called by gui_brainstorm before the main window is created
 %         C      = gui_theme('GetColors')                     % Palette (java.awt.Color objects)
 %                  gui_theme('Component', jComp, compType)     % Called by gui_component
 %         jBord  = gui_theme('TitledBorder', jBorder)         % Called by java_scaled('titledborder')
@@ -27,7 +28,11 @@ function varargout = gui_theme(varargin)
 %      is off by default; it is turned on by the first call to this function when the theme is on, before
 %      the trees and lists are created. With an older brainstorm.jar (no style classes), the same theme
 %      falls back to Swing/JIDE borders and tab labels.
+%    - Icons: brainstorm.jar keeps the original drawings of the redrawn icons and uses them by default.
+%      The new drawings are used only when the theme is on (set by 'Init', before any icon is shown),
+%      so turning the theme off also brings back the original icons.
 %    - Turn the theme off: gui_theme('SetEnabled', 0), then restart Brainstorm (preference GuiTheme).
+%      Turn it on again: gui_theme('SetEnabled', 1), then restart Brainstorm.
 %    - Best effort: styling errors are ignored and never stop the interface from being created; the
 %      components styled before an error keep their new style.
 %    - Debugging: setappdata(0, 'BstThemePlatform', 'aqua') (or 'windows', 'plastic') applies the rules
@@ -81,21 +86,40 @@ function isOn = IsEnabled()
     catch
         isOn = 0;
     end
-    % Java part of the theme (brainstorm.jar): same state. The first call comes from the menus of the main
-    % window (gui_component), before the trees and lists are created.
-    SyncJar(isOn);
+    % Java part of the theme (brainstorm.jar): same state (also set by 'Init', before the main window is created)
+    SyncJar(isOn, 0);
 end
 
-% Turn the style classes of brainstorm.jar on or off (off by default in the jar; no effect with an older jar)
-function SyncJar(isOn)
+% Before the main window is created: pass the theme state to brainstorm.jar, checked against the jar itself
+function Init() %#ok<DEFNU>
+    global GlobalData;
+    if isempty(GlobalData) || ~isfield(GlobalData, 'Program') || ~isfield(GlobalData.Program, 'GuiLevel') || (GlobalData.Program.GuiLevel < 0)
+        return;
+    end
+    isOn = IsEnabled();
+    SyncJar(isOn, 1);
+end
+
+% Turn the style classes of brainstorm.jar on or off, and choose its new or original icons (the jar starts with
+% the style off and the original icons). No effect with an older jar.
+%    - isForce=0: only when the state changes (cheap, called for every component)
+%    - isForce=1: compare with the state of the jar (e.g. jar classes loaded again)
+function SyncJar(isOn, isForce)
     persistent lastState;
-    if ~isempty(lastState) && (lastState == isOn)
+    if ~isForce && ~isempty(lastState) && (lastState == isOn)
         return;
     end
     lastState = isOn;
     try
-        if (exist('org.brainstorm.style.BstTheme', 'class') == 8)
+        if (exist('org.brainstorm.style.BstTheme', 'class') == 8) && (org.brainstorm.style.BstTheme.isEnabled() ~= logical(isOn))
             org.brainstorm.style.BstTheme.setEnabled(logical(isOn));
+        end
+    catch
+    end
+    % Icons: changed in place on the Swing event thread (jar without original icons: method missing, nothing to do)
+    try
+        if (org.brainstorm.icon.IconLoader.isClassicIcons() == logical(isOn))
+            JarEDT('setClassicIcons', 'org.brainstorm.icon.IconLoader', ~logical(isOn));
         end
     catch
     end
@@ -244,13 +268,18 @@ function jBorder = LineBorder(jColor, radius, isThin)
     end
 end
 
-% Static method of brainstorm.jar that replaces a UI delegate: called on the Swing event thread
-% (the window may already be painting), when this Matlab version offers javaMethodEDT
-function res = JarEDT(methodName, className, jComp)
+% Static method of brainstorm.jar that changes what is painted (UI delegate, icons): called on the Swing event
+% thread (the window may already be painting), when this Matlab version offers javaMethodEDT
+function varargout = JarEDT(methodName, className, arg)
     if exist('javaMethodEDT', 'builtin')
-        res = javaMethodEDT(methodName, className, jComp);
+        fcn = @javaMethodEDT;
     else
-        res = javaMethod(methodName, className, jComp);
+        fcn = @javaMethod;
+    end
+    if (nargout > 0)
+        varargout{1} = fcn(methodName, className, arg);
+    else
+        fcn(methodName, className, arg);
     end
 end
 
