@@ -145,14 +145,15 @@ function EditPreferences()
     else
         java_dialog('warning', 'The memory block size must be a number between 1 and 1000000. This option was not changed.');
     end
+    % Before the change of folder: the files of a new folder are never deleted
+    if answer.EmptyTempFolder
+        EmptyTempFolder();
+    end
     SetTmpDir(strtrim(char(answer.BrainstormTmpDir)));
     SetBrainSuiteDir(strtrim(char(answer.BrainSuiteDir)));
     SetPython(strtrim(char(answer.PythonExe)));
     db_save();
     bst_progress('stop');
-    if answer.EmptyTempFolder
-        EmptyTempFolder();
-    end
 end
 
 % Without the desktop windows, gui_brainstorm('EmptyTempFolder', 1) does not ask any question: ask it here
