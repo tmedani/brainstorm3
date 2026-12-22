@@ -100,6 +100,9 @@ end
 
 
 
+% Apply interface theme (style only)
+gui_theme('Panel', jPanelHandle);
+
 %% ===== SWITCH BETWEEN CONTAINER TYPES =====
 switch (contType)
     % =======================================================================
@@ -176,6 +179,8 @@ switch (contType)
                 iTab = jTabContainer.getTabCount();
             end
             jTabContainer.insertTab(panelName, contIcon, jPanelHandle, '', iTab);
+            % Update tab titles style (style only)
+            gui_theme('TabSelection', jTabContainer);
             % Make sure that the tabbed container is visible
             jTabContainer.setVisible(1);
         % Else : 1) add it to the parent of the jTabContainer

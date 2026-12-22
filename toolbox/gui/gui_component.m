@@ -240,3 +240,5 @@ if ~isempty(jParent)
     end
 end
 
+% Apply interface theme (style only)
+gui_theme('Component', jComp, compType);

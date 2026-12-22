@@ -397,6 +397,8 @@ function GUI = CreateWindow() %#ok<DEFNU>
         jFramePanel.add(jSplitV, java.awt.BorderLayout.CENTER);
     end
     % Pack JFrame
+    % Apply interface theme (style only)
+    gui_theme('MainWindow', jBstFrame, jMenuBar, jTabpaneTools, jTabpaneProcess, jSplitV, jSplitH);
     jBstFrame.pack();
 
 
@@ -725,6 +727,8 @@ function GUI = CreateWindow() %#ok<DEFNU>
         if isempty(iSelPanel) || (iSelPanel < 0)
             return
         end
+        % Highlight selected tab (style only)
+        gui_theme('TabSelection', jTabpaneTools);
         % If it is the last panel (+)
         if (iSelPanel == jTabpaneTools.getTabCount()-1)
             SetSelectedTab(curTab, 0);
@@ -747,6 +751,8 @@ function GUI = CreateWindow() %#ok<DEFNU>
         if isempty(iSelPanel) || (iSelPanel < 0)
             return
         end
+        % Highlight selected tab (style only)
+        gui_theme('TabSelection', jTabpaneProcess);
         % Get panel title
         panelTitle = jTabpaneProcess.getTitleAt(iSelPanel);
         % Hide the tooloars when not wanted
@@ -1158,6 +1164,8 @@ function SetToolTabColor(tabTitle, color) %#ok<DEFNU>
             jTabpaneTools.setForegroundAt(i, java.awt.Color(color(1),color(2),color(3)));
         end
     end
+    % Restore selected tab highlight (style only)
+    gui_theme('TabSelection', jTabpaneTools);
 end
 
 

@@ -51,5 +51,6 @@ switch lower(objType)
     case 'titledborder'
         jObject = java_call('javax.swing.BorderFactory', 'createTitledBorder', 'Ljava.lang.String;', varargin{1});
         jObject.setTitleFont(bst_get('Font'));
+        jObject = gui_theme('TitledBorder', jObject);
 end
 
