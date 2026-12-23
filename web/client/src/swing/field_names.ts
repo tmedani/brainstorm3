@@ -66,6 +66,8 @@ export function getFieldNames(children: number[], get: (id: number) => Component
       if (previous >= 0) set(previous, { unit: id });
       const first = ranges.get(previous);
       if (first !== undefined) set(first, { unit: id });
+      // "Start: Duration: [ 0 ] [ 10 ] s": the text fields just before have the same unit
+      for (let i = fields.lastIndexOf(previous) - 1; i >= 0 && get(previous)?.kind === 'JTextField' && get(fields[i]!)?.kind === 'JTextField' && !names.fields[fields[i]!]?.unit; i--) set(fields[i]!, { unit: id });
       previous = -1;
     } else if (c.kind === 'JLabel' && SEPARATOR.test(text)) {
       start = previous;

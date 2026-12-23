@@ -7,7 +7,25 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { DrawMessage, MenuItem, ServerEvent, TreeAnswer } from './api/types';
 
-const api = vi.hoisted(() => ({ call: vi.fn(), setContext: vi.fn(), quit: vi.fn(), restart: vi.fn(), listen: vi.fn(), readKey: vi.fn() }));
+const api = vi.hoisted(() => {
+  const call = vi.fn();
+  let last: Promise<unknown> = Promise.resolve();
+  let nCalls = 0;
+  // One command at a time, see connection.ts
+  const callLater = (command: string, getParams: () => object | null) => {
+    nCalls++;
+    const send = () => {
+      const params = getParams();
+      return Promise.resolve(params && call(command, params));
+    };
+    const request = isBusy ? last.then(send) : send();
+    isBusy = true;
+    const mine = (last = request.catch(() => {}).then(() => void (last === mine && (isBusy = false))));
+    return request;
+  };
+  let isBusy = false;
+  return { call, callLater, getNumberOfCalls: () => nCalls, setContext: vi.fn(), quit: vi.fn(), restart: vi.fn(), listen: vi.fn(), readKey: vi.fn() };
+});
 vi.mock('./api/connection', () => api);
 
 import { countActions, findNext, searchItems } from './menu/keyboard';
@@ -27,7 +45,7 @@ let context = 1;
 beforeEach(() => {
   vi.stubGlobal('window', globalThis);
   setState(useStore.getInitialState(), true);
-  Object.values(api).forEach((f) => f.mockReset());
+  for (const f of Object.values(api)) if ('mockReset' in f) f.mockReset();
   api.quit.mockResolvedValue(undefined);
   context = 1;
   api.call.mockImplementation(async (command: string) => (command === 'tree.get' ? answer(context) : command === 'draw.get' ? noDrawing : { command }));
@@ -99,6 +117,20 @@ test('search: all the folders are opened, or closed', async () => {
   more = { expand: 'none' };
   await refreshTree();
   expect([...getState().opened]).toEqual(['r']);
+});
+
+test('files created during a long command: the tree of the event is displayed, and read again at the end', async () => {
+  const send = await startPage();
+  const state = (name: string) => send({ event: 'state', state: name, reason: '', log: '' } as ServerEvent);
+  state('ready');
+  await vi.waitFor(() => expect(getState().info).not.toBeNull());
+  state('busy');
+  api.call.mockClear();
+  send({ event: 'tree', revision: 2, reveal: '', tree: { ...answer(1), revision: 2, ids: ['r', 'new'], parents: [-1, 0], types: ['studydbsubj', 'condition'], names: ['P', 'New'], files: ['', ''], lazy: 1 } } as unknown as ServerEvent);
+  expect(getState().tree.nodes.has('new')).toBe(true);
+  expect(api.call).not.toHaveBeenCalled();
+  state('ready');
+  await vi.waitFor(() => expect(api.call).toHaveBeenCalledWith('tree.get'));
 });
 
 test('MATLAB starts again before the end of the reading: the old answers are ignored', async () => {

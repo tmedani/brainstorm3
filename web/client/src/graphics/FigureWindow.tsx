@@ -18,7 +18,7 @@ import { getFigureSize } from './layout';
 import type { GraphicObject } from './objects';
 import { getBackground, Painter } from './painter';
 import { findAxes, findObject } from './pick';
-import { onGraphicsRestored } from './scene3d';
+import { isWebGL, onGraphicsRestored } from './scene3d';
 
 const CURSORS: Record<string, string> = {
   arrow: 'default', cross: 'crosshair', crosshair: 'crosshair', fullcross: 'crosshair', fullcrosshair: 'crosshair', hand: 'pointer', watch: 'progress', ibeam: 'text',
@@ -320,8 +320,17 @@ function FigureContent({ figure, version, isHidden }: { figure: GraphicObject; v
       <Controls figure={figure} />
       {!isComplete && (
         <div className="figure-note" role="alert">
-          <p>This browser has no 3D graphics (WebGL).</p>
-          <p>Turn on “Use graphics acceleration when available” in the settings of the browser and reload this page, or open it with another browser.</p>
+          {isWebGL() ? (
+            <>
+              <p>The 3D graphics of the browser stopped. Trying again...</p>
+              <p>If this message stays, reload this page: your figures and your data stay open in MATLAB.</p>
+            </>
+          ) : (
+            <>
+              <p>This browser has no 3D graphics (WebGL).</p>
+              <p>Turn on “Use graphics acceleration when available” in the settings of the browser and reload this page, or open it with another browser.</p>
+            </>
+          )}
         </div>
       )}
     </div>

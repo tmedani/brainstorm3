@@ -1,4 +1,4 @@
-function [frame, map] = getframe(h, rect)
+function [frame, map] = getframe(h, rect, ratio)
 % GETFRAME: Same as the function of MATLAB, for the figures of the interface in a web browser (see bst_web_object.m)
 
 % @=============================================================================
@@ -37,7 +37,12 @@ if isempty(bst_web('Connection'))
 end
 % The page draws the picture
 bst_web_draw('Flush');
-answer = bst_web('Ask', struct('type', 'picture', 'figure', hFig));
+sQuestion = struct('type', 'picture', 'figure', hFig);
+% Pixels of the picture for each pixel of the figure. Default: same as the screen
+if (nargin >= 3) && ~isempty(ratio)
+    sQuestion.ratio = ratio;
+end
+answer = bst_web('Ask', sQuestion);
 if isstruct(answer)
     error('BstWeb:Picture', 'The web browser could not make the picture: %s', answer.error);
 elseif isempty(answer)

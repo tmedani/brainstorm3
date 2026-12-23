@@ -75,6 +75,25 @@ methods
         this.iSelected(this.iSelected >= length(this.Model.Values)) = [];
         this.touch();
     end
+    % Same as in Java: the selection stays on the same elements when others are added or removed before them
+    function elementAdded(this, i)
+        isAfter = (this.iSelected >= i);
+        this.iSelected(isAfter) = this.iSelected(isAfter) + 1;
+        this.selectionMoved(any(isAfter));
+    end
+    function elementRemoved(this, i)
+        isRemoved = (this.iSelected == i);
+        isAfter   = (this.iSelected > i);
+        this.iSelected(isAfter)   = this.iSelected(isAfter) - 1;
+        this.iSelected(isRemoved) = [];
+        this.selectionMoved(any(isRemoved) || any(isAfter));
+    end
+    function selectionMoved(this, isMoved)
+        this.touch();
+        if isMoved
+            this.fire('ValueChangedCallback');
+        end
+    end
     function i = getSelectedIndex(this)
         i = min(this.iSelected);
         if isempty(i)

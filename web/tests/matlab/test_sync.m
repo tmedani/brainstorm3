@@ -140,6 +140,74 @@ if isunix()
     GlobalData.DataBase.ProtocolStudies(iProtocol).AnalysisStudy.Name = comment;
     db_save(1);
 end
+
+% ===== FIRST CHECK OF A FILE =====
+% Same date, other content: never checked before by this Brainstorm
+sMat = load(ProtocolFile);
+other = sMat;
+other.ProtocolStudies.AnalysisStudy.Name = 'other content';
+save(ProtocolFile, '-struct', 'other');
+Check(~bst_web_sync('Saved', iProtocol, sMat), 'same date, other content');
+db_save(1);
+Check(isempty(bst_web_sync('GetNotSaved')), 'protocol saved after the check');
+
+% ===== ONLY A PIPELINE CHANGED =====
+Check(~bst_web_sync('IsDbChanged'), 'nothing changed');
+GlobalData.Processes.Pipelines(1).Processes = 'changed alone';
+Check(bst_web_sync('IsDbChanged'), 'pipeline changed');
+db_save(1);
+Check(~bst_web_sync('IsDbChanged'), 'pipeline saved');
+
+% ===== LAST SAVE BEFORE CLOSING =====
+GlobalData.DataBase.isProtocolModified(iProtocol) = 1;
+bst_web_sync('Final', 1);
+Check(bst_web_sync('IsConflict', iProtocol), 'a file that is correct is not written again');
+GlobalData.DataBase.ProtocolStudies(iProtocol).AnalysisStudy.Name = 'changed during the closing';
+Check(~bst_web_sync('IsConflict', iProtocol), 'a new change is written');
+bst_web_sync('Final', 0);
+db_save(1);
+% The preferences were not written: they are written again after bst_exit.m
+saved = load(DbFile);
+BstMat = saved;
+BstMat.Pipelines(1).Processes = 'written after the exit';
+bst_web_sync('Merged', BstMat);
+bst_web_sync('CheckExit');
+saved2 = load(DbFile);
+Check(isequal(saved2.Pipelines(1).Processes, 'written after the exit'), 'preferences written after the exit');
+GlobalData.Processes.Pipelines(1).Processes = 'written after the exit';
+db_save(1);
+
+% ===== PROTOCOL THAT WAS READ-ONLY, NEXT START =====
+if isunix()
+    sStudies = GlobalData.DataBase.ProtocolStudies(iProtocol);
+    fileattrib(ProtocolFile, '-w');
+    GlobalData.DataBase.ProtocolStudies(iProtocol).AnalysisStudy.Name = 'Only in brainstorm.mat';
+    GlobalData.DataBase.isProtocolModified(iProtocol) = 1;
+    pause(1.1);
+    db_save(1);
+    fileattrib(ProtocolFile, '+w', 'u');
+    % Same as bst_startup.m: the copy is read, without modification
+    bst_web_sync('ReadRecovery');
+    GlobalData.DataBase.isProtocolModified(iProtocol) = 0;
+    bst_web_sync('Update');
+    bst_web_sync('Recover');
+    Check(GlobalData.DataBase.isProtocolModified(iProtocol) && ~bst_web_sync('IsConflict', iProtocol), 'the copy must still be saved');
+    db_save(1);
+    sMat = load(ProtocolFile);
+    Check(strcmp(sMat.ProtocolStudies.AnalysisStudy.Name, 'Only in brainstorm.mat'), 'the copy is saved in the folder of the protocol');
+    % The file was written later by somebody else: question
+    db_save(1);
+    fileattrib(ProtocolFile, '-w');
+    GlobalData.DataBase.ProtocolStudies(iProtocol).AnalysisStudy.Name = 'Old copy';
+    db_save(1);
+    fileattrib(ProtocolFile, '+w', 'u');
+    bst_web_sync('ReadRecovery');
+    pause(1.1);
+    save(ProtocolFile, '-struct', 'sMat');
+    bst_web_sync('Recover');
+    Check(bst_web_sync('IsConflict', iProtocol), 'newer file: the user decides');
+    GlobalData.DataBase.ProtocolStudies(iProtocol) = sStudies;
+end
 disp('test_sync: OK');
 end
 

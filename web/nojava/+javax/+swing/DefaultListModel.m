@@ -38,7 +38,9 @@ methods
     end
     function add(this, i, item)
         this.Values = [this.Values(1:i), {item}, this.Values(i+1:end)];
-        this.changed();
+        if ~isempty(this.Owner)
+            this.Owner.elementAdded(i);
+        end
     end
     function insertElementAt(this, item, i)
         this.add(i, item);
@@ -46,7 +48,9 @@ methods
     function item = remove(this, i)
         item = this.Values{i + 1};
         this.Values(i + 1) = [];
-        this.changed();
+        if ~isempty(this.Owner)
+            this.Owner.elementRemoved(i);
+        end
     end
     function isFound = removeElement(this, item)
         i = find(cellfun(@(c)isequal(c, item), this.Values), 1);

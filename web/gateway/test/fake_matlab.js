@@ -23,6 +23,14 @@ export function fakeMatlab(commands = {}) {
       else if (message.command === 'save') {
         fake.running++;
         await wait(fake.saveTime ?? 0);
+        if (fake.isSaveQuestion) {
+          // "Cannot save file": during this question, bst_web.m reads only the answers
+          fake.answers = [];
+          fake.isDeaf = true;
+          fake.send({ event: 'question', id: 60, type: 'question', buttons: ['Retry', 'Cancel'], default: 'Retry' });
+          while (fake.answers.length === 0) await wait(5);
+          fake.isDeaf = false;
+        }
         fake.running--;
         fake.saves++;
         fake.send({ event: 'saved', isOk: fake.isSaveOk ?? true });
@@ -52,7 +60,7 @@ export function fakeMatlab(commands = {}) {
         socket.end();
       }
       else if (message.command === 'answer') fake.answers.push(message.params);
-      else {
+      else if (!fake.isDeaf) {
         fake.received.push(message);
         fake.running++;
         const { result, bytes } = await (commands[message.command] ?? (() => ({ result: message.params })))(message.params, fake);

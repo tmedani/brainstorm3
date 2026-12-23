@@ -37,7 +37,20 @@ end
 if isempty(hFig)
     hFig = gcf();
 end
-frame = getframe(hFig);
+% Resolution in dots per inch: -r300. As on the screen: -r0, or no option
+ratio = [];
+for i = 1:length(options)
+    if strncmpi(options{i}, '-r', 2) && ~strcmpi(options{i}, '-RGBImage')
+        dpi = str2double(options{i}(3:end));
+        if ~isfinite(dpi) || (dpi < 0)
+            error('BstWeb:Picture', 'Resolution not understood: "%s"', options{i});
+        elseif (dpi > 0)
+            % 96 pixels per inch in the web browsers
+            ratio = dpi / 96;
+        end
+    end
+end
+frame = getframe(hFig, [], ratio);
 if any(strcmpi(options, '-RGBImage'))
     varargout{1} = frame.cdata;
     return;

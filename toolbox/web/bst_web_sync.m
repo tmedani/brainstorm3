@@ -8,6 +8,12 @@ function varargout = bst_web_sync(varargin)
 %          BstMat = bst_web_sync('Merge', BstMat)     : Add the preferences and the protocols saved by another Brainstorm
 %                   bst_web_sync('Merged', BstMat)    : The preferences were just saved
 %        isCancel = bst_web_sync('Solve', isClosing)  : Ask the user what to do with the protocols saved by another Brainstorm
+%           names = bst_web_sync('GetNotSaved')       : What db_save.m could not write
+%       isChanged = bst_web_sync('IsDbChanged')       : Preferences, montages, pipelines... different from the file
+%                   bst_web_sync('ReadRecovery')      : Before the start: protocols that could not be saved in their folder...
+%                   bst_web_sync('Recover')           : ...and after it: they must still be saved
+%                   bst_web_sync('Final', isFinal)    : Last save of bst_exit.m: do not write again what was just checked
+%                   bst_web_sync('CheckExit')         : After bst_exit.m: check the preferences
 %
 % DESCRIPTION:
 %     Each Brainstorm has a copy of the database in memory, and saves this copy in protocol.mat and brainstorm.mat.
@@ -62,7 +68,9 @@ function s = State()
         sState('files')     = containers.Map('KeyType', 'char', 'ValueType', 'any');
         sState('content')   = containers.Map('KeyType', 'char', 'ValueType', 'any');
         sState('later')     = containers.Map('KeyType', 'char', 'ValueType', 'any');
-        sState('dates')     = containers.Map('KeyType', 'char', 'ValueType', 'any');
+        sState('recovery')  = containers.Map('KeyType', 'char', 'ValueType', 'any');
+        sState('isFinal')   = false;
+        sState('last')      = [];
         sState('base')      = [];
         sState('isDbSaved') = true;
     end
@@ -154,18 +162,8 @@ function isSaved = Saved(iProtocol, ProtocolMat) %#ok<DEFNU>
     files = s('files');
     content = s('content');
     fileName = GetFile(iProtocol);
-    try
-        sMat = load(fileName, 'LastAccessDate', 'LastAccessUserDir');
-    catch
-        sMat = [];
-    end
-    isSaved = all(isfield(sMat, {'LastAccessDate', 'LastAccessUserDir'})) && isequal(sMat.LastAccessDate, ProtocolMat.LastAccessDate);
-    % This date has no milliseconds: two saves in the same second have the same one
-    dates = s('dates');
-    if isSaved && dates.isKey(fileName) && isequal(dates(fileName), ProtocolMat.LastAccessDate)
-        isSaved = IsSameFile(fileName, ProtocolMat);
-    end
-    dates(fileName) = ProtocolMat.LastAccessDate; %#ok<NASGU>
+    % All the values: the dates are not enough, a file can be old or not complete
+    isSaved = IsSameFile(fileName, ProtocolMat);
     % A folder that is not available now can come back with the same file: this is not another Brainstorm
     sign = GetSignature(fileName);
     if ~isempty(sign)
@@ -210,6 +208,108 @@ function isConflict = IsConflict(iProtocol)
     fileName = GetFile(iProtocol);
     sign = GetSignature(fileName);
     isConflict = files.isKey(fileName) && ~isempty(sign) && ~isequal(files(fileName), sign);
+    % Last save of bst_exit.m, after all the checks: a file that is already correct is not written again
+    if ~isConflict && s('isFinal')
+        content = s('content');
+        isConflict = content.isKey(fileName) && isequaln(content(fileName), GetContent(iProtocol)) && ~isempty(sign);
+    end
+end
+
+
+%% ===== CLOSING =====
+function Final(isFinal) %#ok<DEFNU>
+    s = State();
+    s('isFinal') = logical(isFinal); %#ok<NASGU>
+end
+
+% After bst_exit.m: the preferences are the only file that it wrote. Nothing else exists anymore, except the last values.
+function CheckExit() %#ok<DEFNU>
+    s = State();
+    s('isFinal') = false;
+    last = s('last');
+    while ~s('isDbSaved') && ~isempty(last)
+        BstMat = last.BstMat;
+        try
+            save(last.fileName, '-struct', 'BstMat', '-v7');
+        catch ME
+            disp(['BST> Error: ' ME.message]);
+        end
+        s('isDbSaved') = IsSameFile(last.fileName, BstMat);
+        if ~s('isDbSaved') && ~strcmp(bst_web_ask('question', ['The preferences could not be saved:' 10 last.fileName 10 10 ...
+                'Your protocols and your files are saved. Check the free space on the disk, and try again.'], 'Preferences not saved', {'Try again', 'Close'}, 'Close'), 'Try again')
+            return;
+        end
+    end
+end
+
+
+%% ===== PREFERENCES CHANGED =====
+% Preferences, colormaps, montages, pipelines, searches: a change does not modify any protocol
+function isChanged = IsDbChanged() %#ok<DEFNU>
+    global GlobalData;
+    s = State();
+    base = s('base');
+    % Same as in db_save.m
+    now = struct('Colormaps', {GlobalData.Colormaps}, 'ChannelMontages', {GlobalData.ChannelMontages}, 'Pipelines', {GlobalData.Processes.Pipelines}, ...
+        'Preferences', {GlobalData.Preferences}, 'Searches', {GlobalData.DataBase.Searches.All}, 'CloneLock', {GlobalData.Program.CloneLock});
+    now.Preferences.TopoLayoutOptions.TimeWindow = [];
+    isChanged = ~s('isDbSaved') || ~isstruct(base);
+    for name = fieldnames(now)'
+        isChanged = isChanged || ~isfield(base, name{1}) || ~isequaln(base.(name{1}), now.(name{1}));
+    end
+end
+
+
+%% ===== RECOVERY =====
+% When a protocol cannot be written in its folder (read-only), db_save.m keeps its list of files in brainstorm.mat.
+% bst_startup.m reads it, but as a protocol without modification: the next save would delete this only copy.
+function ReadRecovery() %#ok<DEFNU>
+    s = State();
+    recovery = s('recovery');
+    DbFile = fullfile(bst_get('BrainstormUserDir'), 'brainstorm.mat');
+    if ~file_exist(DbFile)
+        return;
+    end
+    try
+        sMat = load(DbFile, 'ProtocolsListInfo', 'ProtocolsListSubjects', 'ProtocolsListStudies', 'isProtocolLoaded');
+        dbDate = GetSignature(DbFile);
+        for i = find(sMat.isProtocolLoaded(:)')
+            recovery(sMat.ProtocolsListInfo(i).STUDIES) = {sMat.ProtocolsListSubjects(i), sMat.ProtocolsListStudies(i), dbDate(1)};
+        end
+    catch
+        % File that does not exist yet, or from an old version: nothing to recover
+    end
+end
+
+function Recover() %#ok<DEFNU>
+    global GlobalData;
+    s = State();
+    files    = s('files');
+    content  = s('content');
+    recovery = s('recovery');
+    for i = 1:length(GlobalData.DataBase.ProtocolInfo)
+        folder = GlobalData.DataBase.ProtocolInfo(i).STUDIES;
+        if ~recovery.isKey(folder) || ~GlobalData.DataBase.isProtocolLoaded(i)
+            continue;
+        end
+        copyMat  = recovery(folder);
+        fileName = GetFile(i);
+        sMat = [];
+        if file_exist(fileName)
+            sMat = ReadFile(fileName, 'LastAccessUserDir');
+        end
+        % Already in the file, or the file was read again by bst_startup.m
+        if all(isfield(sMat, {'ProtocolSubjects', 'ProtocolStudies'})) && isequaln({sMat.ProtocolSubjects, sMat.ProtocolStudies}, GetContent(i))
+            continue;
+        end
+        GlobalData.DataBase.isProtocolModified(i) = 1;
+        content(fileName) = {};
+        % The file was written after this copy, by another user or another Brainstorm: the user chooses, see Solve()
+        sign = GetSignature(fileName);
+        if ~isempty(sign) && (sign(1) > copyMat{3})
+            files(fileName) = [0, 0];
+        end
+    end
 end
 
 
@@ -413,6 +513,7 @@ function Merged(BstMat) %#ok<DEFNU>
     files  = s('files');
     DbFile = bst_get('BrainstormDbFile');
     s('isDbSaved') = IsSameFile(DbFile, BstMat);
+    s('last') = struct('fileName', DbFile, 'BstMat', BstMat);
     if s('isDbSaved')
         s('base') = BstMat;
     end

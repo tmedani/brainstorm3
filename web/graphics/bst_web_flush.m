@@ -22,4 +22,6 @@ function bst_web_flush()
 % Authors: Takfarinas Medani, 2026
 
 bst_web_draw('Flush', 1);
+% Files created during a long script
+bst_web_tree('SendSnapshot');
 end

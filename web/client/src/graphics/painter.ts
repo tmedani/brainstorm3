@@ -66,14 +66,15 @@ export class Painter {
   }
 
   private draw3D(ctx: CanvasRenderingContext2D, view: AxesView, camera: Camera, width: number, height: number, ratio: number): boolean {
+    let isDrawn = false;
     if (isWebGL()) {
       let scene = this.scenes.get(view.axes.h);
       if (!scene) this.scenes.set(view.axes.h, (scene = new Scene3D()));
-      scene.draw(ctx, view, camera, width, height, ratio);
+      isDrawn = scene.draw(ctx, view, camera, width, height, ratio);
     }
     // Texts at a position of the figure
     for (const object of this.graphics.walk(view.axes)) if (object.type === 'text' && object.str('units') !== 'data') drawObject(ctx, view, object);
-    return isWebGL();
+    return isDrawn;
   }
 
   private draw2D(ctx: CanvasRenderingContext2D, view: AxesView, width: number, height: number, ratio: number): void {

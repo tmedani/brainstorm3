@@ -3,7 +3,7 @@
 // Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
 // Authors: Takfarinas Medani, 2026
 
-import { call } from '../api/connection';
+import { callLater, getNumberOfCalls } from '../api/connection';
 import { run } from './messages';
 
 /** Action of the user in a figure or in a panel */
@@ -13,38 +13,46 @@ interface Input {
   /** The next input with the same key replaces this one, if it was not sent yet (movement of the mouse) */
   key?: string;
 }
+/** Number: position among all the commands of the page */
+interface QueuedInput extends Input {
+  number: number;
+}
 
-const queue: Input[] = [];
-let isSending = false;
+const queue: QueuedInput[] = [];
 /** The action that MATLAB is processing */
 let sending: Input | null = null;
 
 /**
  * Sends the actions of the user one by one, in the same order.
  * If MATLAB is slower than the mouse, only the last position is sent.
+ * The other commands of the page are in the same queue: an action never passes a command that was sent before, or after.
  */
 export function sendInput(input: Input): void {
   const last = queue.at(-1);
-  if (last && input.key !== undefined && last.key === input.key) {
+  if (last && input.key !== undefined && last.key === input.key && last.number === getNumberOfCalls()) {
     // The turns of the wheel are added
     if (typeof input.params.count === 'number') input.params.count += last.params.count as number;
     last.params = input.params;
-  } else {
-    queue.push(input);
+    return;
   }
-  if (!isSending) void flush();
-}
-
-async function flush(): Promise<void> {
-  isSending = true;
-  while (queue.length > 0) {
-    const input = queue.shift()!;
-    sending = input;
-    await run(call(input.command, input.params));
-    sending = null;
-    onProcessed(input);
-  }
-  isSending = false;
+  const queued: QueuedInput = { ...input, number: 0 };
+  let isSent = false;
+  queue.push(queued);
+  const request = callLater(input.command, () => {
+    const i = queue.indexOf(queued);
+    // MATLAB was closed
+    if (i < 0) return null;
+    queue.splice(i, 1);
+    sending = queued;
+    isSent = true;
+    return queued.params;
+  });
+  queued.number = getNumberOfCalls();
+  void run(request).then(() => {
+    if (!isSent) return;
+    if (sending === queued) sending = null;
+    onProcessed(queued);
+  });
 }
 
 let onProcessed: (input: Input) => void = () => {};

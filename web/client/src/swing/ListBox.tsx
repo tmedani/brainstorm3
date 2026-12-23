@@ -6,6 +6,7 @@
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from 'react';
 import { toList } from '../api/decode';
 import { Label } from '../text/Label';
+import { plainText } from '../text/parse_label';
 import { css, textColor } from '../text/text_color';
 import { components, getKey, getModifiers, sendEvent, type Component } from './components';
 
@@ -26,6 +27,19 @@ export function getSelection(selected: number[], anchor: number, index: number, 
 /** Item where the arrows start: MATLAB can also change the selection. */
 export const getFocus = (selected: number[], focus: number): number => (selected.includes(focus) ? focus : (selected.at(-1) ?? -1));
 
+/** Next item that starts with this text, as in Java. The same letter several times: the next item with this letter. */
+export function findText(texts: string[], typed: string, focus: number): number {
+  const isRepeated = typed.length > 1 && [...typed].every((c) => c === typed[0]);
+  const search = (isRepeated ? typed[0]! : typed).toLowerCase();
+  // A longer text can still be the same item
+  const first = Math.max(0, search.length > 1 ? focus : focus + 1);
+  for (let i = 0; i < texts.length; i++) {
+    const k = (first + i) % texts.length;
+    if (texts[k]!.trim().toLowerCase().startsWith(search)) return k;
+  }
+  return -1;
+}
+
 /** Item to show: only when it changes. */
 export function useReveal(box: React.RefObject<HTMLElement | null>, reveal: number | undefined, index: number | undefined): void {
   useEffect(() => {
@@ -40,6 +54,7 @@ export function ListBox({ id, c, name }: { id: number; c: Component; name?: stri
   const anchor = useRef(0);
   const focus = useRef(0);
   const box = useRef<HTMLUListElement>(null);
+  const typed = useRef({ text: '', time: 0 });
   const isDisabled = c.enabled === false;
   useReveal(box, c.reveal, selected[0]);
 
@@ -82,6 +97,18 @@ export function ListBox({ id, c, name }: { id: number; c: Component; name?: stri
       e.stopPropagation();
       select(values.map((_, i) => i), 'change', {});
       return;
+    }
+    // Long lists: write the first letters
+    if (/^[\p{L}\p{N}_]$/u.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      typed.current = { text: e.timeStamp - typed.current.time < 1000 ? typed.current.text + e.key : e.key, time: e.timeStamp };
+      const next = findText(values.map((v) => plainText(v.text)), typed.current.text, getFocus(selected, focus.current));
+      if (next >= 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        anchor.current = next;
+        focus.current = next;
+        if (selected.length !== 1 || selected[0] !== next) select([next], 'change', {});
+      }
     }
     const key = getKey(e);
     if (!key || !toList(c.on).some((name) => name.startsWith('Key'))) return;

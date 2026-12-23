@@ -185,14 +185,27 @@ function CheckView({ id, c }: ViewProps) {
 }
 
 // ===== VALUES =====
+/**
+ * Text that the user is writing, or null.
+ * A new value of MATLAB replaces it, but not if the user did not validate it yet: the other page can change the same field.
+ */
+function useDraft(id: number, value: string, isSame = (draft: string) => draft === value) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const isKept = draft !== null && !isSame(draft) && document.activeElement?.getAttribute('data-ui') === String(id);
+  const kept = useRef(isKept);
+  kept.current = isKept;
+  useEffect(() => {
+    if (!kept.current) setDraft(null);
+  }, [value]);
+  return [draft, setDraft] as const;
+}
+
 /** The text is sent when the user validates it: Enter, or another control. */
 function TextView({ id, c, isArea = false }: ViewProps & { isArea?: boolean }) {
   const colors = useColors(c);
   const text = c.text ?? '';
   const field = useFieldProps(id, c);
-  const [draft, setDraft] = useState<string | null>(null);
-  // A new value of MATLAB replaces the one of the user
-  useEffect(() => setDraft(null), [c.text]);
+  const [draft, setDraft] = useDraft(id, text);
   const send = (type: 'enter' | 'blur' | 'typed', value: string, params = {}) => {
     if (type !== 'typed') components.change(id, { text: value });
     sendEvent(id, type, { value, ...params }, type === 'typed' ? 'typed' : undefined);
@@ -245,8 +258,7 @@ function EditorView({ id, c }: ViewProps) {
 
 function SpinnerView({ id, c }: ViewProps) {
   const field = useFieldProps(id, c);
-  const [draft, setDraft] = useState<string | null>(null);
-  useEffect(() => setDraft(null), [c.value]);
+  const [draft, setDraft] = useDraft(id, String(c.value ?? 0), (d) => d.trim() !== '' && Number(d) === c.value);
   const send = (text: string) => {
     const value = Number(text);
     const { min = -Infinity, max = Infinity } = c;
@@ -310,15 +322,14 @@ function ComboView({ id, c }: ViewProps) {
   const field = useFieldProps(id, c);
   const values = toList(c.values);
   const index = typeof c.index === 'number' ? c.index : -1;
-  const [draft, setDraft] = useState<string | null>(null);
-  useEffect(() => setDraft(null), [c.index, c.edited]);
+  const text = c.edited ?? values[index]?.text ?? '';
+  const [draft, setDraft] = useDraft(id, text);
   const style: CSSProperties = { minWidth: c.size && c.size[0] > 0 ? `min(${c.size[0]}px, 100%)` : undefined };
   const send = (next: number | string) => {
     components.change(id, typeof next === 'number' ? { index: next } : { edited: next });
     sendEvent(id, 'change', { value: next });
   };
   if (c.editable) {
-    const text = c.edited ?? values[index]?.text ?? '';
     const validate = () => draft !== null && draft !== text && send(draft);
     return (
       <>

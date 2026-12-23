@@ -11,7 +11,7 @@ import { getName } from './graphics/Controls';
 import { getKey, getModifiers, type Component } from './swing/components';
 import { getFieldNames } from './swing/field_names';
 import { getRiverRows } from './swing/layout';
-import { getSelection } from './swing/ListBox';
+import { findText, getSelection } from './swing/ListBox';
 
 test('lines of the panels: rules of RiverLayout', () => {
   const rows = getRiverRows(['', 'tab hfill', 'br', 'tab hfill', 'p center', 'br right', 'br', 'br left vfill'].map((position, id) => ({ id, position })));
@@ -35,7 +35,11 @@ test('names and units of the fields', () => {
   expect(get([['JLabel', 'Files:'], ['JList']])).toEqual({ fields: { 1: { name: 'Files' } }, labels: {} });
   // Two labels, two fields; one label, two fields
   expect(get([['JLabel', 'X'], ['JLabel', 'Y'], ['JSpinner'], ['JSpinner']])).toEqual({ fields: { 2: { name: 'X' }, 3: { name: 'Y' } }, labels: { 0: 2, 1: 3 } });
-  expect(get([['JLabel', 'Time window:'], ['JTextField'], ['JTextField'], ['JLabel', 'ms']])).toEqual({ fields: { 1: { name: 'Time window' }, 2: { name: 'Time window', unit: 3 } }, labels: { 0: 1 } });
+  expect(get([['JLabel', 'Time window:'], ['JTextField'], ['JTextField'], ['JLabel', 'ms']])).toEqual({ fields: { 1: { name: 'Time window', unit: 3 }, 2: { name: 'Time window', unit: 3 } }, labels: { 0: 1 } });
+  // Panel Record: the unit is after the last field, and the epoch has no unit
+  expect(get([['JLabel', 'Epoch:'], ['JLabel', 'Start:'], ['JLabel', 'Duration:'], ['JSpinner'], ['JTextField'], ['JTextField'], ['JLabel', 's']]).fields).toEqual({
+    3: { name: 'Epoch' }, 4: { name: 'Start', unit: 6 }, 5: { name: 'Duration', unit: 6 },
+  });
 });
 
 test('names of the fields in a figure', () => {
@@ -55,6 +59,17 @@ test('lists: click, Ctrl, Shift', () => {
   // Only one item can be selected
   expect(getSelection([1], 1, 4, true, false, false)).toEqual([4]);
   expect(getSelection([1], 1, 4, false, true, false)).toEqual([4]);
+});
+
+test('lists: search with the first letters', () => {
+  const texts = ['bankssts L', 'cuneus L', 'cuneus R', 'fusiform L', 'insula L'];
+  expect(findText(texts, 'c', -1)).toBe(1);
+  expect(findText(texts, 'c', 1)).toBe(2);
+  expect(findText(texts, 'cc', 2)).toBe(1);
+  expect(findText(texts, 'cu', 2)).toBe(2);
+  expect(findText(texts, 'FU', 0)).toBe(3);
+  expect(findText(texts, 'z', 0)).toBe(-1);
+  expect(findText([], 'a', -1)).toBe(-1);
 });
 
 test('keyboard of Java', () => {

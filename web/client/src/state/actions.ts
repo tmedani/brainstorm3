@@ -36,6 +36,8 @@ function receive(event: ServerEvent): void {
       clearTimeout(slowTimer);
       if (event.state === 'busy') slowTimer = window.setTimeout(() => setState({ isSlow: true }), 400);
       else setState({ isSlow: false });
+      // End of the long command: the folders that are not read yet can be read now
+      if (event.state === 'ready' && isSnapshot) void refreshTree();
       if (event.state === 'starting') closeSession();
       if ((event.state === 'ready' || event.state === 'busy') && !wasOpen) void openSession();
       break;
@@ -68,7 +70,12 @@ function receive(event: ServerEvent): void {
       break;
     case 'tree':
       if (event.reveal) revealId = event.reveal;
-      void refreshTree();
+      if (event.tree) {
+        // Before the first reading, openSession() reads everything
+        if (getState().info === null) break;
+        applyTree(event.tree);
+        isSnapshot = true;
+      } else void refreshTree();
       break;
     case 'tree.marked': {
       const marked = new Set(toList(event.ids));
@@ -183,6 +190,8 @@ export async function stopMatlab(isRestart: boolean): Promise<void> {
 // ===== DATABASE EXPLORER =====
 let treeRequest: Promise<boolean> | null = null;
 let isTreeOld = false;
+/** The last tree was received during a command */
+let isSnapshot = false;
 /** Node to show after the next update of the tree */
 let revealId = '';
 
@@ -196,43 +205,13 @@ export function refreshTree(): Promise<boolean> {
     const mine = generation;
     while (isTreeOld) {
       isTreeOld = false;
+      isSnapshot = false;
       const answer = await call<TreeAnswer>('tree.get');
       if (mine !== generation) return false;
-      const tree = buildTree(answer);
-      const names = toList(answer.protocols);
-      const { opened, selection, mode, context } = getState();
-      const isOtherProtocol = context !== answer.context;
-      setContext(answer.context);
-      const isOther = isOtherProtocol || mode !== answer.mode;
-      const next = new Set(isOther ? [] : [...opened].filter((id) => tree.nodes.has(id)));
-      // Result of a search
-      if (answer.expand === 'all') tree.nodes.forEach((n) => n.children.length > 0 && next.add(n.id));
-      if (answer.expand === 'none') next.clear();
-      for (const root of tree.roots) next.add(root.id);
-      const reveal = tree.nodes.get(answer.reveal) ?? tree.nodes.get(revealId);
-      // Not in this tree: maybe in the next one
-      if (reveal || !isTreeOld) revealId = '';
-      if (reveal) [...getAncestors(reveal), reveal.id].forEach((id) => next.add(id));
-      // Only one subject: show its content
-      if (isOther && tree.roots[0]?.children.filter((n) => n.type === 'studysubject' || n.type === 'subject').length === 1) {
-        tree.roots[0].children.forEach((n) => next.add(n.id));
-      }
-      const kept = selection.filter((id) => tree.nodes.has(id));
-      setState({
-        tree,
-        opened: next,
-        selection: reveal ? [reveal.id] : kept,
-        mode: answer.mode,
-        iProtocol: answer.iProtocol,
-        context: answer.context,
-        isReadOnly: answer.isReadOnly,
-        searches: toList(answer.searches),
-        iSearch: answer.iSearch,
-        protocols: toList(answer.iProtocols).map((index, i) => ({ index, name: names[i]! })),
-        ...(isOtherProtocol ? { editing: null } : {}),
-      });
+      applyTree(answer);
       // The folders that were open and that must be read again
-      for (const id of next) if (tree.nodes.get(id)?.isLazy) void call('tree.expand', { id }).catch(() => {});
+      const { tree, opened } = getState();
+      for (const id of opened) if (tree.nodes.get(id)?.isLazy) void call('tree.expand', { id }).catch(() => {});
     }
     return true;
   })().catch((err) => {
@@ -242,6 +221,42 @@ export function refreshTree(): Promise<boolean> {
     treeRequest = null;
   });
   return treeRequest;
+}
+
+function applyTree(answer: TreeAnswer): void {
+  const tree = buildTree(answer);
+  const names = toList(answer.protocols);
+  const { opened, selection, mode, context } = getState();
+  const isOtherProtocol = context !== answer.context;
+  setContext(answer.context);
+  const isOther = isOtherProtocol || mode !== answer.mode;
+  const next = new Set(isOther ? [] : [...opened].filter((id) => tree.nodes.has(id)));
+  // Result of a search
+  if (answer.expand === 'all') tree.nodes.forEach((n) => n.children.length > 0 && next.add(n.id));
+  if (answer.expand === 'none') next.clear();
+  for (const root of tree.roots) next.add(root.id);
+  const reveal = tree.nodes.get(answer.reveal) ?? tree.nodes.get(revealId);
+  // Not in this tree: maybe in the next one
+  if (reveal || !isTreeOld) revealId = '';
+  if (reveal) [...getAncestors(reveal), reveal.id].forEach((id) => next.add(id));
+  // Only one subject: show its content
+  if (isOther && tree.roots[0]?.children.filter((n) => n.type === 'studysubject' || n.type === 'subject').length === 1) {
+    tree.roots[0].children.forEach((n) => next.add(n.id));
+  }
+  const kept = selection.filter((id) => tree.nodes.has(id));
+  setState({
+    tree,
+    opened: next,
+    selection: reveal ? [reveal.id] : kept,
+    mode: answer.mode,
+    iProtocol: answer.iProtocol,
+    context: answer.context,
+    isReadOnly: answer.isReadOnly,
+    searches: toList(answer.searches),
+    iSearch: answer.iSearch,
+    protocols: toList(answer.iProtocols).map((index, i) => ({ index, name: names[i]! })),
+    ...(isOtherProtocol ? { editing: null } : {}),
+  });
 }
 
 export function setNodeOpen(id: string, isOpen: boolean): void {

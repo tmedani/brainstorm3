@@ -47,6 +47,11 @@ async function waitState(matlab, state) {
   assert.equal(matlab.state, state);
 }
 
+async function waitFor(isTrue) {
+  for (let i = 0; i < 200 && !isTrue(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.ok(isTrue());
+}
+
 const post = (url, body, headers = {}) =>
   fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Brainstorm-Key': KEY, ...headers }, body: JSON.stringify(body) });
 
@@ -608,6 +613,24 @@ test('the database is saved once when MATLAB has nothing to do', async () => {
   assert.equal(fake.received[0].context, 5);
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal(fake.saves, 1);
+});
+
+test('a command sent during the automatic save waits, also when this save asks a question', async () => {
+  const { url, fake, matlab } = await open({}, { options: { saveDelay: 30, pingDelay: 10 } });
+  await call(url, 'echo', { n: 1 });
+  Object.assign(fake, { isSaveQuestion: true, saveTime: 40 });
+  matlab.options.hasPages = () => true;
+  await waitFor(() => fake.running === 1 && matlab.isSaving);
+  // In the queue: refused when the question arrives, and the page sends it again
+  const first = call(url, 'echo', { n: 2 });
+  await waitFor(() => matlab.question);
+  assert.equal((await first).error?.identifier, 'BstWeb:Wait');
+  assert.equal(fake.received.length, 1, 'MATLAB did not receive it');
+  fake.isSaveQuestion = false;
+  matlab.answer(60, 'Cancel');
+  // Between the answer and the end of the save
+  const second = matlab.call('echo', { n: 3 });
+  assert.deepEqual((await second).result, { n: 3 });
 });
 
 test('the connection is lost, but MATLAB still works: the new one waits', async () => {

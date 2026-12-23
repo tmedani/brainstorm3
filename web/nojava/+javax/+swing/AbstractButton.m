@@ -51,7 +51,15 @@ methods
     function setLabel(this, value)
         this.setText(value);
     end
-    function doClick(this)
+    function doClick(this, varargin)
+        % Same as in Java: nothing if the button is disabled. The state changes first, and then the callback reads it
+        if ~this.Enabled
+            return;
+        end
+        if isa(this, 'javax.swing.JToggleButton') || isa(this, 'javax.swing.JCheckBox') || isa(this, 'javax.swing.JCheckBoxMenuItem') || ...
+                isa(this, 'javax.swing.JRadioButton') || isa(this, 'javax.swing.JRadioButtonMenuItem')
+            this.setSelected(~this.Selected);
+        end
         this.fire('ActionPerformedCallback');
     end
     function setActionCommand(this, varargin), end %#ok<*MANU,*INUSD>

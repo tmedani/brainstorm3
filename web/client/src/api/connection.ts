@@ -48,6 +48,9 @@ async function checkStatus(res: Response): Promise<Response> {
 // ===== COMMANDS =====
 let last: Promise<unknown> = Promise.resolve();
 let nCommands = 0;
+let nCalls = 0;
+/** Number of commands since the page is open */
+export const getNumberOfCalls = (): number => nCalls;
 /** One of the commands of this page is not finished. */
 export const isWorking = (): boolean => nCommands > 0;
 /** Number given by MATLAB to the current protocol, see bst_web_tree.m */
@@ -68,8 +71,21 @@ function setQuestion(isOpen: boolean): void {
  * One at a time: a web browser accepts only 6 connections, one of them must stay free for the answers to the questions.
  */
 export function call<T = void>(command: string, params: object = {}, commandContext = context): Promise<T> {
-  const request = last.then(() => send<T>(command, params, commandContext));
+  return enqueue(() => send<T>(command, params, commandContext));
+}
+
+/** Same, but the parameters are read only when the command is sent. Null: the command is not sent. */
+export function callLater(command: string, getParams: () => object | null): Promise<void> {
+  return enqueue(async () => {
+    const params = getParams();
+    if (params) await send(command, params, context);
+  });
+}
+
+function enqueue<T>(start: () => Promise<T>): Promise<T> {
+  const request = last.then(start);
   nCommands++;
+  nCalls++;
   last = request.catch(() => {}).finally(() => nCommands--);
   return request;
 }

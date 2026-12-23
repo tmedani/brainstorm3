@@ -34,6 +34,22 @@ if ~isempty(args) && isnumeric(args{1})
     scale = args{1};
     args(1) = [];
 end
+% Style of the lines: 'c', '--r', ... The word 'filled' and the markers are ignored
+if ~isempty(args) && ischar(args{1}) && ~isempty(regexp(args{1}, '^[-:.rgbcmykw+o*xsd^v<>ph]{1,4}$', 'once'))
+    style = {};
+    iColor = find(ismember(args{1}, 'rgbcmykw'), 1);
+    if ~isempty(iColor)
+        style = {'Color', args{1}(iColor)};
+    end
+    lineStyle = regexp(args{1}, '--|-\.|-|:', 'match', 'once');
+    if ~isempty(lineStyle)
+        style = [style, {'LineStyle', lineStyle}];
+    end
+    args = [style, args(2:end)];
+end
+if ~isempty(args) && ischar(args{1}) && strcmpi(args{1}, 'filled')
+    args(1) = [];
+end
 iParent = find(cellfun(@(c)ischar(c) && strcmpi(c, 'parent'), args), 1);
 if ~isempty(iParent)
     hAxes = args{iParent + 1};

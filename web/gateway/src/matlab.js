@@ -267,6 +267,7 @@ export class Matlab extends EventEmitter {
           this.lastEnd = Date.now() + (RETRY_FACTOR - 1) * (this.options.saveDelay ?? SAVE_DELAY);
         }
         if (this.isQuitting && !this.isWorking()) this.#startKill();
+        this.#next();
         return;
       case 'closing':
         // MATLAB finishes its command and saves the database: this can be long
@@ -353,7 +354,8 @@ export class Matlab extends EventEmitter {
   }
 
   #next() {
-    if (this.current || !this.socket || this.state === 'starting' || this.isQuitting) return;
+    // During the automatic save, MATLAB may ask a question: then, it reads only the answer
+    if (this.current || !this.socket || this.state === 'starting' || this.isQuitting || this.isSaving) return;
     this.current = this.queue.shift() ?? null;
     if (this.current) {
       const { id, command, params, context } = this.current;

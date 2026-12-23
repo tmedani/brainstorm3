@@ -281,7 +281,8 @@ export type ServerEvent =
   | { event: 'text'; title: string; text: string }
   | { event: 'link'; url: string }
   | { event: 'clipboard'; text: string }
-  | { event: 'tree'; revision: number; reveal: string }
+  /** tree: sent during a long command, when the page cannot ask for it */
+  | { event: 'tree'; revision: number; reveal: string; tree?: TreeAnswer }
   | { event: 'tree.marked'; ids: List<string>; bad: List<string> }
   | { event: 'tree.edit'; id: string }
   | ({ event: 'draw' } & DrawMessage)

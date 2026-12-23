@@ -262,8 +262,11 @@ function Row({ row, index, isSelected, isEditing, onClick, onMenu, onDragStart }
       {hasChildren && depth > 0 && (
         <button
           type="button" className={`tree-arrow${isOpen ? ' is-open' : ''}`} style={{ left: left - 16 }} tabIndex={-1} aria-hidden="true"
+          // The keyboard stays in the tree: without this, the key Delete does nothing after a click here
+          onMouseDown={(e) => e.preventDefault()}
           onClick={(e) => {
             e.stopPropagation();
+            e.currentTarget.closest<HTMLElement>('.tree')?.focus({ preventScroll: true });
             setNodeOpen(node.id, !isOpen);
           }}
           onDoubleClick={(e) => e.stopPropagation()}

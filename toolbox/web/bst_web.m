@@ -114,7 +114,7 @@ function isClosed = CloseBrainstorm()
     try
         % bst_exit.m also saves, but it cannot be canceled anymore: all the questions are before.
         % The second time: the events and channels that were saved with the first question
-        isClosed = ~bst_web_sync('Solve', 1) && ConfirmSave() && ~isequal(bst_memory('UnloadAll', 'Forced'), 1) && ConfirmSave() && (bst_exit() ~= -1);
+        isClosed = ~bst_web_sync('Solve', 1) && ConfirmSave() && ~isequal(bst_memory('UnloadAll', 'Forced'), 1) && ConfirmSave() && Exit();
     catch ME
         disp(getReport(ME, 'extended', 'hyperlinks', 'off'));
         % Too late to continue: save at least the database
@@ -127,9 +127,21 @@ function isClosed = CloseBrainstorm()
     end
     IsClosing(0);
     if ~isClosed
+        bst_web_sync('Final', 0);
         ResetFile([]);
         Send('open', struct());
         SendChanges();
+    end
+end
+
+
+% bst_exit.m saves again, and then forgets everything without checking the files.
+% The protocols were just saved and checked by ConfirmSave(): they are not written again. The preferences are checked after.
+function isClosed = Exit()
+    bst_web_sync('Final', 1);
+    isClosed = (bst_exit() ~= -1);
+    if isClosed
+        bst_web_sync('CheckExit');
     end
 end
 
@@ -220,6 +232,8 @@ function Init(BrainstormHomeDir, BrainstormDbDir, TemplateName)
     if ~bst_web_sync('AskStart')
         error('Brainstorm was not started: it is already open in another window.');
     end
+    % Protocols that could not be saved in their folder the last time
+    bst_web_sync('ReadRecovery');
     % Start without any window
     bst_startup(BrainstormHomeDir, -1, BrainstormDbDir, TemplateName);
     % First start: bst_startup.m asks for the database folder, and stops if there is no answer
@@ -232,6 +246,7 @@ function Init(BrainstormHomeDir, BrainstormDbDir, TemplateName)
     bst_web_main('Create');
     % To detect the changes of another Brainstorm
     bst_web_sync('Update');
+    bst_web_sync('Recover');
 end
 
 
@@ -319,7 +334,7 @@ function Loop()
                 % Nothing to do since 30 seconds. db_save.m saves only every 10 minutes: the changes are lost if MATLAB is stopped.
                 errMsg = '';
                 try
-                    if any(GlobalData.DataBase.isProtocolModified)
+                    if any(GlobalData.DataBase.isProtocolModified) || bst_web_sync('IsDbChanged')
                         errMsg = SaveDatabase();
                     end
                     % Protocols saved by another Brainstorm
@@ -327,6 +342,9 @@ function Loop()
                     SendChanges();
                 catch ME
                     disp(getReport(ME, 'extended', 'hyperlinks', 'off'));
+                    if isempty(errMsg)
+                        errMsg = ['The database could not be saved: ' CleanMessage(ME.message)];
+                    end
                 end
                 % The gateway asks again later. Only one message for the same problem
                 if ~isempty(errMsg) && ~isequal(errMsg, lastError)
@@ -381,8 +399,11 @@ function Wait(isDone) %#ok<DEFNU>
         switch (sMsg.command)
             case 'quit'
                 IsQuitting(1);
-            case {'answer', 'save'}
-                % Not now
+            case 'answer'
+                % Late answer: ignore
+            case 'save'
+                % Not now: the gateway asks again later
+                Send('saved', struct('isOk', false));
             otherwise
                 Execute(sMsg);
         end
@@ -512,6 +533,12 @@ function answer = Ask(sQuestion)
         elseif strcmp(sMsg.command, 'answer') && isequal(sMsg.params.id, iQuestion)
             answer = sMsg.params.answer;
             return;
+        elseif strcmp(sMsg.command, 'save')
+            % Not now: the gateway asks again later
+            Send('saved', struct('isOk', false));
+        elseif (sMsg.id > 0)
+            % Command sent just before the question: the page sends it again after the answer
+            Write(struct('id', sMsg.id, 'ok', false, 'error', struct('message', 'MATLAB waits for an answer.', 'identifier', 'BstWeb:Wait'), 'bytes', 0), {});
         end
     end
 end
@@ -574,6 +601,7 @@ function pBar = Progress(commandName, varargin)
     if isImportant || (toc(tLast) > 0.1)
         tLast = tic;
         Send('progress', sBar);
+        bst_web_tree('SendSnapshot');
     end
 end
 

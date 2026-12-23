@@ -10,10 +10,15 @@ import { getBox, getFigureSize, getFontSize } from './layout';
 import { getLegend } from './legend';
 import type { GraphicObject, Graphics } from './objects';
 import { isThemed, Painter } from './painter';
+import { isWebGL } from './scene3d';
 import { drawTextBlock, layoutText, toLines } from './text';
 
 /** Same as the light theme of the page: the pictures are for the reports and the articles. */
 const LIGHT: PlotTheme = { background: '#ffffff', axis: '#808896', text: '#374151', grid: '#e9ecf0', line: '#1f2937' };
+
+/** The browser needs some seconds when the graphics card stops, see scene3d.ts */
+const MAX_WAIT = 8000;
+const WAIT = 250;
 
 /** Picture of a figure for MATLAB (getframe.m), as a PNG file in base64. */
 export async function takePicture(graphics: Graphics, h: number, ratio: number): Promise<string> {
@@ -27,7 +32,12 @@ export async function takePicture(graphics: Graphics, h: number, ratio: number):
   const ctx = canvas.getContext('2d')!;
   const painter = new Painter(graphics, h);
   try {
-    if (!painter.draw(ctx, LIGHT, ratio)) throw new Error('This browser has no 3D graphics (WebGL).');
+    // Never an incomplete picture: it could be used in a report
+    for (let time = 0; !painter.draw(ctx, LIGHT, ratio); time += WAIT) {
+      if (!isWebGL()) throw new Error('This browser has no 3D graphics (WebGL).');
+      if (time >= MAX_WAIT) throw new Error('The 3D graphics of the browser do not work now: the picture was not created. Try again, or reload the page.');
+      await new Promise((resolve) => setTimeout(resolve, WAIT));
+    }
   } finally {
     painter.dispose();
   }

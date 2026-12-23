@@ -230,6 +230,37 @@ function SendChanges() %#ok<DEFNU>
 end
 
 
+%% ===== SEND SNAPSHOT =====
+% During a command, the page cannot ask for the new tree: send all of it.
+% The time between two of them depends on the size of the database.
+function SendSnapshot() %#ok<DEFNU>
+    persistent tLast;
+    persistent minDelay;
+    if isempty(bst_web('Connection')) || (~isempty(tLast) && (toc(tLast) < minDelay))
+        return;
+    end
+    jTree = [];
+    tStart = tic;
+    try
+        ctrl = bst_get('PanelControls', 'Protocols');
+        if isempty(ctrl) || ~ctrl.jTreeProtocols.isChanged
+            return;
+        end
+        jTree = ctrl.jTreeProtocols;
+        sTree = Get();
+        bst_web('Send', 'tree', struct('revision', sTree.revision, 'reveal', '', 'tree', sTree));
+    catch ME
+        % The tree is being modified: it is sent at the end of the command
+        if ~isempty(jTree)
+            jTree.isChanged = true;
+        end
+        disp(['BST> Warning: Database explorer not updated: ' ME.message]);
+    end
+    minDelay = max(1, 20 * toc(tStart));
+    tLast = tic;
+end
+
+
 %% ===== ACTIONS =====
 function Select(nodes)
     jTree = GetTree();

@@ -331,6 +331,9 @@ function getRenderer(): WebGLRenderer | null {
       // The browser does not always give the graphics card back: try again with another canvas
       current.domElement.addEventListener('webglcontextlost', () => setTimeout(() => {
         if (renderer !== current || !current.getContext().isContextLost()) return;
+        // The objects of the scenes stay, but the old renderer must not keep them
+        for (const scene of scenes) scene.release();
+        current.dispose();
         renderer = undefined;
         onRestored();
       }, 2000));
@@ -341,6 +344,9 @@ function getRenderer(): WebGLRenderer | null {
   return renderer;
 }
 export const isWebGL = (): boolean => getRenderer() !== null;
+
+/** All the scenes of the page */
+const scenes = new Set<Scene3D>();
 
 /** 3D content of one axes. */
 export class Scene3D {
@@ -359,10 +365,12 @@ export class Scene3D {
    * Draws the objects in the figure.
    *
    * @param ratio Pixels of the screen for each pixel of the page
+   * @returns False if the graphics card does not work now: nothing was drawn
    */
-  draw(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, view: AxesView, camera: Camera, width: number, height: number, ratio: number): void {
+  draw(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, view: AxesView, camera: Camera, width: number, height: number, ratio: number): boolean {
     const gl = getRenderer();
-    if (!gl || gl.getContext().isContextLost()) return;
+    if (!gl || gl.getContext().isContextLost()) return false;
+    scenes.add(this);
     const objects = [...view.graphics.walk(view.axes)];
     this.update(view, objects, ratio);
     // Projection
@@ -391,10 +399,26 @@ export class Scene3D {
     // Reading one pixel: the browser waits for the end of the drawing. Without this, the copy was sometimes empty (same browser)
     const context = gl.getContext();
     context.readPixels(0, 0, 1, 1, context.RGBA, context.UNSIGNED_BYTE, onePixel);
+    // It stopped during the drawing
+    if (context.isContextLost()) return false;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(canvas, 0, canvas.height - h, w, h, 0, 0, w, h);
     ctx.restore();
+    return true;
+  }
+
+  /** The graphics card forgets the objects: they are sent again with the next drawing. */
+  release(): void {
+    this.scene.traverse((object) => {
+      const { geometry, material } = object as Partial<ThreeMesh>;
+      geometry?.dispose();
+      for (const m of Array.isArray(material) ? material : material ? [material] : []) {
+        ((m as ShaderMaterial).uniforms?.picture?.value as Texture | undefined)?.dispose();
+        m.dispose();
+      }
+    });
+    this.shared.map.value?.dispose();
   }
 
   private setProjection(p: Projection, width: number, height: number): void {
@@ -833,6 +857,7 @@ export class Scene3D {
   }
 
   dispose(): void {
+    scenes.delete(this);
     for (const item of this.items.values()) this.removeItem(item);
     this.items.clear();
     if (this.texts) {
