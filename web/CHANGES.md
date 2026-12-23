@@ -61,9 +61,9 @@ Not corrected, on purpose: a lock for two programs on the same database, and saf
 | Text that is not validated stays when the other page changes the same field. Units of the Record panel. First letters in the long lists | Units and letters tested, text only read |
 
 ### Results of the tests, last code of 2026-12-23
-- 47 tests with the real MATLAB (`tests/api`), and `test_sync.m`, `test_components.m`: all pass in R2024a and R2026b. R2025b was tested only with the code before the fourth review.
+- 50 tests with the real MATLAB (`tests/api`), and `test_sync.m`, `test_components.m`: all pass in R2024a and R2026b. R2025b was tested only with the code before the fourth review.
 - 97 tests without MATLAB: 65 of the page, 32 of the gateway. All pass.
-- 39 tests in a web browser: all pass in Firefox, WebKit, and Chromium with software drawing. Windows, macOS and the real Safari are not tested. Google Chrome was tested only with the code before the fourth review.
+- 40 tests in a web browser: all pass in Firefox, WebKit, and Chromium with software drawing. Windows, macOS and the real Safari are not tested. Google Chrome was tested only with the code before the fourth review.
 - Seen one time in WebKit, not explained: a new name typed in the explorer was not saved. Not repeated in 1864 attempts.
 - Chromium of the tests with the NVIDIA card of our computer: its graphics part crashes about 121 seconds after its start, also when no figure was open during the first 85 seconds. Not seen with software drawing, in Firefox or in WebKit. The test that is running at this moment can fail: use the option BST_TEST_ARGS of `tests/e2e/open_page.js`.
 
