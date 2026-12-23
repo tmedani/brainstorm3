@@ -38,11 +38,13 @@ const DEFAULTS: Record<string, Record<string, unknown>> = {
   },
   light: { position: [1, 0, 1], style: 'infinite', color: [1, 1, 1] },
   rectangle: { position: [0, 0, 1, 1], curvature: [0, 0], facecolor: 'none', edgecolor: [0, 0, 0], linewidth: 0.5, linestyle: '-' },
-  uipanel: { position: [0, 0, 1, 1], units: 'normalized', backgroundcolor: LIGHT },
+  uipanel: { position: [0, 0, 1, 1], units: 'normalized', backgroundcolor: LIGHT, title: '' },
   uicontrol: {
     position: [20, 20, 60, 20], units: 'pixels', style: 'pushbutton', string: '', value: 0, min: 0, max: 1, backgroundcolor: LIGHT,
     foregroundcolor: [0, 0, 0], horizontalalignment: 'center', enable: 'on', ...TEXT, fontsize: 8, tooltip: '', tooltipstring: '',
   },
+  uitoggletool: { state: 'off', enable: 'on', icon: '', tooltip: '', tooltipstring: '', separator: 'off' },
+  uipushtool: { enable: 'on', icon: '', tooltip: '', tooltipstring: '', separator: 'off' },
   hgjavacomponent: { position: [20, 20, 60, 20], units: 'pixels' },
   legend: {
     position: [0, 0, 0.1, 0.1], units: 'normalized', string: [], plotchildren: [], location: 'northeast', orientation: 'vertical', interpreter: 'tex',

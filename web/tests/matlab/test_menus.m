@@ -239,7 +239,8 @@ function RunMenu(title, getMenu, getReady, filter)
             if ~ismember(items{k}{1}, names)
                 iNext = k;
                 names{end+1} = items{k}{1}; %#ok<AGROW>
-                itemName = items{k}{1}(length(title)+1:end);
+                % The number of files changes after each projection of sources
+                itemName = regexprep(items{k}{1}(length(title)+1:end), '\(\d+\)', '(#)');
                 if ismember(itemName, slowItems)
                     continue;
                 elseif isempty(filter) || ~isempty(regexp(items{k}{1}, filter, 'once'))

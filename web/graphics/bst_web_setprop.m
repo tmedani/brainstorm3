@@ -43,6 +43,16 @@ end
 
 % ===== SPECIAL PROPERTIES =====
 switch (name)
+    case 'cdata'
+        % Button: name of an icon instead of its pixels, see java_geticon.m
+        if ischar(value)
+            name = 'icon';
+        end
+    case 'selectedobject'
+        if ~isempty(value)
+            bst_web_setprop(bst_web_handles(value), 'value', 1);
+        end
+        return;
     case 'parent'
         if isequal(value, obj.Parent)
             return;
@@ -67,7 +77,7 @@ switch (name)
     case 'units'
         if isfield(obj.P, 'position') && ~strcmp(value, obj.P.units)
             switch (obj.Type)
-                case {'axes', 'uipanel', 'uicontrol', 'hgjavacomponent', 'legend'}
+                case {'axes', 'uipanel', 'uibuttongroup', 'uicontrol', 'hgjavacomponent', 'legend'}
                     if isfield(obj.P, 'fontsize')
                         fontSize = obj.P.fontsize;
                     else
@@ -90,6 +100,21 @@ switch (name)
 end
 
 switch (obj.Type)
+    case 'uicontrol'
+        % Group of buttons: unselect the others
+        if strcmp(name, 'value') && ismember(obj.P.style, {'togglebutton', 'radiobutton'}) && isequal(value, obj.P.max)
+            objGroup = bst_web_handles(obj.Parent);
+            if ~isempty(objGroup) && isfield(objGroup.P, 'selectedobject')
+                objGroup.P.selectedobject = obj.H;
+                for h = setdiff(objGroup.Children, obj.H)
+                    objOther = bst_web_handles(h);
+                    if strcmp(objOther.Type, 'uicontrol') && isequal(objOther.P.value, objOther.P.max)
+                        objOther.P.value = objOther.P.min;
+                        SetChanged(objOther, 'value');
+                    end
+                end
+            end
+        end
     case 'axes'
         switch (name)
             case {'xlim', 'ylim', 'zlim', 'clim', 'alim', 'xtick', 'ytick', 'ztick', 'xticklabel', 'yticklabel', 'zticklabel', ...

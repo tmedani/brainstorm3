@@ -25,14 +25,17 @@ export function Controls({ figure }: { figure: GraphicObject }) {
     for (let i = parent.children.length - 1; i >= 0; i--) {
       const child = graphics.get(parent.children[i]!);
       if (!child?.isVisible) continue;
-      if (child.type === 'uipanel') add(child);
-      else if (['uicontrol', 'hgjavacomponent', 'legend'].includes(child.type)) list.push(child);
+      if (child.type === 'uipanel') {
+        add(child);
+        if (child.str('title')) list.push(child);
+      } else if (['uicontrol', 'hgjavacomponent', 'legend'].includes(child.type)) list.push(child);
     }
   };
   add(figure);
   const { height } = getFigureSize(figure);
   return list.map((object) => {
     const box = getBox(graphics, object);
+    if (object.type === 'uipanel') return <div key={object.h} className="figure-group" style={place(box)}><span>{object.str('title')}</span></div>;
     if (object.type === 'legend') return <Legend key={object.h} figure={figure} legend={object} />;
     // Not placed yet
     if (box.width < 2 || box.height < 2) return null;
@@ -94,6 +97,34 @@ function Control({ figure, control, box, figureHeight }: { figure: GraphicObject
     }
     default: return null;
   }
+}
+
+// ===== TOOLBAR =====
+/** Buttons above the drawing: manual registration of the sensors or of a surface, sphere of the head model. */
+export function Toolbar({ figure }: { figure: GraphicObject }) {
+  const getVisible = (parent: GraphicObject) => parent.children.map((h) => graphics.get(h)).filter((child) => child?.isVisible) as GraphicObject[];
+  const bars = getVisible(figure).filter((child) => child.type === 'uitoolbar');
+  // The last one created is the first of the list
+  const tools = bars.reverse().flatMap((bar) => getVisible(bar).reverse());
+  if (tools.length === 0) return null;
+  return (
+    <div className="figure-toolbar" role="toolbar" aria-label="Tools of this figure">
+      {tools.map((tool, i) => {
+        const title = plainLines(tool.str('tooltip') || tool.str('tooltipstring')) || undefined;
+        // Without the explanations: "Rotation/X: Press right button and move mouse up/down"
+        const name = title?.split(/\n|: Press /)[0];
+        return (
+          <button
+            key={tool.h} type="button" className={i > 0 && tool.str('separator') === 'on' ? 'has-separator' : undefined} title={title} aria-label={name} data-control={tool.h}
+            disabled={tool.str('enable') !== 'on'} aria-pressed={tool.type === 'uitoggletool' ? tool.str('state') === 'on' : undefined}
+            onClick={() => sendFigureEvent(figure.h, 'control', { object: tool.h })}
+          >
+            {hasIcon(tool.str('icon')) ? <Icon name={tool.str('icon')} /> : name}
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 // ===== LEGEND =====

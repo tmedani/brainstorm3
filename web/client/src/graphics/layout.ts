@@ -108,3 +108,15 @@ export function getScale(graphics: Graphics, axes: GraphicObject): Scale {
     linearY: y.linear && [-y.linear[0], -y.linear[1]],
   };
 }
+
+/** Axes and panels, from the back to the front. */
+export function* getContainers(graphics: Graphics, parent: GraphicObject): Generator<GraphicObject> {
+  for (let i = parent.children.length - 1; i >= 0; i--) {
+    const child = graphics.get(parent.children[i]!);
+    if (child?.type === 'axes') yield child;
+    else if (child?.type === 'uipanel' && child.isVisible) {
+      yield child;
+      yield* getContainers(graphics, child);
+    }
+  }
+}

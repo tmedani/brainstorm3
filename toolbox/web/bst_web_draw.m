@@ -79,8 +79,8 @@ function [s, bin] = Collect()
             obj.IsSent  = true;
         end
         % Axes to update
-        if strcmp(obj.Type, 'figure')
-            hAxes = [hAxes, obj.Children]; %#ok<AGROW>
+        if ismember(obj.Type, {'figure', 'uipanel', 'uibuttongroup'})
+            hAxes = [hAxes, GetAllAxes(obj)]; %#ok<AGROW>
         else
             hAxes(end+1) = GetAxes(obj); %#ok<AGROW>
         end
@@ -198,6 +198,19 @@ function obj = GetFigure(obj)
     end
 end
 
+% Axes of a figure or of a panel, also in the panels inside
+function hAxes = GetAllAxes(obj)
+    hAxes = [];
+    for h = obj.Children
+        objChild = bst_web_handles(h);
+        if strcmp(objChild.Type, 'axes')
+            hAxes(end+1) = h; %#ok<AGROW>
+        elseif ismember(objChild.Type, {'uipanel', 'uibuttongroup'})
+            hAxes = [hAxes, GetAllAxes(objChild)]; %#ok<AGROW>
+        end
+    end
+end
+
 function h = GetAxes(obj)
     while ~isempty(obj) && (obj.H ~= 0)
         if strcmp(obj.Type, 'axes')
@@ -212,7 +225,7 @@ end
 
 %% ===== GET OBJECT =====
 function [s, bin] = GetObject(obj, names, bin)
-    s = struct('h', obj.H, 'type', obj.Type, 'parent', obj.Parent);
+    s = struct('h', obj.H, 'type', strrep(obj.Type, 'uibuttongroup', 'uipanel'), 'parent', obj.Parent);
     set = struct();
     for i = 1:length(names)
         name = names{i};
@@ -334,8 +347,11 @@ end
 %    - isWheel : The mouse wheel is a zoom
 function [drag, isWheel] = GetDrag(obj)
     objFig = GetFigure(obj);
-    isWheel = IsFunction(objFig.P.windowscrollwheelfcn, 'FigureMouseWheelCallback') && IsFunction(objFig.P.windowbuttondownfcn, 'FigureClickCallback');
-    if ~strcmp(obj.P.tag, 'Axes3D') || ~IsFunction(objFig.P.windowbuttondownfcn, 'FigureClickCallback') || ~IsFunction(objFig.P.windowbuttonmotionfcn, 'FigureMouseMoveCallback')
+    % Manual registration, sphere of the head model: only the right button has another meaning
+    isView  = IsFunction(objFig.P.windowbuttondownfcn, 'FigureClickCallback') || IsFunction(objFig.P.windowbuttondownfcn, 'AlignButtonDown_Callback');
+    isMove  = IsFunction(objFig.P.windowbuttonmotionfcn, 'FigureMouseMoveCallback') || IsFunction(objFig.P.windowbuttonmotionfcn, 'AlignButtonMotion_Callback');
+    isWheel = isView && IsFunction(objFig.P.windowscrollwheelfcn, 'FigureMouseWheelCallback');
+    if ~strcmp(obj.P.tag, 'Axes3D') || ~isView || ~isMove
         drag = 'matlab';
         return;
     end
@@ -424,14 +440,31 @@ function Event(p) %#ok<DEFNU>
             if isempty(obj)
                 return;
             end
+            bst_web_handles('Current', 'figure', hFig);
+            % Button of the toolbar
+            if ismember(obj.Type, {'uitoggletool', 'uipushtool'})
+                ClickTool(obj);
+                return;
+            end
+            % Group of buttons: the selected button cannot be unselected
+            objGroup = bst_web_handles(obj.Parent);
+            isGroup = ~isempty(objGroup) && isfield(objGroup.P, 'selectedobject') && ismember(obj.P.style, {'togglebutton', 'radiobutton'});
+            if isGroup && isequal(obj.P.value, obj.P.max)
+                return;
+            end
             if isfield(p, 'value')
                 if ismember(obj.P.style, {'edit', 'text'})
                     obj.P.string = p.value;
+                elseif isGroup
+                    set(p.object, 'Value', obj.P.max);
                 else
                     obj.P.value = double(p.value);
                 end
             end
-            bst_web_handles('Current', 'figure', hFig);
+            if isGroup
+                Call(objGroup.H, 'selectionchangefcn',  struct('EventName', 'SelectionChanged', 'Source', objGroup.H, 'NewValue', p.object));
+                Call(objGroup.H, 'selectionchangedfcn', struct('EventName', 'SelectionChanged', 'Source', objGroup.H, 'NewValue', p.object));
+            end
             Call(p.object, 'callback', struct('EventName', 'Action', 'Source', p.object));
         case 'camera'
             % 3D view changed in the browser
@@ -462,6 +495,23 @@ function Event(p) %#ok<DEFNU>
         case 'close'
             close(hFig);
     end
+end
+
+% Button of the toolbar of a figure: the state changes before the callbacks
+function ClickTool(obj)
+    if ~strcmp(obj.P.enable, 'on')
+        return;
+    end
+    if strcmp(obj.Type, 'uitoggletool')
+        if strcmp(obj.P.state, 'on')
+            set(obj.H, 'State', 'off');
+            Call(obj.H, 'offcallback', struct('EventName', 'Off', 'Source', obj.H));
+        else
+            set(obj.H, 'State', 'on');
+            Call(obj.H, 'oncallback', struct('EventName', 'On', 'Source', obj.H));
+        end
+    end
+    Call(obj.H, 'clickedcallback', struct('EventName', 'Action', 'Source', obj.H));
 end
 
 % Same as with MATLAB: an error in a callback does not stop the interface

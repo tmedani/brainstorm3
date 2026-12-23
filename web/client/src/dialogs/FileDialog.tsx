@@ -9,6 +9,7 @@ import { toList } from '../api/decode';
 import type { FileAnswer, FileQuestion, FolderAnswer } from '../api/types';
 import { Icon } from '../text/Icon';
 import { Dialog } from './Dialog';
+import { getFileName } from './file_name';
 
 /** Files of the computer where MATLAB runs. */
 export function FileDialog({ question, onAnswer }: { question: FileQuestion; onAnswer: (value: FileAnswer | null) => void }) {
@@ -56,6 +57,10 @@ export function FileDialog({ question, onAnswer }: { question: FileQuestion; onA
     if (!canValidate) return;
     if (files.length > 0) send(files.map(join));
     else if (question.target !== 'files') send([folder.path]);
+  };
+  const changeFilter = (i: number) => {
+    setFilter(i);
+    if (question.isSave) setName(getFileName(name.trim(), toList(question.suffixes)[i - 1] ?? '', toList(question.formats)[i - 1] ?? ''));
   };
   const click = (entry: FolderAnswer['entries'][number], isMultiple: boolean) => {
     if (isReading) return;
@@ -114,7 +119,7 @@ export function FileDialog({ question, onAnswer }: { question: FileQuestion; onA
       <div className="file-options">
         {question.isSave && <label>Name:<input type="text" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && validate()} /></label>}
         {filters.length > 1 && (
-          <label>Format:<select value={iFilter} onChange={(e) => setFilter(Number(e.target.value))}>{filters.map((f, i) => <option key={i} value={i + 1}>{f}</option>)}</select></label>
+          <label>Format:<select value={iFilter} onChange={(e) => changeFilter(Number(e.target.value))}>{filters.map((f, i) => <option key={i} value={i + 1}>{f}</option>)}</select></label>
         )}
       </div>
     </Dialog>

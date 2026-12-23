@@ -12,7 +12,7 @@ import { useTheme } from '../state/theme';
 import { Icon } from '../text/Icon';
 import { panCamera, rollCamera, rotateCamera, zoomCamera } from './camera';
 import { getAxesView, type PlotTheme } from './canvas2d';
-import { Controls } from './Controls';
+import { Controls, Toolbar } from './Controls';
 import { ClickCounter, getMatlabKey, getModifierNames } from './keys';
 import { getFigureSize } from './layout';
 import type { GraphicObject } from './objects';
@@ -63,6 +63,7 @@ export function FigureWindow({ h, isHidden }: { h: number; isHidden: boolean }) 
           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>
         </button>
       </header>
+      <Toolbar figure={figure} />
       <FigureContent figure={figure} version={version} isHidden={isHidden} />
     </section>
   );

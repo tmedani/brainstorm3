@@ -5,7 +5,7 @@
 
 import {
   BackSide, BufferAttribute, BufferGeometry, Camera as ThreeCamera, ClampToEdgeWrapping, DataTexture, DoubleSide, DynamicDrawUsage, FrontSide, InstancedBufferAttribute,
-  InstancedBufferGeometry, LinearFilter, LinearSRGBColorSpace, Matrix4, Mesh as ThreeMesh, NearestFilter, Points, RGBAFormat, Scene, ShaderMaterial, Vector2,
+  InstancedBufferGeometry, LinearFilter, LinearSRGBColorSpace, Matrix4, Mesh as ThreeMesh, NearestFilter, Points, RGBAFormat, Scene, ShaderMaterial, Sphere, Vector2,
   Vector3, WebGLRenderer, type Object3D, type Side, type Texture,
 } from 'three';
 import type { MatlabArray } from '../api/decode';
@@ -497,7 +497,10 @@ export class Scene3D {
     }
   }
 
-  private add(item: Item, mesh: Object3D, layer: 'opaque' | 'back' | 'front'): void {
+  private add(item: Item, mesh: ThreeMesh | Points, layer: 'opaque' | 'back' | 'front'): void {
+    // Points that were removed are NaN: three.js cannot compute the sphere around the object
+    const positions = mesh.geometry.getAttribute('position').array as Float32Array;
+    if (positions.some(Number.isNaN)) mesh.geometry.boundingSphere = new Sphere();
     mesh.frustumCulled = false;
     mesh.matrixAutoUpdate = false;
     mesh.userData.layer = layer;

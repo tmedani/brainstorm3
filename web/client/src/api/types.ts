@@ -226,6 +226,9 @@ export interface FileQuestion {
   target?: 'files' | 'dirs' | 'files_and_dirs';
   path?: string;
   filters?: List<string>;
+  /** First suffix and name of each format */
+  suffixes?: List<string>;
+  formats?: List<string>;
   iFilter?: number;
 }
 

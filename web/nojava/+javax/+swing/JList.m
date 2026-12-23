@@ -50,6 +50,10 @@ methods
         end
     end
     function setListData(this, values)
+        % Also an array of objects, for example [BstListItem(...), BstListItem(...)]
+        if ~iscell(values)
+            values = num2cell(values);
+        end
         this.Model.Values = values(:)';
         this.iSelected = [];
         this.touch();

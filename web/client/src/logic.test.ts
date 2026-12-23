@@ -6,6 +6,7 @@
 import { describe, expect, test } from 'vitest';
 import { decodeAnswer, EventReader, toList, type MatlabArray } from './api/decode';
 import type { TreeAnswer } from './api/types';
+import { getFileName } from './dialogs/file_name';
 import { parseLabel, plainLines, plainText } from './text/parse_label';
 import { buildTree, getAncestors, getNodeIcon, getNodeStyle, getRows, restrictSelection } from './tree/model';
 
@@ -99,5 +100,18 @@ describe('database explorer', () => {
   test('selection of only one type', () => {
     expect(restrictSelection([node('d1'), node('d2')], node('d2'))).toHaveLength(2);
     expect(restrictSelection([node('d1'), node('k')], node('k'))).toEqual([node('k')]);
+  });
+});
+
+describe('save window', () => {
+  test('the name of the file follows the format, same as in java_getfile.m', () => {
+    expect(getFileName('run.mrk', '.vmrk', 'BRAINAMP')).toBe('run.vmrk');
+    expect(getFileName('run.mrk', '_events', 'BST')).toBe('events_run.mat');
+    expect(getFileName('events_run.mat', '_events', 'BST')).toBe('events_run.mat');
+    expect(getFileName('run.mrk', '_events.tsv', 'BIDS')).toBe('run_events.tsv');
+    expect(getFileName('a.b.nii', '.mri', 'CTF')).toBe('a.b.mri');
+    expect(getFileName('run.mrk', 'timestamps.npy', 'OEBIN')).toBe('timestamps.npy');
+    expect(getFileName('run.mrk', '.folder', 'X')).toBe('run.mrk');
+    expect(getFileName('', '.mri', 'CTF')).toBe('');
   });
 });

@@ -49,7 +49,14 @@ methods
     function value = getName(this)
         value = this.Text;
     end
+    function setName(this, value)
+        this.Text = char(value);
+    end
     function value = getComment(this)
+        value = this.Comment;
+    end
+    % Second argument of the constructor: called "fileName" in the Java class
+    function value = getFileName(this)
         value = this.Comment;
     end
     function value = getUserData(this)

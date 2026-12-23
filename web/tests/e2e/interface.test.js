@@ -384,6 +384,80 @@ test('anatomy: MRI and surfaces', async () => {
   await ready();
 });
 
+/** Moves the mouse with a button pressed: list of positions from the center of the figure */
+async function drag(figure, button, path) {
+  const box = await figure.locator('.figure-content').boundingBox();
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x + path[0][0], y + path[0][1]);
+  await page.mouse.down({ button });
+  for (const [dx, dy] of path.slice(1)) {
+    await page.mouse.move(x + dx, y + dy);
+    await wait(40);
+  }
+  await page.mouse.up({ button });
+  await ready();
+}
+
+test('registration of the sensors: toolbar of the figure, right button of the mouse', async () => {
+  await page.getByTitle('Close all figures and clear memory').click();
+  await waitFigures(0);
+  await session.openRow('Sim');
+  await session.runItem(row('10-10 (65)'), 'MRI registration', 'Edit...');
+  await waitFigures(1);
+  await ready();
+  const tool = (name) => page.locator('.figure-toolbar').getByRole('button', { name, exact: true });
+  assert.ok((await page.locator('.figure-toolbar button').count()) > 15);
+  assert.deepEqual(await page.locator('.figure-toolbar button').evaluateAll((list) => list.filter((e) => !e.ariaLabel && !e.textContent).length), 0);
+  await tool('Rotation/X').click();
+  await ready();
+  await tool('Rotation/Z').click();
+  await ready();
+  assert.deepEqual(await page.locator('.figure-toolbar [aria-pressed="true"]').evaluateAll((list) => list.map((e) => e.ariaLabel)), ['Rotation/Z']);
+  const before = await picture(signals());
+  await drag(signals(), 'right', [[0, 0], [0, -50], [0, -100]]);
+  assert.ok((await picture(signals())) !== before, 'The sensors move');
+  await signals().getByTitle('Close', { exact: true }).click();
+  await dialog().getByText('Would you like to save changes?').waitFor();
+  await dialog().getByRole('button', { name: 'No', exact: true }).click();
+  await waitFigures(0);
+  await ready();
+});
+
+test('scout drawn in the MRI: buttons, slices and mouse in the window of the mask', async () => {
+  await page.getByTitle('Close all figures and clear memory').click();
+  await waitFigures(0);
+  await page.getByTitle('Anatomy', { exact: true }).click();
+  await row('Default anatomy').waitFor();
+  await session.openRow('Default anatomy');
+  await row('cortex_15002V').dblclick();
+  await waitFigures(1);
+  await ready();
+  await openTab('Scout');
+  // New scout: one point of the surface
+  await page.locator('.tools').getByRole('button', { name: /Create scout/ }).first().click();
+  await ready();
+  const box = await signals().locator('.figure-content').boundingBox();
+  await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.5);
+  await ready();
+  await page.locator('.tools').getByRole('button', { name: 'Scout', exact: true }).click();
+  await page.locator('.menu-item', { hasText: 'Edit in MRI' }).click();
+  await waitFigures(2);
+  await ready();
+  await map().getByRole('button', { name: 'Sagittal' }).click();
+  await ready();
+  const before = await picture(map());
+  await drag(map(), 'left', Array.from({ length: 13 }, (_, i) => [150 + 50 * Math.sin((i * Math.PI) / 6), 50 - 50 * Math.cos((i * Math.PI) / 6)]));
+  assert.ok((await picture(map())) !== before, 'The region is displayed');
+  await map().getByRole('button', { name: 'Ok', exact: true }).click();
+  await waitFigures(1);
+  await ready();
+  await page.getByTitle('Close all figures and clear memory').click();
+  await waitFigures(0);
+  await page.getByTitle('Functional data (sorted by subjects)').click();
+  await row('Subject01').waitFor();
+  await ready();
+});
+
 test('web browser without 3D: message in the figure', async () => {
   const context = await session.browser.newContext();
   await context.addInitScript(() => {

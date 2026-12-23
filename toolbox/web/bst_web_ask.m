@@ -166,6 +166,13 @@ function [fileList, fileFormat, fileFilter] = AskFile(DialogType, WindowTitle, D
     elseif ischar(defaultFilter) && (size(Filters, 2) == 3)
         iFilter = max([1, find(strcmpi(Filters(:,3), defaultFilter), 1)]);
     end
+    % First suffix and name of each format: the page changes the name of the file with the format
+    suffixes = cellfun(@(c)char(GetFirst(c)), Filters(:,1)', 'UniformOutput', 0);
+    if (size(Filters, 2) == 3)
+        formats = Filters(:,3)';
+    else
+        formats = repmat({''}, 1, size(Filters, 1));
+    end
     sQuestion = struct(...
         'type',       'file', ...
         'title',      WindowTitle, ...
@@ -174,6 +181,8 @@ function [fileList, fileFormat, fileFilter] = AskFile(DialogType, WindowTitle, D
         'target',     FilesOrDir, ...
         'path',       DefaultDir, ...
         'filters',    {Filters(:,2)'}, ...
+        'suffixes',   {suffixes}, ...
+        'formats',    {formats}, ...
         'iFilter',    iFilter);
     answer = bst_web('Ask', sQuestion);
     if isempty(answer)
@@ -190,17 +199,26 @@ function [fileList, fileFormat, fileFilter] = AskFile(DialogType, WindowTitle, D
     % Save: add the extension, and confirm before replacing a file
     if sQuestion.isSave && ischar(fileList)
         suffix = Filters{answer.iFilter, 1};
-        if iscell(suffix)
-            suffix = suffix{1};
+        if ~iscell(suffix)
+            suffix = {suffix};
         end
         [fPath, fBase, fExt] = bst_fileparts(fileList);
-        if (suffix(1) == '.') && ~strcmp(suffix, '.folder') && ~strcmpi(fExt, suffix)
-            fileList = bst_fullfile(fPath, [fBase, suffix]);
+        % All the extensions of the format are valid (for example .nii and .gz)
+        if (suffix{1}(1) == '.') && ~strcmp(suffix{1}, '.folder') && ~any(strcmpi(fExt, suffix))
+            fileList = bst_fullfile(fPath, [fBase, suffix{1}]);
         end
         if file_exist(fileList) && ~isdir(fileList) && ~bst_web_ask('confirm', ['This file already exists: ' fileList 10 'Replace it?'], 'Save file')
             fileList   = [];
             fileFormat = [];
+            fileFilter = [];
         end
+    end
+end
+
+
+function c = GetFirst(c)
+    if iscell(c)
+        c = c{1};
     end
 end
 

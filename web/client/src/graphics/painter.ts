@@ -6,7 +6,7 @@
 import type { Camera } from '../api/types';
 import { css } from './colors';
 import { drawAxesBackground, drawAxesFrame, drawObject, getAxesView, getMapKey, getSortedObjects, getWeight, type AxesView, type Context, type PlotTheme } from './canvas2d';
-import { getBox, getFigureSize } from './layout';
+import { getBox, getContainers, getFigureSize } from './layout';
 import type { GraphicObject, Graphics } from './objects';
 import { isWebGL, Scene3D } from './scene3d';
 
@@ -125,18 +125,6 @@ export class Painter {
 
   dispose(): void {
     for (const h of [...this.scenes.keys()]) this.forget(h);
-  }
-}
-
-/** Axes and panels, from the back to the front. */
-function* getContainers(graphics: Graphics, parent: GraphicObject): Generator<GraphicObject> {
-  for (let i = parent.children.length - 1; i >= 0; i--) {
-    const child = graphics.get(parent.children[i]!);
-    if (child?.type === 'axes') yield child;
-    else if (child?.type === 'uipanel' && child.isVisible) {
-      yield child;
-      yield* getContainers(graphics, child);
-    }
   }
 }
 

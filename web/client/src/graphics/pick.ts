@@ -7,7 +7,7 @@ import type { Camera } from '../api/types';
 import { getProjection, project } from './camera';
 import { getImageLimits, getSortedObjects, getTextBlock, getTextPosition, type AxesView, type Context } from './canvas2d';
 import { getLinePoints, getMesh } from './geometry';
-import { getBox } from './layout';
+import { getBox, getContainers } from './layout';
 import type { GraphicObject, Graphics } from './objects';
 import { getTextOffset } from './text';
 
@@ -16,11 +16,13 @@ const NEAR = 5;
 
 /** Axes under the mouse, the one in front of the others. */
 export function findAxes(graphics: Graphics, figure: GraphicObject, x: number, y: number): GraphicObject | undefined {
-  return figure.children.map((h) => graphics.get(h)!).find((o) => {
-    if (o.type !== 'axes') return false;
-    const box = getBox(graphics, o);
-    return x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
-  });
+  let found: GraphicObject | undefined;
+  for (const object of getContainers(graphics, figure)) {
+    const box = getBox(graphics, object);
+    // A panel hides the axes that are behind
+    if (x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height) found = object.type === 'axes' ? object : undefined;
+  }
+  return found;
 }
 
 const canPick = (o: GraphicObject) => o.str('pickableparts') !== 'none';

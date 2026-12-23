@@ -48,23 +48,8 @@ files = gunzip(fullfile(tmpDir, 'data.gz'), tmpDir);
 fid = fopen(files{1}, 'r');
 M = fread(fid, Inf, '*uint8');
 fclose(fid);
-if ~isequal(GetAdler32(M), swapbytes(typecast(Z(end-3:end), 'uint32')))
+if ~isequal(get_adler32(M), swapbytes(typecast(Z(end-3:end), 'uint32')))
     error('The compressed data are damaged.');
 end
 M = typecast(M, 'int8');
-end
-
-
-%% ===== CHECKSUM =====
-function value = GetAdler32(M)
-    a = 1;
-    b = 0;
-    BLOCK = 1e6;
-    for i = 1:BLOCK:length(M)
-        x = double(M(i:min(i + BLOCK - 1, length(M))));
-        n = length(x);
-        b = mod(b + n * a + (n:-1:1) * x, 65521);
-        a = mod(a + sum(x), 65521);
-    end
-    value = uint32(b * 65536 + a);
 end

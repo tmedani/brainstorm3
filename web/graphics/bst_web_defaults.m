@@ -108,6 +108,8 @@ function sAll = CreateDefaults()
         'backgroundcolor', [.94 .94 .94], 'foregroundcolor', [0 0 0], 'horizontalalignment', 'center', 'callback', [], 'enable', 'on', ...
         'fontsize', 8, 'fontunits', 'points', 'fontname', 'Helvetica', 'fontweight', 'normal', 'fontangle', 'normal', 'tooltipstring', '', 'tooltip', '', ...
         'keypressfcn', [], 'cdata', [], 'icon', '', 'sliderstep', [.01 .1], 'listboxtop', 1, 'extent', [0 0 60 20]);
+    % Group of buttons: only one is selected
+    sAll.uibuttongroup = AddTo(sAll.uipanel, 'selectedobject', [], 'selectionchangefcn', [], 'selectionchangedfcn', []);
     % Java component in a figure, see javacomponent.m
     sAll.hgjavacomponent = AddTo(sCommon, 'position', [20 20 60 20], 'units', 'pixels', 'javapeer', [], 'backgroundcolor', [.94 .94 .94], 'resizefcn', []);
     % Legend
@@ -116,7 +118,10 @@ function sAll = CreateDefaults()
         'fontname', 'Helvetica', 'fontweight', 'normal', 'linewidth', .5, 'autoupdate', 'off', 'itemhitfcn', [], 'numcolumns', 1, 'title', []);
     % Menus of the figures: never displayed
     sAll.uimenu = AddTo(sCommon, 'label', '', 'text', '', 'callback', [], 'checked', 'off', 'enable', 'on', 'position', 1, 'separator', 'off', 'accelerator', '');
-    sAll.uitoggletool = AddTo(sCommon, 'state', 'off', 'enable', 'on', 'cdata', [], 'tooltipstring', '', 'clickedcallback', [], 'oncallback', [], 'offcallback', [], 'separator', 'off');
+    % Toolbars of the figures
+    sAll.uitoolbar    = sCommon;
+    sAll.uipushtool   = AddTo(sCommon, 'enable', 'on', 'cdata', [], 'icon', '', 'tooltipstring', '', 'tooltip', '', 'clickedcallback', [], 'separator', 'off');
+    sAll.uitoggletool = AddTo(sAll.uipushtool, 'state', 'off', 'oncallback', [], 'offcallback', []);
 end
 
 function s = AddTo(s, varargin)

@@ -151,6 +151,18 @@ if (nargin >= 3)
         isError = true;
     end
     assert(isError);
+    % Compression for the plugins JSONLab and JNIfTI
+    for method = {'zlib', 'gzip', 'base64'}
+        [Z, info] = zmat(values, 1, method{1});
+        assert(isequal(zmat(Z, info), values), method{1});
+    end
+    assert(isequal(dunzip(zmat(values, 1, 'zlib')), s.unzipped));
+    % List created with an array of objects, as in panel_ssp_selection.m
+    jList = javax.swing.JList([org.brainstorm.list.BstListItem('type', '', 'one', 'file.mat'), org.brainstorm.list.BstListItem('', '', 'two', 0)]);
+    assert(jList.getModel().getSize() == 2);
+    jItem = jList.getModel().getElementAt(0);
+    jItem.setName('new');
+    assert(strcmp(char(jList.getModel().getElementAt(0).toString()), 'new'));
     disp('All the values are the same.');
 end
 end
