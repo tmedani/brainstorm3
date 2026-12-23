@@ -93,7 +93,11 @@ function getFieldNames(children: number[]): Record<number, string> {
   for (const id of children) {
     const c = components.get(id);
     if (!c || c.visible === false) continue;
-    if (c.kind === 'JLabel') label = plainText(c.text ?? '').trim() || label;
+    if (c.kind === 'JLabel') {
+      // The long texts are not names
+      const text = plainText(c.text ?? '').trim();
+      if (text) label = text.length > 60 ? '' : text;
+    }
     else if (label) names[id] = label.replace(/\s*:$/, '');
   }
   return names;
@@ -143,7 +147,7 @@ function ButtonView({ id, c }: ViewProps) {
   const isMenu = c.icon === 'iconMenu';
   return (
     <button
-      type="button" className={isIcon ? 'tool-button ui-icon-button' : `button ui-button${isMenu ? ' is-menu' : ''}`} data-ui={id} disabled={c.enabled === false} title={getTitle(c)}
+      type="button" className={isIcon ? 'tool-button ui-icon-button' : `button ui-button${isMenu ? ' is-menu' : ''}${/^[<>]+$/.test(c.text ?? '') ? ' is-arrow' : ''}`} data-ui={id} disabled={c.enabled === false} title={getTitle(c)}
       aria-pressed={isToggle ? (c.selected ?? false) : undefined} aria-label={isIcon ? getTitle(c)?.split('\n')[0] : undefined}
       style={{ ...(isIcon ? {} : getSize(c)), ...colors, fontWeight: c.bold ? 600 : undefined }}
       onClick={() => {

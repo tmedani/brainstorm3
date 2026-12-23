@@ -63,7 +63,14 @@ export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu
     element.style.top = `${y}px`;
   }, [place, items, error]);
 
-  useEffect(() => ref.current?.focus({ preventScroll: true }), []);
+  // When the menu is closed: the keyboard returns to the control that opened it
+  useEffect(() => {
+    const previous = document.activeElement;
+    ref.current?.focus({ preventScroll: true });
+    return () => {
+      if (document.activeElement === document.body && previous instanceof HTMLElement) previous.focus({ preventScroll: true });
+    };
+  }, []);
 
   // Click outside of the menu, or window without focus
   useEffect(() => {

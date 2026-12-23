@@ -147,18 +147,19 @@ select,
 textarea {
   min-width: 0;
   padding: 2px 6px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 3px;
   background: var(--surface);
 }
 
 input[type='text']:hover:enabled,
 select:hover:enabled {
-  border-color: var(--border-strong);
+  border-color: var(--text);
 }
 
 input:disabled,
 select:disabled {
+  border-color: var(--border);
   color: var(--muted);
   background: var(--canvas);
 }
@@ -667,7 +668,7 @@ a.button:hover {
 
 .tabs button {
   flex: 1 1 auto;
-  padding: 2px 8px;
+  padding: 2px 5px;
   border: 1px solid transparent;
   border-radius: 6px;
   background: none;
@@ -1370,6 +1371,12 @@ input[type='range']::-moz-range-thumb {
   gap: 5px;
   padding: 1px 6px;
   white-space: nowrap;
+}
+
+/* Previous and next time: more place for the value */
+.ui-button.is-arrow {
+  min-width: 18px;
+  padding: 1px 2px;
 }
 
 .ui-button[aria-pressed='true'],
