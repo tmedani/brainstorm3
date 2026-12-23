@@ -145,6 +145,7 @@ export interface UiDescription {
   // Text
   editable?: boolean;
   columns?: number | List<TableColumn>;
+  placeholder?: string;
   isHtml?: boolean;
   // Values
   value?: number;

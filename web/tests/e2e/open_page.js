@@ -4,7 +4,9 @@
 // Authors: Takfarinas Medani, 2026
 
 // Starts the gateway, the real MATLAB and a real browser
+import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,6 +74,25 @@ export async function openPage({ isLocal = true } = {}) {
         last = next;
       }
       throw new Error('The picture never stops changing');
+    },
+    /** Two pictures must be the same: a graphics card can change the color of some pixels. If not, both are kept in BST_TEST_PICTURES */
+    async same(first, second, message) {
+      if (first === second) return;
+      const part = await page.evaluate(async (pictures) => {
+        const [a, b] = await Promise.all(pictures.map(async (data) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${data}`;
+          await image.decode();
+          const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d');
+          ctx.drawImage(image, 0, 0);
+          return ctx.getImageData(0, 0, image.width, image.height).data;
+        }));
+        return a.length !== b.length ? 1 : a.reduce((n, v, i) => n + (Math.abs(v - b[i]) > 8), 0) / a.length;
+      }, [first, second]);
+      const folder = process.env.BST_TEST_PICTURES;
+      const name = message.replace(/[^\w]+/g, '_');
+      if (part > 0.0005 && folder) [first, second].forEach((data, i) => writeFileSync(path.join(folder, `different_${name}_${i + 1}.png`), Buffer.from(data, 'base64')));
+      assert.ok(part <= 0.0005, `${message}: ${(100 * part).toFixed(3)} % of the picture is different`);
     },
     /** Picture of the page after each test, in the folder BST_TEST_PICTURES */
     async save(name) {

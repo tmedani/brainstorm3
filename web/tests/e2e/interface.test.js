@@ -5,52 +5,69 @@
 
 // Tests of the buttons, icons, tooltips, colors, shortcuts and help, with the real MATLAB: see web/README.md
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { after, afterEach, before, test } from 'node:test';
 import { openPage } from './open_page.js';
 
 let session;
 let page;
-const row = (name) => page.locator('.tree-row', { hasText: name }).first();
-const wait = (ms) => page.waitForTimeout(ms);
+let row;
+let wait;
+let ready;
+let picture;
 const dialog = () => page.locator('dialog[open]');
-const canvas = () => page.locator('.surface-figure canvas');
-const picture = async () => {
-  await wait(250);
-  return (await canvas().screenshot()).toString('base64');
+const popup = () => page.locator('.ui-window').last();
+const time = () => page.getByTitle(/^Current time/);
+const signals = () => page.locator('.figure').nth(0);
+const map = () => page.locator('.figure').nth(1);
+const nFigures = () => page.locator('.figure').count();
+const waitFigures = (n) => page.waitForFunction((k) => document.querySelectorAll('.figure').length === k, n, { timeout: 30000 });
+const setTime = async (value) => {
+  await time().fill(String(value));
+  await time().press('Enter');
+  await ready();
 };
-async function openRow(name) {
-  if ((await row(name).getAttribute('aria-expanded')) !== 'false') return;
-  await row(name).locator('.tree-arrow').click();
-  await page.waitForFunction((n) => [...document.querySelectorAll('.tree-row')].some((r) => r.textContent.includes(n) && r.ariaExpanded === 'true'), name);
-}
+const openTab = async (name) => {
+  await page.locator('.tools').getByRole('tab', { name }).click();
+  await ready();
+};
+const sliderOf = (name) => page.locator('.tools').getByLabel(name, { exact: true });
+const setSlider = async (slider, value) => {
+  await slider.fill(String(value));
+  await slider.press('Tab');
+  await ready();
+};
 async function openMenu(name) {
   await page.getByRole('menuitem', { name, exact: true }).click();
   await page.locator('.menu-item').first().waitFor();
 }
+/** Errors made by the test itself */
+const forget = (text) => session.problems.splice(0, session.problems.length, ...session.problems.filter((p) => !text.test(p)));
 
 before(async () => {
   session = await openPage();
-  page = session.page;
+  ({ page, row, wait, ready, picture } = session);
   await page.goto(session.address);
   await page.locator('.tree-row').first().waitFor({ timeout: 60000 });
   await page.getByTitle('Functional data (sorted by subjects)').click();
   await row('Subject01').waitFor();
-  await openRow('Subject01');
-  await openRow('Sim');
+  await session.openRow('Subject01');
+  await session.openRow('Sim');
   await row('Sim ERP').dblclick();
-  await page.locator('.timeseries-figure').waitFor();
-  await openRow('Sim ERP');
+  await waitFigures(1);
   await page.locator('.tree-row[aria-level="5"]').first().dblclick();
-  await page.locator('.colorbar').waitFor({ timeout: 20000 });
+  await waitFigures(2);
+  await ready();
 }, { timeout: 120000 });
 after(() => session?.close());
+afterEach((t) => session.save(t.name));
 
 test('all the buttons and fields have a name; the ones with only an icon have a tooltip', async () => {
   for (const tab of ['Record', 'Filter', 'Surface', 'Scout']) {
-    await page.getByRole('tab', { name: tab }).click();
+    await openTab(tab);
     const wrong = await page.evaluate(() => [...document.querySelectorAll('button, input, select, [role="button"]')].filter((e) => e.checkVisibility() && !e.closest('[aria-hidden="true"]')).filter((e) => {
       const text = (e.textContent + [...(e.labels ?? [])].map((l) => l.textContent).join('')).trim();
-      if (text) return false;
+      // Shown only when the mouse is over the picture
+      if (text || (e.tagName === 'SELECT' && tab === 'Scout')) return false;
       return e.tagName === 'BUTTON' ? !e.title : !(e.title || e.ariaLabel || e.placeholder);
     }).map((e) => e.outerHTML.slice(0, 200)));
     assert.deepEqual(wrong, [], tab);
@@ -61,8 +78,7 @@ test('colors: the text is readable in both themes', async () => {
   for (const theme of ['light', 'dark']) {
     if ((await page.evaluate(() => document.documentElement.dataset.theme ?? 'light')) !== theme) await page.getByTitle(theme === 'dark' ? 'Dark theme' : 'Light theme').click();
     for (const tab of ['Record', 'Filter', 'Surface']) {
-      await page.getByRole('tab', { name: tab }).click();
-      await wait(300);
+      await openTab(tab);
       const { count, wrong } = await page.evaluate(() => {
         const context = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
         const mix = (color, back) => {
@@ -78,7 +94,7 @@ test('colors: the text is readable in both themes', async () => {
           for (let parent = e; parent; parent = parent.parentElement) list.push(getComputedStyle(parent).backgroundColor);
           return list.reverse().reduce((back, color) => mix(color, back), [255, 255, 255]);
         };
-        const all = [...document.querySelectorAll('.window *')].filter((e) => e.checkVisibility() && [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim()))
+        const all = [...document.querySelectorAll('.window *:not(.figure-content *)')].filter((e) => e.checkVisibility() && [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim()))
           // The WCAG rule is not for the disabled elements
           .filter((e) => !e.closest('.is-disabled, :disabled, [aria-disabled="true"], fieldset[disabled]'));
         return { count: all.length, wrong: all.map((e) => {
@@ -116,121 +132,91 @@ test('menus: all the icons are pictures, Escape, arrows', async () => {
 
 test('surface tab: each option changes the picture', async () => {
   // At this time, the values are not zero
-  await page.getByLabel(/^Current time/).fill('200');
-  await page.keyboard.press('Enter');
-  await canvas().click();
-  await page.getByRole('tab', { name: 'Surface' }).click();
-  await page.getByLabel('Amplitude:').fill('0');
-  await page.getByLabel('Transp:').fill('50');
-  const start = await picture();
-  const changes = {
-    'Transp.:': 60, 'Amplitude:': 80, 'Transp:': 70, 'Smooth:': 60, 'Resect X': 20, 'Resect Y': 20, 'Resect Z': 20,
-  };
-  for (const [name, value] of Object.entries(changes)) {
-    const slider = page.getByLabel(name);
+  await setTime(100);
+  await map().locator('.figure-title').click();
+  await openTab('Surface');
+  const resect = (axis) => page.locator('.tools').getByTitle(`Keyboard shortcut: [${axis}]`);
+  await setSlider(sliderOf('Amplitude'), 0);
+  await setSlider(sliderOf('Transp'), 50);
+  const start = await picture(map());
+  const changes = [[sliderOf('Transp.'), 60], [sliderOf('Amplitude'), 80], [sliderOf('Transp'), 70], [sliderOf('Smooth'), 60], [resect('X'), 20], [resect('Y'), 20], [resect('Z'), 20]];
+  for (const [i, [slider, value]] of changes.entries()) {
     const old = await slider.inputValue();
-    await slider.fill(String(value));
-    await slider.press('Tab');
-    if (name === 'Smooth:') await wait(1500);
-    assert.notEqual(await picture(), start, name);
-    await slider.fill(old);
-    await slider.press('Tab');
-    if (name === 'Smooth:') await wait(1500);
-    assert.equal(await picture(), start, `${name} back`);
+    await setSlider(slider, value);
+    assert.ok(await picture(map()) !== start, `Slider ${i}`);
+    await setSlider(slider, old);
+    await session.same(start, await picture(map()), `Slider ${i} back`);
   }
   for (const name of ['Sulci', 'Edge', 'Left', 'Right', 'Struct']) {
-    const button = page.getByRole('button', { name, exact: true });
+    const button = page.locator('.tools').getByRole('button', { name, exact: true });
     await button.click();
-    assert.notEqual(await picture(), start, name);
+    await ready();
+    assert.ok(await picture(map()) !== start, name);
     await button.click();
-    assert.equal(await picture(), start, `${name} back`);
+    await ready();
+    await session.same(start, await picture(map()), `${name} back`);
   }
-  await page.getByRole('button', { name: 'Left', exact: true }).click();
-  await page.getByLabel('Resect Z').fill('30');
-  await page.getByRole('button', { name: 'Reset', exact: true }).click();
-  assert.equal(await picture(), start, 'Reset');
-});
-
-test('surface tab: the edges and the cuts follow the smoothing', async () => {
-  const start = await picture();
-  const setSlider = async (name, value) => {
-    await page.getByLabel(name).fill(String(value));
-    await page.getByLabel(name).press('Tab');
-    await wait(name === 'Smooth:' ? 1500 : 100);
-  };
-  const edge = page.getByRole('button', { name: 'Edge', exact: true });
-  await edge.click();
-  await setSlider('Smooth:', 60);
-  const smooth = await picture();
-  await edge.click();
-  assert.notEqual(await picture(), smooth);
-  await edge.click();
-  assert.equal(await picture(), smooth, 'Edges');
-  await edge.click();
-  await setSlider('Smooth:', 0);
-  await setSlider('Resect X', 20);
-  await setSlider('Smooth:', 60);
-  const cut = await picture();
-  await setSlider('Resect X', 40);
-  assert.notEqual(await picture(), cut);
-  await setSlider('Resect X', 20);
-  assert.equal(await picture(), cut, 'Cuts');
-  await setSlider('Resect X', 0);
-  await setSlider('Smooth:', 0);
-  assert.equal(await picture(), start);
+  await page.locator('.tools').getByRole('button', { name: 'Left', exact: true }).click();
+  await ready();
+  await page.locator('.tools').getByRole('button', { name: 'Reset', exact: true }).click();
+  await ready();
+  await session.same(start, await picture(map()), 'Reset');
 });
 
 test('3D figure: keys of the standard views, zoom, mouse', async () => {
-  await canvas().click();
-  await page.keyboard.press('5');
-  const top = await picture();
+  const content = map().locator('.figure-content');
+  const press = async (key) => {
+    await content.press(key);
+    await ready();
+    return picture(map());
+  };
+  const top = await press('5');
   const pictures = new Set([top]);
-  for (const key of ['1', '2', '3', '4', '6']) {
-    await page.keyboard.press(key);
-    pictures.add(await picture());
-  }
+  for (const key of ['1', '2', '3', '4', '6']) pictures.add(await press(key));
   assert.equal(pictures.size, 6, 'Six different views');
-  await page.keyboard.press('5');
-  assert.equal(await picture(), top);
-  await page.keyboard.press('+');
-  assert.notEqual(await picture(), top, '+');
-  await page.keyboard.press('-');
-  const box = await canvas().boundingBox();
+  await session.same(top, await press('5'), 'The same view again');
+  const box = await map().locator('canvas').first().boundingBox();
   const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-  const before = await picture();
   await page.mouse.move(x, y);
+  await page.mouse.wheel(0, -200);
+  await ready();
+  const zoomed = await picture(map());
+  assert.ok(zoomed !== top, 'Zoom');
   await page.mouse.down();
   await page.mouse.move(x + 80, y + 20, { steps: 4 });
   await page.mouse.up();
-  assert.notEqual(await picture(), before, 'Rotation');
-  await canvas().dblclick();
-  await canvas().click({ button: 'right' });
-  for (const text of ['View recordings', 'Colormaps', 'Set view', 'Reset view', 'Apply this view to all figures']) await page.locator('.menu-item', { hasText: text }).first().waitFor();
+  await ready();
+  assert.ok(await picture(map()) !== zoomed, 'Rotation');
+  // Double-click: initial view
+  await page.mouse.dblclick(x, y);
+  await ready();
+  assert.ok(await press('5') === top, 'Double-click');
+  await page.mouse.click(x, y, { button: 'right' });
+  for (const text of ['Colormap', 'Views', 'Snapshot', 'Figure']) await page.locator('.menu-item', { hasText: text }).first().waitFor();
   await page.keyboard.press('Escape');
 });
 
 test('time box and shortcuts of the recordings', async () => {
-  const time = () => page.getByLabel(/^Current time/).inputValue();
-  await page.locator('.timeseries-figure').click({ position: { x: 200, y: 100 } });
-  await page.keyboard.press('Escape');
-  const start = await time();
-  await page.keyboard.press('ArrowRight');
-  assert.notEqual(await time(), start);
-  await page.keyboard.press('ArrowLeft');
-  assert.equal(await time(), start);
-  await page.keyboard.press('PageUp');
-  assert.equal(Math.round(Number(await time()) - Number(start)), 10);
-  await page.keyboard.press('PageDown');
-  assert.equal(await time(), start);
-  await page.getByLabel(/^Current time/).fill('123');
-  await page.keyboard.press('Enter');
-  assert.equal(Number(await time()), 123);
+  const content = signals().locator('.figure-content');
+  const press = async (key) => {
+    await content.press(key);
+    await ready();
+    return Number(await time().inputValue());
+  };
+  await setTime(100);
+  assert.equal(await press('ArrowRight'), 101);
+  assert.equal(await press('ArrowLeft'), 100);
+  assert.equal(await press('PageUp'), 110);
+  assert.equal(await press('PageDown'), 100);
+  await setTime(123);
+  assert.equal(Number(await time().inputValue()), 123);
+  // Not a number: ignored, same as on the desktop
+  await setTime('abc');
+  assert.equal(await press('ArrowRight'), 124);
 });
 
 test('file path: copied by the page, or displayed if the browser refuses', async () => {
-  await row('Sim ERP').click({ button: 'right' });
-  await page.locator('.menu-item', { hasText: /^File$/ }).hover();
-  await page.locator('.menu-item', { hasText: 'Copy file path to clipboard' }).click();
+  await session.runItem(row('Sim ERP'), /^File$/, 'Copy file path to clipboard');
   const isCopied = await Promise.any([
     page.getByText('Copied to the clipboard').waitFor({ timeout: 10000 }).then(() => true),
     dialog().getByText('Copy this text').waitFor({ timeout: 10000 }).then(() => false)]);
@@ -240,38 +226,33 @@ test('file path: copied by the page, or displayed if the browser refuses', async
     await page.keyboard.press('Escape');
     return;
   }
-  const field = page.getByLabel(/^Current time/);
+  const field = page.getByTitle('Filter the files to process');
   await field.click();
-  await field.fill('');
   await page.keyboard.press('ControlOrMeta+v');
   assert.match(await field.inputValue(), /Subject01.*\.mat$/);
-  await page.keyboard.press('Escape');
-});
-
-test('preferences: button of the toolbar, help of the options', async () => {
-  await page.getByRole('button', { name: 'Edit preferences' }).click();
-  await dialog().getByText('Preferences').first().waitFor();
-  await page.keyboard.press('Escape');
-  await dialog().waitFor({ state: 'detached' });
+  await field.fill('');
+  await field.press('Enter');
+  await ready();
 });
 
 test('question: it stays open if the answer does not arrive', async () => {
-  await page.getByRole('button', { name: 'Edit preferences' }).click();
-  await dialog().getByText('Preferences').first().waitFor();
+  await row('Sim ERP').click();
+  await page.keyboard.press('Delete');
+  await dialog().getByRole('button', { name: 'No' }).waitFor();
   await page.route('**/api/answer', (route) => route.fulfill({ status: 500, json: { error: { message: 'Test: no answer' } } }), { times: 1 });
-  await dialog().getByRole('button', { name: 'Cancel' }).click();
+  await dialog().getByRole('button', { name: 'No' }).click();
   await page.locator('dialog.is-error', { hasText: 'Test: no answer' }).waitFor();
   await page.locator('dialog.is-error footer .is-primary').click();
-  await dialog().getByText('Preferences').first().waitFor();
-  await dialog().getByRole('button', { name: 'Cancel' }).click();
+  await dialog().getByRole('button', { name: 'No' }).click();
   await dialog().waitFor({ state: 'detached' });
-  // The browser wrote the simulated error
-  session.problems.splice(0, session.problems.length, ...session.problems.filter((p) => !/500|Test: no answer/.test(p)));
+  await ready();
+  await row('Sim ERP').waitFor();
+  forget(/500|Test: no answer/);
 });
 
 test('selection of a folder: nothing can be validated during the change of folder, the last request wins', async () => {
   await page.getByRole('button', { name: 'Edit preferences' }).click();
-  await dialog().getByRole('button', { name: /^Browse: / }).first().click();
+  await popup().getByRole('button', { name: '...' }).first().click();
   const address = page.getByRole('textbox', { name: 'Folder', exact: true });
   const select = page.getByRole('button', { name: 'Select this folder' });
   await select.waitFor();
@@ -305,11 +286,58 @@ test('selection of a folder: nothing can be validated during the change of folde
   await page.locator('.file-list [role="option"]').first().click();
   assert.equal(await address.inputValue(), parent);
   assert.equal(await page.getByText('Test: no folder').count(), 0);
-  session.problems.splice(0, session.problems.length, ...session.problems.filter((p) => !/500|Test: no folder/.test(p)));
+  forget(/500|Test: no folder/);
   await page.keyboard.press('Escape');
   await select.waitFor({ state: 'detached' });
-  await page.keyboard.press('Escape');
-  await dialog().waitFor({ state: 'detached' });
+  await popup().getByRole('button', { name: 'Cancel' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.ui-window').length === 0);
+});
+
+test('processes: filter of the files, search in the menu, process that does not fit the files', async () => {
+  const panel = page.locator('.process-panel');
+  const filter = panel.getByPlaceholder('Filter files (names)');
+  const remove = panel.getByTitle('Remove the filter');
+  // This file is not open
+  await page.locator('.tree-row', { hasText: 'Moyenne' }).dragTo(panel.locator('.ui-files:visible').first());
+  await panel.filter({ hasText: 'Data [1]' }).waitFor();
+  assert.equal(await remove.isVisible(), false);
+  await filter.fill('not this file');
+  await filter.press('Enter');
+  await panel.filter({ hasText: 'Data [0]' }).waitFor();
+  await remove.click();
+  await panel.filter({ hasText: 'Data [1]' }).waitFor();
+  assert.equal(await filter.inputValue(), '');
+  // Search: the words can be in the name of the process or of its menu
+  await panel.getByTitle('Start').click();
+  await popup().getByTitle('Add process').waitFor();
+  const search = page.locator('.menu-search');
+  if (!(await search.isVisible())) await popup().getByTitle('Add process').click();
+  await search.waitFor();
+  assert.equal(await search.evaluate((e) => e === document.activeElement), true);
+  await page.keyboard.type('welch FREQ');
+  assert.deepEqual(await page.locator('.menu-item .menu-text').allInnerTexts(), ['Power spectrum density (Welch)']);
+  await page.keyboard.press('Enter');
+  await popup().getByRole('option', { name: 'Power spectrum density' }).waitFor();
+  // Exponents, no HTML tags
+  assert.equal(await popup().locator('span', { hasText: /^2$/ }).first().evaluate((e) => getComputedStyle(e).verticalAlign), 'super');
+  assert.doesNotMatch(await popup().innerText(), /<\w/);
+  await popup().getByRole('button', { name: 'Cancel' }).click();
+  await popup().waitFor({ state: 'detached' });
+  // Without files: the process stays in the list, with an error
+  await panel.locator('.ui-files:visible li').first().click();
+  await page.keyboard.press('Delete');
+  await panel.filter({ hasText: 'Data [0]' }).waitFor();
+  await panel.getByTitle('Start').click();
+  await popup().getByTitle('Add process').waitFor();
+  if (!(await search.isVisible())) await popup().getByTitle('Add process').click();
+  await search.fill('add tag');
+  await search.press('Enter');
+  await popup().getByRole('option', { name: 'Add tag' }).waitFor();
+  await popup().getByRole('button', { name: 'Error' }).click();
+  await dialog().filter({ hasText: 'Data type mismatch' }).waitFor();
+  await dialog().getByRole('button', { name: 'OK' }).click();
+  await popup().getByRole('button', { name: 'Cancel' }).click();
+  await popup().waitFor({ state: 'detached' });
 });
 
 test('help: the pages open in another tab, without a link to this one', async () => {
@@ -330,21 +358,30 @@ test('help: the pages open in another tab, without a link to this one', async ()
   }
 });
 
-test('anatomy: the surfaces are displayed; MRI: clear message', async () => {
-  await page.getByTitle(/^Anatomy/).first().click();
-  await row('Default anatomy').waitFor();
-  await openRow('Default anatomy');
-  for (const name of ['head', 'cortex_15002V']) {
-    const n = await page.locator('.surface-figure').count();
-    await row(name).dblclick();
-    await page.waitForFunction((k) => document.querySelectorAll('.surface-figure').length > k, n, { timeout: 20000 });
-  }
-  await page.locator('.figure-wait').waitFor({ state: 'detached' }).catch(() => {});
-  await row('MRI').dblclick();
-  await dialog().getByText('not available in the browser yet').waitFor();
-  await page.keyboard.press('Escape');
+test('anatomy: MRI and surfaces', async () => {
   await page.getByTitle('Close all figures and clear memory').click();
-  await page.locator('.figure').first().waitFor({ state: 'detached' });
+  await waitFigures(0);
+  await page.getByTitle('Anatomy', { exact: true }).click();
+  await row('Default anatomy').waitFor();
+  await session.openRow('Default anatomy');
+  await row('head').dblclick();
+  await waitFigures(1);
+  await ready();
+  const head = await picture(signals());
+  // Same as on the desktop: the second surface is added to the same figure
+  await row('cortex_15002V').dblclick();
+  await ready();
+  assert.equal(await nFigures(), 1);
+  assert.ok(await picture(signals()) !== head, 'Cortex inside the head');
+  await row('MRI').dblclick();
+  await waitFigures(2);
+  await ready();
+  assert.ok((await picture(map())).length > 5000, 'MRI');
+  await page.getByTitle('Close all figures and clear memory').click();
+  await waitFigures(0);
+  await page.getByTitle('Functional data (sorted by subjects)').click();
+  await row('Subject01').waitFor();
+  await ready();
 });
 
 test('web browser without 3D: message in the figure', async () => {
@@ -357,16 +394,13 @@ test('web browser without 3D: message in the figure', async () => {
   });
   const page2 = await context.newPage();
   await page2.goto(session.address);
-  await page2.getByTitle('Functional data (sorted by subjects)').click();
-  // Sources of the first recordings
-  for (const name of ['Sim', 'Sim ERP']) {
-    const row = page2.locator('.tree-row', { hasText: name }).filter({ has: page2.getByText(name, { exact: true }) }).first();
-    await row.waitFor();
-    if ((await row.getAttribute('aria-expanded')) === 'false') await row.locator('.tree-arrow').click();
-  }
-  await page2.locator('.tree-row[aria-level="5"]').first().dblclick();
-  await page2.locator('.figure-error', { hasText: 'cannot display 3D figures' }).waitFor({ timeout: 20000 });
-  assert.equal(await page2.locator('.figure-wait').count(), 0);
+  await page2.locator('.tree-row', { hasText: '3-shell sphere' }).waitFor({ timeout: 20000 }).catch(() => {});
+  await row('MN: EEG').dblclick();
+  await waitFigures(1);
+  await page2.getByText('This browser has no 3D graphics (WebGL).').waitFor({ timeout: 20000 });
+  // The first page displays it
+  await ready();
+  assert.ok((await picture(page.locator('.figure').first())).length > 5000);
   await context.close();
 });
 

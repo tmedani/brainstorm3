@@ -9,7 +9,7 @@ import { graphics, sendFigureEvent } from '../state/drawing';
 import { ComponentView } from '../swing/ComponentView';
 import { hasIcon, Icon } from '../text/Icon';
 import { Text } from '../text/Label';
-import { plainText } from '../text/parse_label';
+import { plainLines } from '../text/parse_label';
 import { css } from './colors';
 import { getDash, getLineWidth } from './canvas2d';
 import { getBox, getFigureSize, getFontSize, type Box } from './layout';
@@ -57,7 +57,7 @@ function Control({ figure, control, box, figureHeight }: { figure: GraphicObject
     color: isBlack && isLight ? undefined : css(color), background: isLight || !background ? undefined : css(background), textAlign: control.str('horizontalalignment') as 'left',
   };
   const isDisabled = control.str('enable') !== 'on';
-  const title = plainText(control.str('tooltip') || control.str('tooltipstring')).trim() || undefined;
+  const title = plainLines(control.str('tooltip') || control.str('tooltipstring')) || undefined;
   const icon = control.str('icon');
   const common = { style, title, disabled: isDisabled, 'data-control': control.h };
   const label = <Text text={text} />;
@@ -86,7 +86,7 @@ function Control({ figure, control, box, figureHeight }: { figure: GraphicObject
       const isOn = control.num('value') === control.num('max');
       // Buttons of a dark figure: no frame
       return (
-        <button type="button" className={`figure-control ui-button${isLight ? '' : ' is-flat'}`} {...common} aria-pressed={isToggle ? isOn : undefined} aria-label={title}
+        <button type="button" className={`figure-control ui-button${isLight ? '' : ' is-flat'}`} {...common} aria-pressed={isToggle ? isOn : undefined} aria-label={title?.split('\n')[0]}
           onClick={() => send(isToggle ? (isOn ? control.num('min') : control.num('max')) : undefined)}>
           {icon && hasIcon(icon) ? <Icon name={icon} /> : label}
         </button>

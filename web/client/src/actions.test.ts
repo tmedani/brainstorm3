@@ -10,7 +10,7 @@ import type { DrawMessage, MenuItem, ServerEvent, TreeAnswer } from './api/types
 const api = vi.hoisted(() => ({ call: vi.fn(), setContext: vi.fn(), quit: vi.fn(), restart: vi.fn(), listen: vi.fn(), readKey: vi.fn() }));
 vi.mock('./api/connection', () => api);
 
-import { findNext } from './menu/keyboard';
+import { countActions, findNext, searchItems } from './menu/keyboard';
 import { refreshTree, start, stopMatlab } from './state/actions';
 import { forgetDrawings, graphics, readDrawings, receiveDrawing, sendFigureEvent } from './state/drawing';
 import { getState, setState, useStore } from './state/store';
@@ -137,6 +137,10 @@ describe('figures', () => {
     components.apply({ changed: { id: 2, kind: 'JButton', text: 'Stop' } as never });
     expect(components.get(2)!.text).toBe('Stop');
     expect(components.get(1)).toBe(panel);
+    // The parent is drawn again: it hides the place of its children
+    components.apply({ changed: { id: 2, kind: 'JButton', text: 'Stop', visible: false } as never });
+    expect(components.get(1)).not.toBe(panel);
+    expect(components.get(1)).toEqual(panel);
   });
 });
 
@@ -170,4 +174,17 @@ test('menu: the keyboard goes over the items that cannot be used', () => {
   expect(findNext(items([false, true]), 1, 1)).toBe(1);
   expect(findNext(items([false, false]), -1, 1)).toBe(-1);
   expect(findNext([], -1, -1)).toBe(-1);
+});
+
+test('menu: search in all the submenus', () => {
+  const items: MenuItem[] = [
+    { kind: 'menu', text: 'Frequency', items: [{ kind: 'item', id: 1, text: 'Fourier transform (FFT)', enabled: false }, { kind: 'separator' }, { kind: 'item', id: 2, text: '<HTML><B>Power</B> spectrum density (Welch)' }] },
+    { kind: 'menu', text: 'Test', enabled: false, items: [{ kind: 'item', id: 3, text: 'Power test' }] },
+    { kind: 'menu', text: 'Power maps', items: [{ kind: 'menu', text: 'Other', items: [{ kind: 'item', id: 4, text: 'Average' }] }] },
+  ];
+  expect(countActions(items)).toBe(4);
+  // First the actions with the words in their name, at the end the ones that cannot be used
+  expect(searchItems(items, ' POWER ').map((item) => [item.id, item.shortcut, item.enabled])).toEqual([[2, 'Frequency', true], [4, 'Power maps > Other', true], [3, 'Test', false]]);
+  expect(searchItems(items, 'frequency welch').map((item) => item.id)).toEqual([2]);
+  expect(searchItems(items, 'zzz')).toEqual([]);
 });

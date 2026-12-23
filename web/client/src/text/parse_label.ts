@@ -9,9 +9,11 @@ export interface TextPart {
   italic?: boolean;
   underline?: boolean;
   color?: string;
+  /** Exponent or index */
+  shift?: 'super' | 'sub';
 }
 
-const TAGS = /<(\/?)(html|b|i|u|br|p|font|li|ul|center|strong|em|a|h[1-6]|table|tbody|tr|td|th)(\s[^<>]*)?\/?>/gi;
+const TAGS = /<(\/?)(html|b|i|u|br|p|font|li|ul|center|strong|em|a|h[1-6]|blockquote|pre|div|body|table|tbody|tr|td|th|sup|sub)(\s[^<>]*)?\/?>/gi;
 const ENTITIES: Record<string, string> = { nbsp: ' ', lt: '<', gt: '>', amp: '&', quot: '"', deg: '°' };
 
 /** Undefined if this number is not a character. */
@@ -28,6 +30,7 @@ export function parseLabel(label: string): TextPart[][] {
   const lines: TextPart[][] = [[]];
   const count = { bold: 0, italic: 0, underline: 0 };
   const colors: (string | undefined)[] = [];
+  let shift: TextPart['shift'];
   const addText = (html: string) => {
     html.split('\n').forEach((line, i) => {
       if (i > 0) lines.push([]);
@@ -40,6 +43,7 @@ export function parseLabel(label: string): TextPart[][] {
       if (count.underline > 0) part.underline = true;
       const color = colors.at(-1);
       if (color) part.color = color;
+      if (shift) part.shift = shift;
       lines.at(-1)!.push(part);
     });
   };
@@ -58,11 +62,12 @@ export function parseLabel(label: string): TextPart[][] {
       if (isEnd) lines.push([]);
     } else if (tag === 'i' || tag === 'em') change('italic', isEnd);
     else if (tag === 'u') change('underline', isEnd);
+    else if (tag === 'sup' || tag === 'sub') shift = isEnd ? undefined : tag === 'sup' ? 'super' : 'sub';
     else if (tag === 'font') {
       if (isEnd) colors.pop();
       else colors.push(/color\s*=\s*["']?(#[0-9a-f]{3,8}|[a-z]+)/i.exec(match[3] ?? '')?.[1]);
     } else if (tag === 'br' || ((tag === 'p' || tag === 'ul') && lines.at(-1)!.length > 0)) lines.push([]);
-    else if (tag === 'tr' || tag === 'table') {
+    else if (['tr', 'table', 'blockquote', 'div', 'pre'].includes(tag)) {
       if (lines.at(-1)!.length > 0) lines.push([]);
     } else if (tag === 'td' || tag === 'th') {
       // Cells of the same row: on the same line
@@ -79,7 +84,11 @@ export function parseLabel(label: string): TextPart[][] {
   return lines;
 }
 
-/** Same text without any style. */
-export function plainText(label: string): string {
-  return parseLabel(label).map((parts) => parts.map((p) => p.text).join('')).join(' ').trim();
-}
+// Without any style: cm^3
+const getLines = (label: string) => parseLabel(label).map((parts) => parts.map((p) => (p.shift === 'super' ? `^${p.text}` : p.text)).join(''));
+
+/** Same text without any style, on one line. */
+export const plainText = (label: string): string => getLines(label).join(' ').trim();
+
+/** Tooltips: same text without any style, with its lines. */
+export const plainLines = (label: string): string => getLines(label).join('\n').trim();

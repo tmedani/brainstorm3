@@ -6,7 +6,7 @@
 import { describe, expect, test } from 'vitest';
 import { decodeAnswer, EventReader, toList, type MatlabArray } from './api/decode';
 import type { TreeAnswer } from './api/types';
-import { parseLabel, plainText } from './text/parse_label';
+import { parseLabel, plainLines, plainText } from './text/parse_label';
 import { buildTree, getAncestors, getNodeIcon, getNodeStyle, getRows, restrictSelection } from './tree/model';
 
 function encode(answer: object, bytes: ArrayBufferView): ArrayBuffer {
@@ -58,6 +58,11 @@ describe('labels', () => {
     ]);
     expect(plainText('File <script>alert(1)</script> <img src=x onerror=y>')).toBe('File <script>alert(1)</script> <img src=x onerror=y>');
     expect(plainText('A & B < C')).toBe('A & B < C');
+    expect(plainLines('<HTML><B>Create</B>:<BR><BLOCKQUOTE> - One<BR> - Two</BLOCKQUOTE><B>Add</B>')).toBe('Create:\n - One\n - Two\nAdd');
+  });
+  test('exponents', () => {
+    expect(parseLabel('<HTML>U<SUP>2</SUP>/Hz')[0]).toEqual([{ text: 'U' }, { text: '2', shift: 'super' }, { text: '/Hz' }]);
+    expect(plainText('Volume (cm<SUP>3</SUP>)')).toBe('Volume (cm^3)');
   });
   test('colors cannot contain anything else', () => {
     expect(parseLabel('<FONT color="red;background:url(x)">a</FONT>')[0]![0]!.color).toBe('red');

@@ -151,7 +151,7 @@ test('double-click in the recordings: the zoom is removed', async () => {
   await ready();
   assert.ok(await picture(signals) !== start, 'Zoom');
   await reset();
-  assert.ok(await picture(signals) === start, 'Without zoom');
+  await session.same(start, await picture(signals), 'Without zoom');
 });
 
 test('links: next and previous file, with the same time', async () => {

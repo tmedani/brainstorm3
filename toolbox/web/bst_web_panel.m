@@ -197,6 +197,8 @@ function s = Convert(jComp, isChildren, isCopy)
             s.columns  = double(jComp.Columns);
             if ~strcmp(kind, 'JTextField')
                 s.rows = double(jComp.Rows);
+            elseif ~isempty(jComp.Placeholder)
+                s.placeholder = jComp.Placeholder;
             end
             if strcmp(kind, 'JEditorPane')
                 s.isHtml = strcmp(jComp.ContentType, 'text/html');
@@ -422,6 +424,10 @@ end
 
 %% ===== WINDOWS =====
 function Window(jFrame) %#ok<DEFNU>
+    % Main window of Brainstorm, hidden and shown again by the reports: it is the page, not a window in the page
+    if isequal(jFrame, bst_get('BstFrame'))
+        return;
+    end
     s = State();
     list = s('Windows');
     iFrame = find(cellfun(@(c)(c == jFrame), list));

@@ -301,7 +301,7 @@ function FigureContent({ figure, version, isHidden }: { figure: GraphicObject; v
       {!isComplete && (
         <div className="figure-note" role="alert">
           <p>This browser has no 3D graphics (WebGL).</p>
-          <p>Turn on “Use graphics acceleration when available” in the settings of the browser, or open this page with another browser.</p>
+          <p>Turn on “Use graphics acceleration when available” in the settings of the browser and reload this page, or open it with another browser.</p>
         </div>
       )}
     </div>

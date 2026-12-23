@@ -18,6 +18,7 @@ export interface Component extends Omit<UiDescription, 'children' | 'menuBar'> {
 class Components {
   private readonly list = new Map<number, Component>();
   private readonly listeners = new Map<number, Set<() => void>>();
+  private readonly parents = new Map<number, number>();
 
   get(id: number): Component | undefined {
     return this.list.get(id);
@@ -25,6 +26,7 @@ class Components {
 
   clear(): void {
     this.list.clear();
+    this.parents.clear();
     for (const id of this.listeners.keys()) this.notify(id);
   }
 
@@ -36,7 +38,10 @@ class Components {
     const old = this.list.get(description.id);
     const { children, menuBar, ...rest } = description;
     const component: Component = { ...rest, children: old?.children ?? [] };
-    if (children !== undefined) component.children = toList(children).map((c) => c.id);
+    if (children !== undefined) {
+      component.children = toList(children).map((c) => c.id);
+      for (const id of component.children) this.parents.set(id, description.id);
+    }
     // Only the parent knows the position
     if (!isChild && old?.position !== undefined) component.position = old.position;
     if (menuBar) component.menuBar = menuBar.id;
@@ -44,6 +49,9 @@ class Components {
     for (const child of toList(children)) this.add(child, true);
     if (menuBar) this.add(menuBar, true);
     this.notify(description.id);
+    // The parent hides the place of the children that are not displayed
+    const parent = this.parents.get(description.id);
+    if (!isChild && parent !== undefined && old?.visible !== component.visible) this.change(parent, {});
   }
 
   /** The page shows the new value before the answer of MATLAB. MATLAB sends its own value if it is different. */

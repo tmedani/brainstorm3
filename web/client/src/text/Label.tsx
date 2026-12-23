@@ -18,7 +18,7 @@ export function Label({ text }: { text: string }) {
         <span
           key={k}
           className={p.color ? 'label-muted' : undefined}
-          style={{ fontWeight: p.bold ? 600 : undefined, fontStyle: p.italic ? 'italic' : undefined, textDecoration: p.underline ? 'underline' : undefined }}
+          style={{ fontWeight: p.bold ? 600 : undefined, fontStyle: p.italic ? 'italic' : undefined, textDecoration: p.underline ? 'underline' : undefined, ...(p.shift && { verticalAlign: p.shift, fontSize: '0.75em', lineHeight: 0 }) }}
         >
           {p.text}
         </span>

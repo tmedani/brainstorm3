@@ -437,6 +437,10 @@ function Event(p) %#ok<DEFNU>
             % 3D view changed in the browser
             obj = bst_web_handles(p.axes);
             if ~isempty(obj)
+                % Initial zoom, for zoom(hAxes, 'out')
+                if ~isappdata(p.axes, 'WebZoomInit')
+                    setappdata(p.axes, 'WebZoomInit', struct('angle', get(p.axes, 'CameraViewAngle')));
+                end
                 SetCamera(obj, p.camera);
             end
         case 'legend'

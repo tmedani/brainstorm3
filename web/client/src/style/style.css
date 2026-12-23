@@ -379,6 +379,19 @@ a.button:hover {
   outline: 0;
 }
 
+.menu.has-search {
+  min-width: min(400px, calc(100vw - 8px));
+}
+
+/* Stays visible when the menu is scrolled */
+.menu-search {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  width: 100%;
+  margin-bottom: 4px;
+}
+
 .menu-item {
   display: grid;
   grid-template-columns: 14px 20px minmax(0, 1fr) auto;
@@ -787,11 +800,28 @@ input[type='range']::-moz-range-thumb {
   padding: 8px 4px 0;
 }
 
-/* Filter: on the right of the tabs */
+/* Filter of the files: all the place on the right of the tabs */
 .process-panel > .ui-panel > .ui-border > .is-south {
   position: absolute;
   right: 0;
   bottom: 4px;
+  width: min(360px, calc(100% - 178px));
+}
+
+.process-panel > .ui-panel > .ui-border > .is-south .ui-toolbar {
+  width: 100%;
+}
+
+.process-panel > .ui-panel > .ui-border > .is-south .ui-text {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The filter hides some files: visible at the first look */
+.process-panel > .ui-panel > .ui-border > .is-south .ui-text:not(:placeholder-shown) {
+  border-color: var(--blue);
+  background: var(--selection);
+  font-weight: 600;
 }
 
 .ui-tabs.is-bottom {

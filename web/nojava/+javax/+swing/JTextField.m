@@ -25,6 +25,7 @@ classdef JTextField < javax.swing.JComponent
 properties
     Editable = true;
     Columns  = 0;
+    Placeholder = '';
 end
 methods
     function this = JTextField(varargin)
@@ -45,6 +46,11 @@ methods
     end
     function setColumns(this, value)
         this.Columns = value;
+        this.touch();
+    end
+    % Not in Java: text displayed in the empty field
+    function setPlaceholder(this, value)
+        this.Placeholder = char(value);
         this.touch();
     end
     function setCaretPosition(this, varargin), end %#ok<*MANU,*INUSD>

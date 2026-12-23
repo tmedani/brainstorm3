@@ -3,7 +3,7 @@
 // Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
 // Authors: Takfarinas Medani, 2026
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { call } from '../api/connection';
 import { toList } from '../api/decode';
@@ -12,8 +12,8 @@ import { runMenu } from '../state/actions';
 import { sendInput } from '../state/input';
 import { hasIcon, Icon } from '../text/Icon';
 import { Text } from '../text/Label';
-import { plainText } from '../text/parse_label';
-import { findNext, isActive } from './keyboard';
+import { plainLines, plainText } from '../text/parse_label';
+import { countActions, findNext, isActive, searchItems } from './keyboard';
 
 export interface Place {
   x: number;
@@ -32,14 +32,20 @@ interface MenuProps {
   isSubmenu?: boolean;
 }
 
+/** Menus with more actions than this have a search field: list of the processes */
+const MANY_ACTIONS = 60;
 
 /** Popup menu: same items as in the desktop version, they are described by MATLAB. */
 export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu = false }: MenuProps) {
-  const [items, setItems] = useState<MenuItem[] | null>(Array.isArray(source) ? source : null);
+  const [allItems, setItems] = useState<MenuItem[] | null>(Array.isArray(source) ? source : null);
+  const [search, setSearch] = useState('');
+  const isSearch = useMemo(() => !isSubmenu && allItems !== null && countActions(allItems) > MANY_ACTIONS, [allItems, isSubmenu]);
+  const items = useMemo(() => (allItems && search.trim() ? searchItems(allItems, search) : allItems), [allItems, search]);
   const [error, setError] = useState('');
   const [current, setCurrent] = useState(-1);
   const [submenu, setSubmenu] = useState<{ index: number; place: Place; items: MenuItem[] | Promise<MenuItem[]> } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
   const timer = useRef(0);
   const menuId = useId();
 
@@ -61,7 +67,7 @@ export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu
     if (y + height > innerHeight - 4) y = Math.max(4, innerHeight - height - 4);
     element.style.left = `${x}px`;
     element.style.top = `${y}px`;
-  }, [place, items, error]);
+  }, [place, allItems, error]);
 
   // When the menu is closed: the keyboard returns to the control that opened it
   useEffect(() => {
@@ -71,6 +77,11 @@ export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu
       if (document.activeElement === document.body && previous instanceof HTMLElement) previous.focus({ preventScroll: true });
     };
   }, []);
+
+  const focusMenu = () => (field.current ?? ref.current)?.focus({ preventScroll: true });
+  useEffect(() => {
+    if (isSearch) field.current?.focus({ preventScroll: true });
+  }, [isSearch]);
 
   // Click outside of the menu, or window without focus
   useEffect(() => {
@@ -98,8 +109,8 @@ export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu
   };
 
   const select = (index: number) => {
-    const item = items![index]!;
-    if (!isActive(item)) return;
+    const item = items![index];
+    if (!item || !isActive(item)) return;
     if (item.kind === 'menu') {
       openSubmenu(index);
       return;
@@ -128,7 +139,8 @@ export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu
 
   const onKeyDown = (e: KeyboardEvent) => {
     e.stopPropagation();
-    if (e.target instanceof HTMLInputElement && !['Escape', 'Tab'].includes(e.key)) return;
+    const keys = e.target !== field.current ? ['Escape', 'Tab'] : ['Escape', 'Tab', 'Enter', 'ArrowDown', 'ArrowUp', ...(search ? [] : ['ArrowRight', 'ArrowLeft'])];
+    if (e.target instanceof HTMLInputElement && !keys.includes(e.key)) return;
     switch (e.key) {
       case 'ArrowDown': move(1); break;
       case 'ArrowUp': move(-1); break;
@@ -139,7 +151,7 @@ export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu
         break;
       case 'ArrowLeft': onLeft?.(); break;
       case 'Enter':
-      case ' ': if (current >= 0) select(current); break;
+      case ' ': if (current >= 0) select(current); else if (search && items) select(items.findIndex(isActive)); break;
       case 'Escape': if (isSubmenu) onLeft?.(); else onClose(); break;
       case 'Tab': onClose(); break;
       default: {
@@ -156,10 +168,21 @@ export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu
 
   return createPortal(
     <>
-      <div className="menu" role="menu" tabIndex={-1} ref={ref} aria-activedescendant={current >= 0 ? `${menuId}-${current}` : undefined} onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()}>
+      <div className={`menu${isSearch ? ' has-search' : ''}`} role="menu" tabIndex={-1} ref={ref} aria-activedescendant={current >= 0 ? `${menuId}-${current}` : undefined} onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()}>
         {error && <div className="menu-note">{error}</div>}
         {!items && !error && <div className="menu-note"><span className="spinner" />Reading the menu…</div>}
-        {items?.length === 0 && <div className="menu-note">No action for this selection</div>}
+        {isSearch && (
+          <input
+            ref={field} type="search" className="menu-search" placeholder="Search in this menu" aria-label="Search in this menu" spellCheck={false} value={search}
+            aria-activedescendant={current >= 0 ? `${menuId}-${current}` : undefined}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setCurrent(-1);
+              setSubmenu(null);
+            }}
+          />
+        )}
+        {items?.length === 0 && <div className="menu-note">{search ? 'Nothing found' : 'No action for this selection'}</div>}
         {items?.map((item, i) => (
           <MenuRow key={i} id={`${menuId}-${i}`} item={item} index={i} isCurrent={current === i || submenu?.index === i} onHover={() => hover(i)} onSelect={() => select(i)} onClose={onClose} />
         ))}
@@ -172,7 +195,7 @@ export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu
           onClose={onClose}
           onLeft={() => {
             setSubmenu(null);
-            ref.current?.focus({ preventScroll: true });
+            focusMenu();
           }}
           isSubmenu
         />
@@ -212,7 +235,7 @@ function MenuRow({ id, item, index, isCurrent, onHover, onSelect, onClose }: Row
       aria-haspopup={item.kind === 'menu' || undefined}
       aria-disabled={isDisabled || undefined}
       data-index={index}
-      title={item.tooltip ? plainText(item.tooltip) : undefined}
+      title={item.tooltip ? plainLines(item.tooltip) : undefined}
       onPointerEnter={onHover}
       onClick={onSelect}
     >

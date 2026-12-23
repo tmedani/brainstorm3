@@ -298,6 +298,18 @@ interface SharedUniforms {
 // ===== GRAPHICS CARD =====
 let renderer: WebGLRenderer | null | undefined;
 let onRestored: () => void = () => {};
+/** Identifier of the newest program (shader) of three.js that was already used */
+let lastProgram = -1;
+const onePixel = new Uint8Array(4);
+/** One material of each kind is kept: three.js deletes a program when no material uses it, and compiling it again is slow */
+const kept = new Map<string, ShaderMaterial>();
+function release(material: ShaderMaterial): void {
+  (material.uniforms.picture?.value as Texture | undefined)?.dispose();
+  const kind = `${material.transparent} ${material.side} ${material.fragmentShader}`;
+  if (kept.has(kind)) return material.dispose();
+  material.uniforms = {};
+  kept.set(kind, material);
+}
 /** The graphics card can stop: called when the figures must be drawn again. */
 export const onGraphicsRestored = (callback: () => void) => void (onRestored = callback);
 
@@ -310,7 +322,18 @@ function getRenderer(): WebGLRenderer | null {
       renderer.setPixelRatio(1);
       renderer.autoClear = false;
       renderer.sortObjects = true;
-      renderer.domElement.addEventListener('webglcontextrestored', () => onRestored());
+      const current = renderer;
+      kept.clear();
+      current.domElement.addEventListener('webglcontextrestored', () => {
+        kept.clear();
+        onRestored();
+      });
+      // The browser does not always give the graphics card back: try again with another canvas
+      current.domElement.addEventListener('webglcontextlost', () => setTimeout(() => {
+        if (renderer !== current || !current.getContext().isContextLost()) return;
+        renderer = undefined;
+        onRestored();
+      }, 2000));
     } catch {
       renderer = null;
     }
@@ -358,6 +381,16 @@ export class Scene3D {
     gl.setClearColor(0x000000, 0);
     gl.clear(true, true, true);
     gl.render(this.scene, this.camera);
+    // Some graphics drivers lose the first drawing with a new program (seen with Chrome 159 and NVIDIA): draw again
+    const last = Math.max(-1, ...(gl.info.programs ?? []).map((p) => p.id));
+    if (last > lastProgram) {
+      lastProgram = last;
+      gl.clear(true, true, true);
+      gl.render(this.scene, this.camera);
+    }
+    // Reading one pixel: the browser waits for the end of the drawing. Without this, the copy was sometimes empty (same browser)
+    const context = gl.getContext();
+    context.readPixels(0, 0, 1, 1, context.RGBA, context.UNSIGNED_BYTE, onePixel);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(canvas, 0, canvas.height - h, w, h, 0, 0, w, h);
@@ -460,8 +493,7 @@ export class Scene3D {
       this.scene.remove(mesh);
       const { geometry, material } = mesh as ThreeMesh<BufferGeometry, ShaderMaterial>;
       geometry.dispose();
-      (material.uniforms.picture?.value as Texture | undefined)?.dispose();
-      material.dispose();
+      release(material);
     }
   }
 
@@ -710,8 +742,7 @@ export class Scene3D {
     if (this.texts) {
       this.scene.remove(this.texts.mesh);
       const material = this.texts.mesh.material as ShaderMaterial;
-      (material.uniforms.picture!.value as Texture).dispose();
-      material.dispose();
+      release(material);
       this.texts.mesh.geometry.dispose();
       this.texts = null;
     }
@@ -803,8 +834,7 @@ export class Scene3D {
     this.items.clear();
     if (this.texts) {
       const material = this.texts.mesh.material as ShaderMaterial;
-      (material.uniforms.picture!.value as Texture).dispose();
-      material.dispose();
+      release(material);
       this.texts.mesh.geometry.dispose();
     }
     this.shared.map.value?.dispose();

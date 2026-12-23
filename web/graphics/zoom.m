@@ -53,6 +53,13 @@ if ischar(args{1})
         else
             set(h, 'XLim', zoomInit.xlim, 'YLim', zoomInit.ylim);
         end
+    % The current zoom becomes the initial one
+    elseif strcmpi(args{1}, 'reset')
+        if bst_web_axes('Is3D', bst_web_handles(h))
+            setappdata(h, 'WebZoomInit', struct('angle', get(h, 'CameraViewAngle')));
+        else
+            setappdata(h, 'WebZoomInit', struct('xlim', get(h, 'XLim'), 'ylim', get(h, 'YLim')));
+        end
     end
     return;
 end

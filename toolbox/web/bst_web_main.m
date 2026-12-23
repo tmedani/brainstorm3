@@ -121,12 +121,13 @@ function [jPanel, jTabs, s] = CreateProcessPanel()
     jPanel.add(jTabs, java.awt.BorderLayout.CENTER);
     % Filter
     s.jToolbarFilter = gui_component('Toolbar', jPanel, java.awt.BorderLayout.SOUTH);
-    s.jTextFilter    = gui_component('Text', s.jToolbarFilter, [], '', [], 'Filter the files to process');
-    s.jTextFilter.setPreferredSize(java.awt.Dimension(130, 0));
+    s.jTextFilter    = gui_component('Text', s.jToolbarFilter, [], '');
     java_setcb(s.jTextFilter, 'ActionPerformedCallback', @(h,ev)ValidateTextFilter(), 'FocusLostCallback', @(h,ev)ValidateTextFilter());
     NodelistOptions = bst_get('NodelistOptions');
     s.jTextFilter.setText(NodelistOptions.String);
+    s.jButtonFilterReset = gui_component('ToolbarButton', s.jToolbarFilter, [], '', IconLoader.ICON_DELETE, 'Remove the filter', @(h,ev)SetFilter('Reset'));
     gui_component('ToolbarButton', s.jToolbarFilter, [], 'Filter', IconLoader.ICON_MENU_LEFT, 'Edit the filter properties', @(h,ev)ShowFilterMenu(ev.getSource()));
+    UpdateFilter(s);
 end
 
 function ProcessPanelChanged_Callback(varargin)
@@ -161,7 +162,27 @@ end
 
 function ValidateTextFilter()
     ctrl = bst_get('BstControls');
-    gui_brainstorm('SetFilterOption', 'String', char(ctrl.jTextFilter.getText()));
+    SetFilter('String', char(ctrl.jTextFilter.getText()));
+end
+
+function SetFilter(varargin)
+    gui_brainstorm('SetFilterOption', varargin{:});
+    UpdateFilter(bst_get('BstControls'));
+end
+
+% The empty field says what it does, the button to remove the filter is displayed only when there is a filter
+function UpdateFilter(ctrl)
+    TARGETS = struct('FileName', 'file paths', 'Comment', 'names', 'Parent', 'parent names');
+    NodelistOptions = bst_get('NodelistOptions');
+    if strcmp(NodelistOptions.Action, 'Exclude')
+        strAction = {'Exclude files', 'The files with this text are not processed. Search in: '};
+    else
+        strAction = {'Filter files', 'Only the files with this text are processed. Search in: '};
+    end
+    target = TARGETS.(NodelistOptions.Target);
+    ctrl.jTextFilter.setPlaceholder([strAction{1} ' (' target ')']);
+    ctrl.jTextFilter.setToolTipText([strAction{2} target]);
+    ctrl.jButtonFilterReset.setVisible(~isempty(NodelistOptions.String));
 end
 
 function ShowFilterMenu(jButton)
@@ -177,11 +198,11 @@ function ShowFilterMenu(jButton)
         if (i == 1) || (i == 4)
             jGroup = java_create('javax.swing.ButtonGroup');
         end
-        jRadio = gui_component('RadioMenuItem', jPopup, [], ITEMS{i,3}, jGroup, [], @(h,ev)gui_brainstorm('SetFilterOption', ITEMS{i,1}, ITEMS{i,2}));
+        jRadio = gui_component('RadioMenuItem', jPopup, [], ITEMS{i,3}, jGroup, [], @(h,ev)SetFilter(ITEMS{i,1}, ITEMS{i,2}));
         jRadio.setSelected(strcmp(NodelistOptions.(ITEMS{i,1}), ITEMS{i,2}));
     end
     jPopup.addSeparator();
-    gui_component('MenuItem', jPopup, [], 'Reset filters', IconLoader.ICON_RESET, [], @(h,ev)gui_brainstorm('SetFilterOption', 'Reset'));
+    gui_component('MenuItem', jPopup, [], 'Reset filters', IconLoader.ICON_RESET, [], @(h,ev)SetFilter('Reset'));
     bst_web_panel('Popup', jPopup, jButton);
 end
 

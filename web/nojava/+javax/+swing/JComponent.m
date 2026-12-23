@@ -98,7 +98,7 @@ methods
 
     % ===== CHILDREN =====
     function varargout = add(this, varargin)
-        % add(jItem), add(jItem, constrain), add(constrain, jItem), add(title, jItem)
+        % add(jItem), add(jItem, constrain), add(constrain, jItem), add(title, jItem), add(jItem, index)
         iItem = find(cellfun(@(c)isa(c, 'javax.swing.JComponent'), varargin), 1);
         jItem = varargin{iItem};
         varargin(iItem) = [];
@@ -111,10 +111,18 @@ methods
         if ~isempty(jItem.Parent) && isvalid(jItem.Parent)
             jItem.Parent.remove(jItem);
         end
-        jItem.Parent = this;
-        this.Items{end+1}       = jItem;
-        this.Constraints{length(this.Items)} = constraint;
-        this.touch(true);
+        if isnumeric(constraint) && isscalar(constraint) && (constraint >= 0) && (constraint < length(this.Items))
+            % add(jItem, index)
+            this.insertChild(jItem, double(constraint));
+        else
+            if isnumeric(constraint)
+                constraint = [];
+            end
+            jItem.Parent = this;
+            this.Items{end+1}       = jItem;
+            this.Constraints{length(this.Items)} = constraint;
+            this.touch(true);
+        end
         if (nargout >= 1)
             varargout{1} = jItem;
         end

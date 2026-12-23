@@ -10,7 +10,7 @@ import type { MenuItem } from '../api/types';
 import { Menu, type Place } from '../menu/Menu';
 import { hasIcon, Icon } from '../text/Icon';
 import { Text } from '../text/Label';
-import { plainText } from '../text/parse_label';
+import { plainLines, plainText } from '../text/parse_label';
 import { components, getKey, getModifiers, sendEvent, useComponent, type Component } from './components';
 import { FileList } from './FileList';
 import { ListBox } from './ListBox';
@@ -73,33 +73,53 @@ function getSize({ size }: Component, isExact = false): CSSProperties {
   return isExact ? { width, height } : { minWidth: width > 0 ? `min(${width}px, 100%)` : undefined, minHeight: height > 0 ? height : undefined };
 }
 
+/** Color for a text on the background of the page: lighter with the dark theme. */
+const textColor = (color: number[]) => (getLight(color) < 130 ? `light-dark(${css(color)}, color-mix(in srgb, ${css(color)} 35%, white))` : css(color));
+
 function useColors(c: Component): CSSProperties {
   const isDark = useContext(DarkContext);
   const isOwnDark = c.background !== undefined && getLight(c.background) < 60;
   const style: CSSProperties = {};
-  if (c.color && (isDark || isOwnDark || !isGray(c.color))) style.color = css(c.color);
+  if (c.color && (isDark || isOwnDark || !isGray(c.color))) style.color = isDark || isOwnDark || c.background ? css(c.color) : textColor(c.color);
   // The light gray backgrounds are the ones of the page
   if (c.background && (isDark || isOwnDark || !isGray(c.background))) style.background = css(c.background);
   return style;
 }
 
-const getTitle = (c: Component) => (c.tooltip ? plainText(c.tooltip).trim() : undefined);
+const getTitle = (c: Component) => (c.tooltip ? plainLines(c.tooltip) || undefined : undefined);
 /** Names of the fields for the screen readers: the label before the field, in the same panel. */
 const FieldNames = createContext<Record<number, string>>({});
 
+const FIELD = /^(JTextField|JTextArea|JSpinner|JSlider|JComboBox|JList)$/;
+const UNIT = /^(k?Hz|m?s|mm|cm|%)$/;
+
 function getFieldNames(children: number[]): Record<number, string> {
   const names: Record<number, string> = {};
-  let label = '';
+  let labels: string[] = [];
+  let fields: number[] = [];
+  // Several labels, then as many fields: one label for each field
+  const finish = () => {
+    fields.forEach((id, i) => {
+      const label = labels.length === fields.length ? labels[i] : labels.at(-1);
+      if (label) names[id] = label.replace(/\s*:$/, '');
+    });
+    if (fields.length > 0) labels = [];
+    fields = [];
+  };
   for (const id of children) {
     const c = components.get(id);
     if (!c || c.visible === false) continue;
-    if (c.kind === 'JLabel') {
+    const text = plainText(c.text ?? '').trim();
+    const isCheck = c.kind === 'JCheckBox' || c.kind === 'JRadioButton';
+    if (FIELD.test(c.kind) || (isCheck && !text)) fields.push(id);
+    // "[x] High-pass: [ 0.5 ] Hz"
+    else if ((c.kind === 'JLabel' && text && !UNIT.test(text)) || (isCheck && text.endsWith(':'))) {
+      finish();
       // The long texts are not names
-      const text = plainText(c.text ?? '').trim();
-      if (text) label = text.length > 60 ? '' : text;
+      labels.push(text.length > 60 ? '' : text);
     }
-    else if (label) names[id] = label.replace(/\s*:$/, '');
   }
+  finish();
   return names;
 }
 
@@ -170,10 +190,11 @@ function ButtonView({ id, c }: ViewProps) {
 function CheckView({ id, c }: ViewProps) {
   const colors = useColors(c);
   const isRadio = c.kind === 'JRadioButton';
+  const name = useFieldName(id, c);
   return (
     <label className={`ui-check${c.enabled === false ? ' is-disabled' : ''}`} title={getTitle(c)} data-ui={id} style={{ ...getSize(c), ...colors }}>
       <input
-        type={isRadio ? 'radio' : 'checkbox'} checked={c.selected ?? false} disabled={c.enabled === false}
+        type={isRadio ? 'radio' : 'checkbox'} checked={c.selected ?? false} disabled={c.enabled === false} aria-label={c.text ? undefined : name}
         onChange={() => {
           components.change(id, { selected: isRadio || !c.selected });
           sendEvent(id, 'click');
@@ -201,7 +222,7 @@ function TextView({ id, c, isArea = false }: ViewProps & { isArea?: boolean }) {
   const isTyped = has(c, 'KeyTyped') || has(c, 'KeyReleased');
   const props = {
     className: `ui-text${isArea ? ' is-area' : ''}`, 'data-ui': id, value: draft ?? text, disabled: c.enabled === false, readOnly: c.editable === false, title: getTitle(c),
-    'aria-label': name, spellCheck: false,
+    'aria-label': name, spellCheck: false, placeholder: c.placeholder,
     style: { ...colors, width: c.size && c.size[0] > 0 ? c.size[0] : undefined, minHeight: c.size && c.size[1] > 0 ? c.size[1] : undefined, textAlign: getAlign(c.align) } as CSSProperties,
     onChange: (e: { target: { value: string } }) => {
       setDraft(e.target.value);
@@ -375,7 +396,7 @@ function PanelView({ id, c }: ViewProps) {
   if (border?.type === 'titled' && border.title.trim() !== '') {
     return (
       <fieldset className={`group ui-group ${classes}`} style={style} data-ui={id}>
-        <legend style={border.titleColor && { color: css(border.titleColor) }}>{plainText(border.title)}</legend>
+        <legend style={border.titleColor && { color: textColor(border.titleColor) }}>{plainText(border.title)}</legend>
         {content}
       </fieldset>
     );
@@ -385,7 +406,7 @@ function PanelView({ id, c }: ViewProps) {
 }
 
 /** Black is the color of the page */
-const getTabStyle = (color: number[] | undefined) => (color && color.length === 3 && Math.max(...color) > 0 ? { color: css(color) } : undefined);
+const getTabStyle = (color: number[] | undefined) => (color && color.length === 3 && Math.max(...color) > 0 ? { color: textColor(color) } : undefined);
 
 function TabsView({ id, c }: ViewProps) {
   const titles = toList(c.titles);
