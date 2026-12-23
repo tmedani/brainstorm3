@@ -110,10 +110,12 @@ BST_TEST_HOME=/tmp/bst_test node --test web/tests/api/api.test.js
 | `tests/api/plugins.test.js` | Plugins |
 | `tests/api/values.test.js` | Values that are not finite, source maps, bad trials, end of the session with changes that are not saved |
 | `tests/api/sync.test.js` | The same database in two Brainstorm |
+| `tests/api/closing.test.js` | Connection that breaks, files that cannot be written: nothing is lost without a message |
 | `tests/api/connection.test.js` | Messages of MATLAB, connection that breaks in the middle of a message |
 | `tests/e2e/e2e.test.js` | The page: explorer, figures, links, two pages |
 | `tests/e2e/interface.test.js` | The page: buttons, icons, colors, shortcuts, help, surface options |
 | `tests/e2e/first_start.test.js` | The page: first start of a new user, database folder |
+| `tests/matlab/test_sync.m` | Changes of two Brainstorm in the same files |
 | `tests/matlab/test_nojava.m`, `test_files.m` | Functions of `nojava`, compared with the Java version |
 
 - `BST_TEST_MATLAB`: MATLAB program (default: `matlab`)

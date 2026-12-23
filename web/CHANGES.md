@@ -28,6 +28,38 @@
 - The preferences were not saved when another Brainstorm wrote the same file at the same moment.
 - "You also modified it here" was displayed when another folder was only selected.
 
+### Corrections after the second and third Codex reviews
+| What | State |
+|---|---|
+| No lost work when the connection breaks, when the disk is full, or when another window changed a pipeline, montage, search or color map | Tested with the real MATLAB |
+| A list that could not be written is never reported as saved | Tested with the real MATLAB |
+| MATLAB starts again: the new one waits for the end of the old one | Tested |
+| Two pages open; view of the 3D figures after a movement | Tested |
+| Manual registration, mask editor, toolbars of the figures, projector list, removal of points | Tested in the page |
+| Compressed files `.jnii` and `.bnii`, names in the save window | Tested, same values as with Java |
+| Contact grids in the MRI viewer: gradient of colors | Compared with MATLAB on a test surface, not with a real grid |
+| Names and units of the fields, keyboard, small pages, high contrast | Tested in part. Not certified for WCAG 2.1 AA |
+| Model of an electrode that is not in the list (iEEG tab) | Changed |
+
+Not corrected, on purpose: a lock for two programs on the same database, and safe writing of the files. Both need a change of the desktop version.
+
+### Results of the tests, last code of 2026-12-23
+- 46 tests with the real MATLAB: all pass in R2024a and R2026b. R2025b: 45, then one test fails sometimes, because this MATLAB crashes when it exits, also without Brainstorm.
+- 38 tests of the page: all pass in Chromium, Firefox, WebKit and Google Chrome. Windows, macOS and the real Safari are not tested.
+
+## Commits of 2026-12-23
+| Commit | Change |
+|---|---|
+| d6549775 | list position outside of its limits, test of the file path |
+| 36846a5b | corrections after the third review |
+| 2dbff180 | safety document corrected after the second review |
+| 86b0c9bf | labels, keyboard, small pages and high contrast |
+| f4ada4b8 | no lost work when the connection breaks or the disk is full, second page, MATLAB restart |
+| 9850ccea | toolbars of the figures, mask editor, save window, compression |
+| b6500b3f | search in the process menu, clearer file filter, 3D figures after a loss of the graphics card |
+| 8e3f8234 | browser tests for the new page, more place for the time value |
+| e8923f6a | the real figures and panels of Brainstorm in the browser |
+
 ## First version: commits
 | Commit | UTC | Change |
 |---|---|---|
@@ -62,10 +94,21 @@ All the other code is in new files (`web`, `toolbox/web`).
 "Same result expected": read in the code by the MATLAB reviewer, not measured line by line on the desktop.
 
 ## Errors of Brainstorm itself, found and not changed
+Repeated on the desktop:
+- `figure_3d.m:4992`, `bst_navigator.m:384`, `panel_channel_editor.m:732`: keys Space, F2, Shift+Escape in some figures.
+- `view_noisecov.m:65`: noise covariance "MEG (interactive)" with GRAD and MAG sensors.
+- `panel_surface.m:1549`: statistic on the scalp, `Colormap` must be `ColormapType`.
+- `view_histogram.m:158`: histogram of complex values.
+
+Seen in the web version or read in the code:
+- **Important**: `bst_save.m:107`: when a file cannot be written, "Retry" deletes the old file, and "Cancel" returns as if it was saved.
 - `panel_process_select.m:3414`: variable `sInputsB` does not exist.
 - `out_figure_timeseries.m:188`, `gui_figure_data.m:158`: "Export to database" with a montage.
 - `panel_surface.m:725`: one 3D view option on a figure without surface.
 - `process_bandpass.m:145`: no clear message when both frequencies are 0.
+- `bst_webread.m`: the second download method damages binary files.
+- `channel_add_loc.m:152`: sensor without position. `export_channel.m:192`: three formats of the list are not written.
+- `bst_figures.m:2053`: new cluster in a figure without channels. `figure_timefreq.m:708`: figure already closed.
 
 ## How to continue this log
 For each change: date, what the user sees, files, how it was tested. Write "not tested" when it is not tested.
