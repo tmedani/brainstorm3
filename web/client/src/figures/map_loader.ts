@@ -9,10 +9,17 @@ import type { MapAnswer, MapScale } from '../api/types';
 const BLOCK_VALUES = 4_000_000;     // 16 MB
 const MEMORY_VALUES = 80_000_000;   // 320 MB for each figure
 
+export interface SampleMap {
+  /** One value for each vertex */
+  values: Float32Array;
+  /** Values for the limits of the colormap: the vertices, or all the scouts */
+  forLimits: Float32Array;
+}
+
 /** Source maps around the current time. They are read in blocks, and the last blocks are kept. */
 export class MapLoader {
   private readonly blockSize: number;
-  private readonly blocks = new Map<number, Float32Array>();
+  private readonly blocks = new Map<number, MapAnswer>();
   private readonly pending = new Set<number>();
   private isClosed = false;
   /** Known with the first block */
@@ -26,7 +33,7 @@ export class MapLoader {
   }
 
   /** Map of one time sample. If it is not here yet: null, and onLoad() is called later. */
-  get(index: number): Float32Array | null {
+  get(index: number): SampleMap | null {
     const i = Math.floor(index / this.blockSize);
     const block = this.blocks.get(i);
     if (!block) {
@@ -39,8 +46,12 @@ export class MapLoader {
     // Next block, for the movies
     const next = (i + 1) * this.blockSize < this.nTime ? i + 1 : 0;
     if (index % this.blockSize > this.blockSize / 3 && !this.blocks.has(next) && this.pending.size === 0) void this.load(next);
-    const start = (index - i * this.blockSize) * this.nVertices;
-    return block.subarray(start, start + this.nVertices);
+    const getSample = ({ rows, values }: MapAnswer['values']) => {
+      const start = (index - i * this.blockSize) * rows;
+      return values.subarray(start, start + rows);
+    };
+    const values = getSample(block.values);
+    return { values, forLimits: block.scouts ? getSample(block.scouts) : values };
   }
 
   private async load(i: number): Promise<void> {
@@ -55,7 +66,7 @@ export class MapLoader {
         throw new Error('The file changed: close this figure and open it again.');
       }
       if (this.isClosed) return;
-      this.blocks.set(i, answer.values.values);
+      this.blocks.set(i, answer);
       this.scale = { dataMinMax: answer.dataMinMax, factor: answer.factor, units: answer.units };
       const maxBlocks = Math.max(2, Math.floor(MEMORY_VALUES / (this.blockSize * this.nVertices)));
       for (const old of this.blocks.keys()) {

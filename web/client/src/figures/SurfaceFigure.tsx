@@ -115,12 +115,12 @@ export function SurfaceFigure({ figure }: { figure: Figure }) {
       return;
     }
     const index = getSampleIndex(figure, useTime.getState().time);
-    const values = loader.current?.get(index);
+    const sample = loader.current?.get(index);
     // Until the map is here, the previous one stays with its own time
     const scale = loader.current?.scale;
-    if (!values || !map || !scale) return;
-    const range = getColorLimits(map, values, scale.dataMinMax);
-    computeVertexColors(view.colorValues, anatomy, values, map, range, options.threshold, options.dataAlpha);
+    if (!sample || !map || !scale) return;
+    const range = getColorLimits(map, sample.forLimits, scale.dataMinMax);
+    computeVertexColors(view.colorValues, anatomy, sample.values, map, range, options.threshold, options.dataAlpha);
     view.updateColors();
     setBar((old) => (old && old.scale === scale && old.limits[0] === range[0] && old.limits[1] === range[1] ? old : { limits: range, scale }));
     canvas.current!.dataset.sample = String(index);

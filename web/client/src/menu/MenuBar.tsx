@@ -4,35 +4,16 @@
 // Authors: Takfarinas Medani, 2026
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { call } from '../api/connection';
-import { toList } from '../api/decode';
 import type { MenuItem } from '../api/types';
-import { editPreferences, stopMatlab } from '../state/actions';
+import { editPreferences } from '../state/actions';
 import { unloadAll } from '../state/figures';
 import { getState, setState, useStore } from '../state/store';
 import { toggleTheme, useTheme } from '../state/theme';
 import { Icon } from '../text/Icon';
+import { loadMainMenu } from './main_menu';
 import { Menu, type Place } from './Menu';
 
 const MENUS = ['File', 'Colormaps', 'Update', 'Plugins', 'Help'];
-
-const openPage = (url: string) => () => window.open(url, '_blank', 'noopener');
-
-/** The items that do not need MATLAB. */
-function addPageItems(name: string, items: MenuItem[]): MenuItem[] {
-  if (name === 'File') {
-    return [...items, { kind: 'separator' },
-      { kind: 'item', text: 'Restart MATLAB', icon: 'iconReload', run: () => void stopMatlab(true) },
-      { kind: 'item', text: 'Quit', icon: 'iconReset', run: () => void stopMatlab(false) }];
-  }
-  if (name === 'Help') {
-    return [
-      { kind: 'item', text: 'Brainstorm website', icon: 'iconExplorer', run: openPage('https://neuroimage.usc.edu/brainstorm/') },
-      { kind: 'item', text: 'Brainstorm forum', icon: 'iconExplorer', run: openPage('https://neuroimage.usc.edu/forums/') },
-      { kind: 'separator' }, ...items];
-  }
-  return items;
-}
 
 export function MenuBar() {
   const [open, setOpen] = useState<{ index: number; place: Place; items: Promise<MenuItem[]> } | null>(null);
@@ -47,12 +28,7 @@ export function MenuBar() {
   const show = (index: number) => {
     const i = (index + MENUS.length) % MENUS.length;
     const box = bar.current!.querySelectorAll('nav .menubar-button')[i]!.getBoundingClientRect();
-    const items = call<{ items: MenuItem[] }>('menu.main', { name: MENUS[i] }).then((r) => toList(r.items), (err: Error) => {
-      // Restart, quit and the web pages do not need MATLAB
-      if (addPageItems(MENUS[i]!, []).length > 0) return [];
-      throw err;
-    }).then((list) => addPageItems(MENUS[i]!, list));
-    setOpen({ index: i, place: { x: box.left, y: box.bottom + 2 }, items });
+    setOpen({ index: i, place: { x: box.left, y: box.bottom + 2 }, items: loadMainMenu(MENUS[i]!) });
   };
 
   const showLayout = () => {

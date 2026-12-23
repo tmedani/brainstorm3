@@ -5,6 +5,7 @@
 
 // Tests of the page in a real browser, with the real MATLAB: see web/README.md
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { after, before, test } from 'node:test';
 import { openPage } from './open_page.js';
 
@@ -395,13 +396,35 @@ test('small screen: no horizontal scroll', async () => {
   await page.setViewportSize({ width: 1400, height: 900 });
 });
 
-test('MATLAB stops during the work: message, and new start', { skip: process.platform === 'win32' }, async () => {
-  const { execFileSync } = await import('node:child_process');
-  // All the processes started by the gateway
+/** All the processes started by the gateway. */
+function getMatlab() {
   const list = execFileSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8' }).trim().split('\n').map((l) => l.trim().split(/\s+/).map(Number));
   const children = (pid) => list.filter(([, parent]) => parent === pid).flatMap(([child]) => [child, ...children(child)]);
   const pids = children(gateway.pid);
   assert.ok(pids.length > 0);
+  return pids;
+}
+
+test('MATLAB does not answer: Restart and Quit are still in the menu', { skip: process.platform === 'win32' }, async () => {
+  const pids = getMatlab();
+  for (const pid of pids) process.kill(pid, 'SIGSTOP');
+  try {
+    await page.getByTitle('Anatomy', { exact: true }).click();
+    await page.getByRole('menuitem', { name: 'File' }).click();
+    for (const text of ['MATLAB is working', 'Restart MATLAB', 'Quit']) await page.locator('.menu-item', { hasText: text }).waitFor({ timeout: 4000 });
+    await page.keyboard.press('Escape');
+  } finally {
+    for (const pid of pids) process.kill(pid, 'SIGCONT');
+  }
+  await page.locator('.menubar-busy').waitFor({ state: 'detached', timeout: 20000 });
+  await page.getByTitle('Functional data (sorted by subjects)').click();
+  await row('Subject01').waitFor();
+  // The folders are read again
+  await wait(2000);
+});
+
+test('MATLAB stops during the work: message, and new start', { skip: process.platform === 'win32' }, async () => {
+  const pids = getMatlab();
   for (const pid of pids) process.kill(pid, 'SIGKILL');
   await page.locator('.banner').waitFor({ timeout: 15000 });
   // The items that do not need MATLAB are still in the menu

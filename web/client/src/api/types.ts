@@ -62,6 +62,8 @@ export interface MapAnswer extends MapScale {
   first: number;
   last: number;
   values: MatlabArray<Float32Array>;
+  /** One value for each scout: a scout can be covered by another one, but its value counts for the limits of the colormap */
+  scouts?: MatlabArray<Float32Array>;
 }
 
 export interface SurfaceAnswer {

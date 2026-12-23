@@ -97,7 +97,8 @@ end
 %% ===== SPECIAL VALUES =====
 % - Continuous file: the amplitude is 10 times higher in the second half, with a source kernel
 % - Recordings with NaN and Inf values, and a bad trial
-% - Source maps: one value for each scout (all negative), map of latencies
+% - Source maps: one value for each scout (all negative, or with an overlap), map of latencies
+% - Two folders with a group of trials of the same name
 function CreateValues(BstDir)
     CreateProtocol('WebValues');
     [tmp, iSubject] = db_add_subject('Subject01', [], 1, 0); %#ok<ASGLU>
@@ -156,4 +157,25 @@ function CreateValues(BstDir)
     ResultsMat.ColormapType  = 'time';
     ResultsMat.ImageGridAmp  = repmat(linspace(0, 0.299, size(sCortex.Vertices, 1))', 1, 300);
     db_add(iStudy, ResultsMat);
+    % Three scouts, the second one covers the first one
+    ResultsMat.Comment       = 'Overlap';
+    ResultsMat.ColormapType  = [];
+    ResultsMat.Atlas         = sCortex.Atlas(iAtlas);
+    ResultsMat.Atlas.Scouts  = ResultsMat.Atlas.Scouts(1:3);
+    ResultsMat.Atlas.Scouts(1).Vertices = 1;
+    ResultsMat.Atlas.Scouts(2).Vertices = [1 2];
+    ResultsMat.Atlas.Scouts(3).Vertices = 3;
+    ResultsMat.ImageGridAmp  = 1e-12 * [10; 2; 4] * ones(1, 300);
+    db_add(iStudy, ResultsMat);
+
+    % Two folders with a group of trials of the same name
+    DataMat.F = 1e-6 * randn(nChannels, 300);
+    for name = {'GroupA', 'GroupB'}
+        iStudy = db_add_condition('Subject01', name{1});
+        db_set_channel(iStudy, ChannelMat, 2, 0);
+        for i = 1:8
+            DataMat.Comment = sprintf('Same name (#%d)', i);
+            db_add(iStudy, DataMat);
+        end
+    end
 end

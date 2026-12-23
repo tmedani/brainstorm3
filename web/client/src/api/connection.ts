@@ -47,6 +47,9 @@ async function checkStatus(res: Response): Promise<Response> {
 
 // ===== COMMANDS =====
 let last: Promise<unknown> = Promise.resolve();
+let nCommands = 0;
+/** One of the commands of this page is not finished. */
+export const isWorking = (): boolean => nCommands > 0;
 /** Number given by MATLAB to the current protocol, see bst_web_tree.m */
 let context: number | undefined;
 export const setContext = (n: number): void => void (context = n);
@@ -66,7 +69,8 @@ function setQuestion(isOpen: boolean): void {
  */
 export function call<T = void>(command: string, params: object = {}, commandContext = context): Promise<T> {
   const request = last.then(() => send<T>(command, params, commandContext));
-  last = request.catch(() => {});
+  nCommands++;
+  last = request.catch(() => {}).finally(() => nCommands--);
   return request;
 }
 

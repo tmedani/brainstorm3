@@ -417,7 +417,10 @@ end
 %% ===== CLEAN ERROR MESSAGE =====
 % A window that is not available yet in the browser causes an error about Java
 function errMsg = CleanMessage(errMsg)
-    if ~isempty(regexp(errMsg, 'execute Java code|OpenJDK|''?javax?\.|java(ObjectEDT|MethodEDT|Array)|org\.brainstorm\.|se\.datadosen\.|com\.(mathworks|jidesoft)\.|JVM', 'once'))
+    % Texts of R2024a (-nojvm) and R2026b. The name of a file can also contain "java."
+    JavaErrors = ['Java class path|Java Virtual Machine|-nojvm startup option|Java user interfaces|execute Java code|OpenJDK|Creating dialog boxes that block|' ...
+        '(resolve the name|function|or variable|or class|for class) [''"](javax?\.|java(Object|Method|Array)|org\.brainstorm\.|se\.datadosen\.|com\.(mathworks|jidesoft)\.)'];
+    if ~isempty(regexp(errMsg, JavaErrors, 'once'))
         errMsg = 'This window is not available in the browser yet. Use Brainstorm on the desktop for this.';
     end
 end

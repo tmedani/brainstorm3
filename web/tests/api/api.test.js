@@ -183,6 +183,15 @@ test('tree: the three views', async () => {
     assert.equal(tree.mode, mode);
     assert.ok(count(type) > 0, mode);
     assert.equal(new Set(tree.ids).size, tree.ids.length);
+    if (mode !== 'Subjects') continue;
+    // Window that is not available: an error, because some processes wait for the alignment
+    const align = (await getItems((await session.call('menu.tree', { ids: [find('cortex')] })).items)).find((i) => i.text === 'innerskull');
+    session.take();
+    const reply = await session.call('menu.run', { id: align.id }).then(() => '', (err) => err.message);
+    await session.waitEvents();
+    const events = session.take();
+    assert.match(reply + events.map((e) => e.message ?? '').join(), /manual alignment is not available in the browser/);
+    assert.equal(events.filter((e) => e.event === 'figure').length, 0);
   }
 });
 

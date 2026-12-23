@@ -81,6 +81,22 @@ for i = 1:length(nodes)
     tree{i} = [char(nodes{i}.getType()) '|' char(nodes{i}.getComment()) '|' char(nodes{i}.getFileName())];
 end
 
+% ===== ERROR MESSAGES =====
+% Errors caused by the missing Java, in R2024a and R2026b
+for msg = {'Unable to resolve the name ''java.awt.GridBagLayout''.', 'Unrecognized function or variable ''se.datadosen.component.RiverLayout''.', ...
+           'Line 148: Unrecognized method, property, or field ''getImage'' for class ''javax.swing.ImageIcon''.', ...
+           'No class javax.swing.JPanel can be located on the Java class path.', ['Cannot initialize Java Virtual Machine.' 10 'MATLAB Java services cannot be initialized.'], ...
+           'Line 61:  figure (line 61) This functionality is not supported under the -nojvm startup option.', ...
+           'Support for Java user interfaces is required, which is not available on this platform.', ...
+           'Undefined variable "org" or class "org.brainstorm.icon.IconLoader.ICON_OK".'}
+    assert(~strcmp(bst_web('CleanMessage', msg{1}), msg{1}), 'Not recognized: %s', msg{1});
+end
+% Other errors: not changed, even with the same words in the name of a file
+for msg = {'Could not rename folder "/data/Subject01/java.test".', 'File not found: /data/org.brainstorm.test/JVM/data.mat', ...
+           'Unrecognized function or variable ''sProcess''.', 'The variable ''javax'' is empty.'}
+    assert(strcmp(bst_web('CleanMessage', msg{1}), msg{1}), 'Changed: %s', msg{1});
+end
+
 % ===== MENUS =====
 % One menu for each type of node
 menus = struct();

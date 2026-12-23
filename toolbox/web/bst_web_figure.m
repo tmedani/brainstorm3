@@ -639,6 +639,7 @@ function [result, bin] = GetMap(id, iFirst, iLast) %#ok<DEFNU>
     Values = bst_memory('GetResultsValues', iDS, iResult, [], iFirst:iLast);
     % One value for each scout: copy it to all the vertices of the scout
     sAtlas = GlobalData.DataSet(iDS).Results(iResult).Atlas;
+    ValuesScout = [];
     if ~isempty(sAtlas) && ~isempty(sAtlas.Scouts)
         ValuesScout = Values;
         % NaN: these vertices are not in a scout, they do not change the limits of the colormap
@@ -649,6 +650,10 @@ function [result, bin] = GetMap(id, iFirst, iLast) %#ok<DEFNU>
     end
     result = struct('first', iFirst, 'last', iLast, 'dataMinMax', sFig.dataMinMax, 'factor', sFig.factor, 'units', sFig.units);
     [result.values, bin] = bst_web('AddArray', {}, single(full(Values)));
+    % The limits of the colormap depend on all the scouts, even if another scout covers them
+    if ~isempty(ValuesScout)
+        [result.scouts, bin] = bst_web('AddArray', bin, single(full(ValuesScout)));
+    end
 end
 
 

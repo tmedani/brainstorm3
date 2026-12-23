@@ -96,21 +96,22 @@ function sIndex = GetIndex()
         end
         ids{i} = [nodes{i}.Type '|' name];
     end
-    % Add the parent (always before its children) if there is no file name, if the node is a subject (same file in all
-    % the conditions, when they are sorted by condition), or if several nodes have the same identifier
+    % Add the parent (always before its children) if the node has no file of its own: the identifier must never become
+    % the one of another file (example: groups of trials with the same name in two folders, when one is deleted).
+    % If several nodes have the same file, it is the same file for all of them
+    isOwnFile = cellfun(@(c)~isempty(c.FileName) && ~any(strcmp(c.Type, {'datalist', 'matrixlist', 'studysubject', 'defaultstudy'})), nodes);
     [uniqueIds, iFirst, iUnique] = unique(ids); %#ok<ASGLU>
     nSame = accumarray(iUnique(:), 1);
     for i = 1:n
-        if (parents(i) >= 0) && ((nSame(iUnique(i)) > 1) || isempty(nodes{i}.FileName) || strcmp(nodes{i}.Type, 'studysubject'))
+        if (parents(i) >= 0) && ((nSame(iUnique(i)) > 1) || ~isOwnFile(i))
             ids{i} = [ids{parents(i) + 1} '>' ids{i}];
         end
     end
-    % Still the same identifier: add a number
-    [uniqueIds, iFirst, iUnique] = unique(ids, 'first');
-    if (length(uniqueIds) < n)
-        for i = setdiff(1:n, iFirst(:)')
-            ids{i} = sprintf('%s#%d', ids{i}, nnz(iUnique(1:i) == iUnique(i)));
-        end
+    % Still the same identifier: add a number, valid only until the next change of the tree
+    [uniqueIds, iFirst, iUnique] = unique(ids); %#ok<ASGLU>
+    nSame = accumarray(iUnique(:), 1);
+    for i = find(nSame(iUnique(:))' > 1)
+        ids{i} = sprintf('%s#%d.%d', ids{i}, jTree.Revision, nnz(iUnique(1:i) == iUnique(i)));
     end
     for i = 1:n
         nodes{i}.WebId = ids{i};

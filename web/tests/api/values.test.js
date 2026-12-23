@@ -98,6 +98,15 @@ test('one value for each scout: the vertices out of the scouts have no value', a
   await session.call('memory.unload');
 });
 
+test('scouts with an overlap: the values of all the scouts are sent, for the limits of the colormap', async () => {
+  const figure = await open(find('results', 'Overlap'));
+  const { values, scouts } = await session.call('figure.map', { id: figure.id, first: 11, last: 12 });
+  assert.deepEqual(scouts.size, [3, 2]);
+  [10, 2, 4, 10, 2, 4].forEach((v, k) => isClose(scouts.values[k], v * 1e-12));
+  [2, 2, 4].forEach((v, k) => isClose(values.values[k], v * 1e-12));
+  await session.call('memory.unload');
+});
+
 test('map of latencies: limits and units of the time', async () => {
   const figure = await open(find('results', 'Latency'));
   assert.equal(figure.colormapType, 'time');
@@ -123,6 +132,30 @@ test('processes: bad trials ignored, errors displayed', async () => {
   // Not the ones of the previous process
   const good = await session.call('process.form', { process: 'process_absolute', files: files.slice(0, 1) });
   assert.ok(good);
+});
+
+test('identifiers: a group of trials never gets the identifier of the group of another folder', async () => {
+  // As in the page: only the first folder is read
+  const getGroups = () => tree.ids.filter((id, k) => tree.types[k] === 'datalist');
+  await session.call('tree.mode', { mode: 'StudiesSubj' });
+  await session.call('protocol.select', { iProtocol: toList(tree.iProtocols)[toList(tree.protocols).indexOf('WebTest')] });
+  tree = await session.call('tree.get');
+  await session.call('protocol.select', { iProtocol: toList(tree.iProtocols)[toList(tree.protocols).indexOf('WebValues')] });
+  tree = await session.call('tree.get');
+  await session.call('tree.expand', { id: find('condition', 'GroupA') });
+  tree = await session.call('tree.get');
+  const [first, ...others] = getGroups();
+  assert.ok(first && others.length === 0);
+  await readTree();
+  assert.equal(getGroups().length, 2);
+  assert.ok(getGroups().includes(first), 'Same identifier when the other folder is read');
+  // Another page deletes the first folder
+  session.answers.push('Yes');
+  await session.call('tree.delete', { ids: [find('condition', 'GroupA')] });
+  await assert.rejects(session.call('tree.delete', { ids: [first] }), { identifier: 'BstWeb:NoNode' });
+  await readTree();
+  assert.equal(getGroups().length, 1);
+  assert.equal(toList((await session.call('process.files', { ids: getGroups() })).data).length, 8);
 });
 
 test('quit during a question: the changes of the database are saved', async () => {
