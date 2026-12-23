@@ -1771,42 +1771,43 @@ input[type='range']::-moz-range-thumb {
   gap: 8px;
   height: 100%;
   padding: 20px;
-  background: var(--navy);
+  /* Same as the background of logo_splash.gif */
+  background: #344e6d;
   color: #fff;
   text-align: center;
 }
 
-.start-head {
-  width: min(250px, 60vw);
+.start h1 {
+  line-height: 0;
 }
 
-.start-line {
-  fill: none;
-  stroke: #9fb4cb;
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.start h1 img {
+  max-width: 100%;
+  height: auto;
 }
 
-.electrode {
-  fill: #53718f;
-  animation: light 0.5s ease-out forwards;
+.start-wait {
+  display: flex;
+  gap: 6px;
+  margin: 6px 0;
 }
 
-.electrode.is-off {
-  animation: none;
+.start-wait span {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: #53718f;
+  animation: light 1.8s ease-in-out infinite;
 }
 
 @keyframes light {
-  to {
-    fill: var(--electrode);
+  30% {
+    background: var(--electrode);
   }
-}
 
-.start h1 {
-  font-size: 34px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  60% {
+    background: #53718f;
+  }
 }
 
 .start-note {
