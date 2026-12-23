@@ -5,15 +5,17 @@ For users and developers without knowledge of computer safety. State: 2026-12-23
 ## In short
 - Brainstorm runs on **your computer**. The web browser is only its window. Your data are not sent to a web site by this interface.
 - Each start creates a new secret key. **A person who has the full address of the page can use your Brainstorm, and can run MATLAB code as you.** Treat this address like a password.
-- We tested 22 attacks on 2026-12-23. All of them are stopped.
+- We tested 22 attacks on 2026-12-23, on one Linux computer, with the small program between the page and MATLAB. These 22 attacks were stopped. Other attacks were not tested, and nothing was tested on Windows or macOS.
+- **Your data can be lost, as with every program. Keep a copy of your database on another disk.** Try this version first with a copy of your data.
 - This was checked by us and by AI reviewers, not by a safety company. Do not use it as a public web site or for many users.
 
-## Five rules for the users
+## Six rules for the users
 1. Do not share the address of the page, also not in a screenshot, an e-mail or a bug report (the part after `#`).
-2. Quit with the red button of Brainstorm, not only by closing the tab. Save your changes before.
-3. Do not work on the same protocol with the desktop and the web version at the same time. The web version asks before it replaces the work of the other one. The desktop version does not ask.
+2. Save your changes, then quit with the red button of Brainstorm. Do not only close the tab.
+3. Use only one Brainstorm at a time for one database: desktop or web, not both. The web version shows a warning, but it cannot prevent every loss.
 4. Open only files, scripts and plugins from people that you trust. As in the desktop version, they can run code.
 5. From another computer, use only an SSH tunnel (see README). Never open the port of Brainstorm in the firewall.
+6. Make a copy of your database regularly, and before each update. Check from time to time that the disk is not full.
 
 ## What can happen, and what protects you
 | Danger, in simple words | Protection | Checked how |
@@ -21,37 +23,41 @@ For users and developers without knowledge of computer safety. State: 2026-12-23
 | A person on the internet or on the network connects to Brainstorm | It listens only inside your computer (address 127.0.0.1) | Attack test |
 | A web site that you visit sends commands to Brainstorm in secret | Requests from other sites and with a false address are refused | Attack test |
 | Someone without the key sends a command, reads a folder or the events | Refused | Attack test |
-| Another user of the same server connects | Linux: only programs of the same user are accepted. Windows and macOS: only the key protects | Attack test, IPv4 and IPv6 |
-| Another user sees the start link in the list of programs | The link works once, for 2 minutes. On Linux the user check refuses the others | Attack test |
-| The page asks for a file that is not part of the page | Refused | Attack test, 5 forms |
+| Another user of the same server connects | Linux: only the programs of the same user and of the administrator are accepted. This check does not work if the system hides its list of connections (`/proc`), and it is weaker in Linux inside Windows (WSL). In these cases, and on Windows and macOS, only the key protects | Attack test on Linux, IPv4 and IPv6 |
+| Another user sees the start link in the list of programs | The link works once, for 2 minutes. On Linux the user check refuses the others. **On Windows and macOS, another user who is faster than your browser could use it** (the page then says that the link was already used: quit and start again) | Attack test on Linux. Not tested on Windows and macOS |
+| The page asks for a file that is not part of the page | Refused, also for a link in the folder of the page that points to another place | Attack test, 5 forms; automatic test for the links |
 | A very large message fills the memory before the login | Limit of 4 KB before the login | Attack test |
 | A wrong program pretends to be MATLAB | A second secret between MATLAB and the gateway | Automatic test |
 | A name or a report contains harmful web code | Names are shown as text. Reports are shown in a closed frame that cannot run code | Read in the code |
 | A harmful link in a file | Only http and https links open, in a separate tab | Read in the code |
 | Known problems in the packages of the page | `npm audit`: 0 known problems on 2026-12-23 | Tool |
-| Other users read the diagnostic file (`--log`) | Readable only by you | Attack test, also for a file that existed before |
+| Other users read the diagnostic file (`--log`) | Linux and macOS: readable only by you, if the folder is yours. Windows: the rules of the folder apply | Attack test on Linux, also for a file that existed before |
 
 ## Safety of your data
 | Danger | Protection | State |
 |---|---|---|
 | Quit with unsaved events or channels | Brainstorm asks: save, do not save, or cancel. If no page is open, it **saves** the changes | Automatic test with the real MATLAB: cancel, then save |
-| MATLAB stops suddenly | The database is saved after 30 seconds without work | Automatic test. Changes that you did not save in a figure can be lost |
-| You close the tab | Brainstorm continues for some minutes, then saves and stops. You can open the page again | Automatic test |
-| Two tabs open | Both show the same session, the changes appear in both | Text fields corrected, to test |
-| The same database is open in two windows (desktop and web, or web and web) | The web version asks before the start. Before it saves, it compares the date of the file. If another window saved the protocol, it asks: reload (keeps the work of both), replace, or later. Preferences and new protocols of both windows are kept | Automatic test with two web sessions. The desktop version still replaces the file without a question |
+| The program between the page and MATLAB stops | MATLAB saves the events, the channels and the list of files, then it stops | Automatic test with the real MATLAB |
+| MATLAB stops suddenly | The list of files is saved after 30 seconds without work. **The changes in a figure that you did not save (events, bad channels) are lost** | Automatic test |
+| The disk is full, or the file cannot be written | A message is displayed and Brainstorm tries again after some minutes. When you quit, it asks before it closes without saving | Automatic test with a file that cannot be written. **Not protected:** Brainstorm writes over the old file (as the desktop version). If the disk becomes full or the computer stops at this moment, this file can be damaged: use your copy |
+| You close the tab | Brainstorm continues for some minutes, then saves and stops, if the disk can be written. You can open the page again | Automatic test |
+| Two tabs open | Both show the same session, the changes appear in both | Automatic test |
+| The same database is open in two windows (desktop and web, or web and web) | The web version asks before the start. Before it saves, it compares the date of the file. If another window saved the protocol, it asks: reload, replace, or later. "Reload" reads the files on the disk again: the files of both windows are there, but changes of names or of other information in the list can be lost. In the preferences, new protocols, montages, pipelines and searches of both windows are kept; if both changed the same one, only one version stays | Automatic test with two web sessions. **Not protected:** two windows that save at the same moment, and the desktop version, which replaces the file without a question |
 
 ## What is not protected
 - A program that already runs under your own account. It can read your files without Brainstorm.
 - The administrator of the computer.
-- On Windows and macOS, another user of the same computer who gets the key.
+- On Windows and macOS, another user of the same computer who gets the key or the start link.
+- The disk: Brainstorm makes no copy of your database.
+- Plugins: an update of a plugin while another Brainstorm uses it.
 - A mistake in a script or plugin that you start yourself.
 - Brainstorm itself can contact its web site as before (updates, plugins). The first build of the page downloads packages from npm.
 
 ## Decision still open
-Desktop and web on the same database: the web version is protected, the desktop version is not. If the desktop version saves last, its list of files replaces the list of the web version. The recordings and results stay on the disk: right-click on the protocol > Reload finds them again. A complete protection needs the same test in the desktop version (`db_save.m`), or a lock of the database.
+Two windows on the same database: the web version reduces the danger, it does not remove it. If the desktop version saves last, its list of files replaces the list of the web version. The recordings and results stay on the disk: right-click on the protocol > Reload finds them again. A complete protection needs a lock of the database that the desktop version respects too. This changes the desktop version: the Brainstorm team must decide.
 
 ## If you think that somebody used your session
-1. Quit Brainstorm, or stop its Node.js and MATLAB programs. The old key stops working at once.
+1. Quit Brainstorm. If it asks a question or waits for a computation, the key still works until the end: to be faster, stop its Node.js program (Ctrl+C two times in its window). The old key does not work anymore when this program is stopped.
 2. Start again: there is a new key.
 3. Look at the modification dates in your database, and restore your backup if necessary.
 4. Tell the developers what happened, without the address of the page.
