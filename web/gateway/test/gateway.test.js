@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { buildPage, getPageState, getSourceHash } from '../src/build_page.js';
 import { watchIdle } from '../src/idle.js';
 import { Matlab } from '../src/matlab.js';
 import { MessageReader, toHead, toLine } from '../src/messages.js';
@@ -70,6 +71,64 @@ const rawGet = (port, target, headers) =>
       res.on('end', () => resolve({ status: res.statusCode, text }));
     }).on('error', reject);
   });
+
+test('page: built at the first start and when the source changes, the old page is used if the build fails', () => {
+  const dir = path.join(mkdtempSync(path.join(tmpdir(), 'bst-client-')), 'web', 'client');
+  const write = (name, text) => {
+    mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    writeFileSync(path.join(dir, name), text);
+  };
+  let lockVersion = '1.0.0';
+  const lock = (version) => JSON.stringify({ packages: { '': {}, 'node_modules/a': { version }, 'node_modules/other-system': { version: '1.0.0', optional: true } } });
+  write('src/main.tsx', 'one');
+  write('package-lock.json', lock(lockVersion));
+  const calls = [];
+  const logs = [];
+  let isOffline = false;
+  let isSilent = false;
+  const run = (clientDir, args) => {
+    calls.push(args.split(' ')[0]);
+    if (isOffline) throw new Error('No Internet');
+    if (isSilent) return 'npm error Exit handler never called!';
+    if (args.startsWith('ci')) write('node_modules/.package-lock.json', JSON.stringify({ packages: { 'node_modules/a': { version: lockVersion } } }));
+    else {
+      write('dist/index.html', 'page');
+      write('dist/source.txt', getSourceHash(clientDir));
+    }
+  };
+  const start = (version = '26.13.1') => {
+    calls.length = 0;
+    logs.length = 0;
+    buildPage({ clientDir: dir, run, log: (text) => logs.push(text), version });
+    return calls.join();
+  };
+  isOffline = true;
+  assert.throws(() => start(), /could not be built[^]*No Internet/);
+  isOffline = false;
+  isSilent = true;
+  assert.throws(() => start(), /could not be downloaded[^]*never called/);
+  isSilent = false;
+  assert.throws(() => start('20.18.0'), /Node.js 20.19/);
+  assert.equal(start(), 'ci,run');
+  assert.equal(start(), '');
+  assert.deepEqual(logs, []);
+  write('src/new.test.ts', 'the tests are not in the page');
+  assert.equal(start(), '');
+  write('src/main.tsx', 'two');
+  assert.equal(getPageState(dir), 'old');
+  isOffline = true;
+  assert.equal(start(), 'run');
+  assert.match(logs.at(-1), /the old one is used/);
+  isOffline = false;
+  assert.equal(start(), 'run');
+  // Other version of a package
+  lockVersion = '2.0.0';
+  write('package-lock.json', lock(lockVersion));
+  assert.equal(start(), 'ci,run');
+  // Package for the users, without the source code
+  rmSync(path.join(dir, 'src'), { recursive: true });
+  assert.equal(start(), '');
+});
 
 test('messages: lines and binary data cut anywhere', () => {
   const bytes = Buffer.from([1, 10, 2, 10, 3]);

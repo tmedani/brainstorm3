@@ -82,24 +82,17 @@ function StartGateway(BrainstormHomeDir, BrainstormDbDir)
     if (status ~= 0) || isempty(nodeNumber) || (nodeNumber < 20)
         error(['The web interface needs Node.js, version 20 or more recent.' 10 'Install it from https://nodejs.org and start MATLAB again.']);
     end
-    % The page is not in the source code: without it, the gateway stops, and its messages are not displayed here
-    clientDir = fullfile(BrainstormHomeDir, 'web', 'client');
-    if ~file_exist(fullfile(clientDir, 'dist', 'index.html'))
-        if ispc
-            cdCmd = 'cd /d';
-        else
-            cdCmd = 'cd';
-        end
-        error(['The page of the web interface is not built yet. This is needed only once, with an Internet connection.' 10 ...
-            'Copy this line in MATLAB, wait until it is finished, and then type "brainstorm web" again:' 10 10 ...
-            'system(''' cdCmd ' "' strrep(clientDir, '''', '''''') '" && npm ci && npm run build'');']);
+    gatewayDir = fullfile(BrainstormHomeDir, 'web', 'gateway', 'src');
+    % First start, or new version of the source code: build the page. Done here, because the messages of the gateway are not displayed.
+    if (system(['node "' fullfile(gatewayDir, 'build_page.js') '"']) ~= 0)
+        error('The web interface cannot start: read the message above.');
     end
     if ispc
         matlabExe = fullfile(matlabroot, 'bin', 'matlab.exe');
     else
         matlabExe = fullfile(matlabroot, 'bin', 'matlab');
     end
-    cmd = ['node "' fullfile(BrainstormHomeDir, 'web', 'gateway', 'src', 'main.js') '" --matlab "' matlabExe '"'];
+    cmd = ['node "' fullfile(gatewayDir, 'main.js') '" --matlab "' matlabExe '"'];
     if isequal(BrainstormDbDir, 'local')
         cmd = [cmd ' --local'];
     end

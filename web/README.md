@@ -15,7 +15,8 @@ files are the same as in the desktop version. This version does not use Java.
 ## Requirements
 
 - MATLAB R2024a or more recent. R2026b is the main version of the tests.
-- Node.js 20.19 or more recent
+- Node.js 20.19 or more recent, with npm (included in the installer of https://nodejs.org)
+- An Internet connection for the first start
 - Chrome, Edge, Firefox or Safari, with WebGL 2. A graphics card is necessary for smooth 3D figures.
 
 ### Remote computer
@@ -27,17 +28,14 @@ In a remote desktop without graphics card (VNC), Chrome refuses the 3D figures a
 
 ## Start
 
-The first time, build the page:
-
-```bash
-cd web/client && npm ci && npm run build
-```
-
-Then type `brainstorm web` in MATLAB (or `brainstorm web local` for the local database), or in a terminal:
+Type `brainstorm web` in MATLAB (or `brainstorm web local` for the local database), or in a terminal:
 
 ```bash
 node web/gateway/src/main.js
 ```
+
+At the first start, the page is built: this downloads its packages from the Internet, in `web/client/node_modules`. It is built again
+when its source code changed, for example after `git pull`. To build it without starting Brainstorm: `node web/gateway/src/build_page.js`.
 
 `--help` gives the list of the options. A page opens in the web browser. Brainstorm stops with File > Quit, or
 10 minutes after the last page is closed (never during a computation). The same Brainstorm can be open in 4 pages: they show

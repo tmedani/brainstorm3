@@ -6,10 +6,11 @@
 
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { buildPage } from './build_page.js';
 import { watchIdle } from './idle.js';
 import { Matlab } from './matlab.js';
 import { createServer } from './server.js';
@@ -47,8 +48,10 @@ if (options.help) {
 const webDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const brainstormDir = path.dirname(webDir);
 const pageDir = path.join(webDir, 'client', 'dist');
-if (!existsSync(path.join(pageDir, 'index.html'))) {
-  console.error('The page is missing. Build it first: cd web/client, npm ci, npm run build');
+try {
+  buildPage();
+} catch (err) {
+  console.error(err.message);
   process.exit(1);
 }
 
