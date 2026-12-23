@@ -260,7 +260,7 @@ export type ServerEvent =
   | { event: 'text'; title: string; text: string }
   | { event: 'link'; url: string }
   | { event: 'clipboard'; text: string }
-  | { event: 'tree'; revision: number }
+  | { event: 'tree'; revision: number; reveal: string }
   | { event: 'tree.marked'; ids: List<string>; bad: List<string> }
   | { event: 'tree.edit'; id: string }
   | { event: 'process.add'; ids: List<string> }

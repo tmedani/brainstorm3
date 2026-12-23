@@ -3,10 +3,11 @@
 // Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
 // Authors: Takfarinas Medani, 2026
 
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { sendAnswer } from '../api/connection';
 import { toList } from '../api/decode';
 import type { FileAnswer, FormField, Question } from '../api/types';
+import { run } from '../state/messages';
 import { setState, useStore } from '../state/store';
 import { Label } from '../text/Label';
 import { plainText } from '../text/parse_label';
@@ -16,10 +17,15 @@ import { FileDialog } from './FileDialog';
 /** Question of MATLAB. The function that asked it waits for the answer. */
 export function QuestionDialog() {
   const question = useStore((s) => s.question);
-  if (!question) return null;
+  const hasNotice = useStore((s) => s.notices.length > 0);
+  const shown = useRef<Question | null>(null);
+  // A message sent before the question is read first. A message that arrives later does not close the question.
+  if (!question || (hasNotice && shown.current !== question)) return null;
+  shown.current = question;
   const answer = (value: unknown) => {
-    setState({ question: null });
-    void sendAnswer(question.id, value).catch(() => {});
+    // The question stays if the answer did not arrive: MATLAB still waits for it
+    const send = sendAnswer(question.id, value).then(() => setState((s) => (s.question?.id === question.id ? { question: null } : {})));
+    void run(send, plainText(question.title));
   };
   // Other question: new window
   if (question.type === 'form') return <FormQuestion key={question.id} question={question} onAnswer={answer} />;

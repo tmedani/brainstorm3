@@ -16,9 +16,9 @@ const webDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 
  * Environment variables: BST_TEST_MATLAB (program), BST_TEST_HOME (folder made by create_test_database.m),
  * BST_TEST_ENGINE: chromium (Chrome, Edge), firefox, or webkit (Safari), BST_TEST_BROWSER (other program)
  */
-export async function openPage() {
+export async function openPage({ isLocal = true } = {}) {
   const engine = process.env.BST_TEST_ENGINE ?? 'chromium';
-  const args = [path.join(webDir, 'gateway', 'src', 'main.js'), '--matlab', process.env.BST_TEST_MATLAB ?? 'matlab', '--home', process.env.BST_TEST_HOME, '--local', '--no-open'];
+  const args = [path.join(webDir, 'gateway', 'src', 'main.js'), '--matlab', process.env.BST_TEST_MATLAB ?? 'matlab', '--home', process.env.BST_TEST_HOME, ...(isLocal ? ['--local'] : []), '--no-open'];
   const gateway = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'inherit'] });
   const address = await new Promise((resolve) => {
     let text = '';

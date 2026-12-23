@@ -50,7 +50,8 @@ function ProcessList({ processes, current }: { processes: ProcessInfo[] | null; 
       const group = toList(p.group).join(' > ');
       const text = `${group} ${p.comment}`.toLowerCase();
       if ((!isAll && p.reason) || !words.every((w) => text.includes(w))) continue;
-      map.set(group, [...(map.get(group) ?? []), p]);
+      if (!map.has(group)) map.set(group, []);
+      map.get(group)!.push(p);
     }
     return [...map];
   }, [processes, search, isAll]);

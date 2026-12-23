@@ -5,17 +5,19 @@
 
 import { randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { mkdir, readdir, stat } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { toBody } from './messages.js';
+import { toHead } from './messages.js';
 import { isSameSecret } from './matlab.js';
 
 const MAX_REQUEST = 4 * 1024 * 1024;
 const OPEN_DELAY = 2 * 60 * 1000;
 // The web browsers accept only 6 connections to the same address, and each page keeps one for the events
 const MAX_PAGES = 4;
+// Events that a page did not read yet: a page that does not read anymore is disconnected, it connects again when it can
+const MAX_PENDING = 4 * 1024 * 1024;
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -112,7 +114,7 @@ export function createServer({ matlab, key, commands, pageDir, onQuit }) {
         sendJson(res, { ok: matlab.answer(body.id, body.answer ?? null) });
         return;
       case '/api/folder':
-        sendJson(res, await listFolder(body.path));
+        sendJson(res, await listFolder(body.newName === undefined ? body.path : await createFolder(body.path, body.newName)));
         return;
       case '/api/restart':
         await matlab.quit({ isForced: body.isForced === true });
@@ -131,7 +133,7 @@ export function createServer({ matlab, key, commands, pageDir, onQuit }) {
   async function handleCall(res, { command, params, context }) {
     if (!known.has(command)) throw new HttpError(400, `Unknown command: ${command}`);
     let answer;
-    let binary;
+    let binary = Buffer.alloc(0);
     try {
       const out = await matlab.call(command, params, context);
       answer = { ok: true, result: out.result };
@@ -139,9 +141,13 @@ export function createServer({ matlab, key, commands, pageDir, onQuit }) {
     } catch (err) {
       answer = { ok: false, error: { message: err.message, identifier: err.identifier ?? '' } };
     }
-    const body = toBody(answer, binary);
-    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': body.length, 'Cache-Control': 'no-store' });
-    res.end(body);
+    // The page was closed during the command
+    if (res.destroyed) return;
+    const head = toHead(answer);
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': head.length + binary.length, 'Cache-Control': 'no-store' });
+    // Two parts: the binary data can be large, they are not copied
+    res.write(head);
+    res.end(binary);
   }
 
   // ===== PAGE =====
@@ -168,7 +174,10 @@ export function createServer({ matlab, key, commands, pageDir, onQuit }) {
 
   function sendEvent(event) {
     const line = JSON.stringify(event) + '\n';
-    for (const res of pages) res.write(line);
+    for (const res of pages) {
+      if (res.writableLength > MAX_PENDING) res.destroy();
+      else res.write(line);
+    }
   }
   matlab.on('event', sendEvent);
   // Keeps the connection open, and detects the pages that were closed
@@ -188,6 +197,20 @@ export function createServer({ matlab, key, commands, pageDir, onQuit }) {
     return openCode.value;
   };
   return server;
+}
+
+/** Button "New folder" of the selection of files. */
+async function createFolder(parent, name) {
+  const text = typeof name === 'string' ? name.trim() : '';
+  if (typeof parent !== 'string' || !path.isAbsolute(parent)) throw new HttpError(400, 'Folder not valid.');
+  if (!text || text === '.' || text === '..' || /[\\/:*?"<>|\0]/.test(text)) throw new HttpError(400, 'This name is not valid for a folder.');
+  const folder = path.join(parent, text);
+  try {
+    await mkdir(folder);
+  } catch (err) {
+    throw new HttpError(400, err.code === 'EEXIST' ? 'This folder already exists.' : `The folder cannot be created: ${err.message}`);
+  }
+  return folder;
 }
 
 /**

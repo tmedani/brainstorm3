@@ -106,19 +106,20 @@ test('images per second when the time changes', async () => {
     const canvas = document.querySelector('canvas[data-sample]');
     const gl = document.createElement('canvas').getContext('webgl2');
     const info = gl.getExtension('WEBGL_debug_renderer_info');
-    const seen = new Set();
     const press = (key) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
     press('Home');
     await new Promise((resolve) => setTimeout(resolve, 1000));
     const start = performance.now();
-    let n = 0;
-    while (performance.now() - start < 4000) {
+    let last = canvas.dataset.sample;
+    let nMaps = 0;
+    for (let n = 0; performance.now() - start < 4000; n++) {
       press(n % 1000 < 500 ? 'ArrowRight' : 'ArrowLeft');
       await new Promise(requestAnimationFrame);
-      seen.add(`${n} ${canvas.dataset.sample}`);
-      n++;
+      // Only the images with a new map
+      if (canvas.dataset.sample !== last) nMaps++;
+      last = canvas.dataset.sample;
     }
-    return { fps: n / 4, maps: seen.size, renderer: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '' };
+    return { fps: nMaps / 4, renderer: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '' };
   });
   console.log(`${result.fps} images per second, ${result.renderer}`);
   // Only with a graphics card
@@ -375,9 +376,8 @@ test('two pages: the tree of the second one follows the first one', async () => 
   await page.keyboard.press('F2');
   await page.locator('.tree-editor').fill('Shared');
   await page.keyboard.press('Enter');
-  await page2.waitForTimeout(1500);
-  if ((await page2.locator('.tree-row', { hasText: 'Shared' }).count()) === 0) await page2.locator('.tree-row', { hasText: /^Sim$/ }).locator('.tree-arrow').click();
-  await page2.locator('.tree-row', { hasText: 'Shared' }).waitFor({ timeout: 5000 });
+  // The second page opens the folder of the renamed file
+  await page2.locator('.tree-row', { hasText: 'Shared' }).waitFor({ timeout: 20000 });
   await page2.close();
   await page.bringToFront();
   await row('Shared').click();

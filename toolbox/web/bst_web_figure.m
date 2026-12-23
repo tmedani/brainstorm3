@@ -357,7 +357,8 @@ function [result, bin] = GetTimeseries(id) %#ok<DEFNU>
         F(notValid) = 0;
     end
     % Units: same function as on the desktop
-    maxAbs = max(abs(F(:)));
+    % (without a copy of the recordings, they can be long)
+    maxAbs = max(max(F(:)), -min(F(:)));
     [valScaled, sFig.factor, sFig.units] = bst_getunits(maxAbs, sFig.modality, sFig.file, GlobalData.DataSet(iDS).Measures.DisplayUnits); %#ok<ASGLU>
     Figs = List();
     Figs{i} = sFig;
@@ -366,7 +367,8 @@ function [result, bin] = GetTimeseries(id) %#ok<DEFNU>
     result.figure   = sFig;
     result.channels = {GlobalData.DataSet(iDS).Channel(iChannels).Name};
     result.isGFP    = logical(bst_get('DisplayGFP')) && ~strcmpi(GlobalData.DataSet(iDS).Measures.DataType, 'stat') && (length(iChannels) > 1);
-    [result.values, bin] = bst_web('AddArray', {}, single(F * sFig.factor));
+    F = F * sFig.factor;
+    [result.values, bin] = bst_web('AddArray', {}, single(F));
 end
 
 
@@ -643,9 +645,9 @@ function [result, bin] = GetMap(id, iFirst, iLast) %#ok<DEFNU>
     if ~isempty(sAtlas) && ~isempty(sAtlas.Scouts)
         ValuesScout = Values;
         % NaN: these vertices are not in a scout, they do not change the limits of the colormap
-        Values = nan(sFig.nVertices, size(ValuesScout, 2));
+        Values = nan(sFig.nVertices, size(ValuesScout, 2), 'single');
         for i = 1:length(sAtlas.Scouts)
-            Values(sAtlas.Scouts(i).Vertices, :) = repmat(ValuesScout(i,:), length(sAtlas.Scouts(i).Vertices), 1);
+            Values(sAtlas.Scouts(i).Vertices, :) = repmat(single(full(ValuesScout(i,:))), length(sAtlas.Scouts(i).Vertices), 1);
         end
     end
     result = struct('first', iFirst, 'last', iLast, 'dataMinMax', sFig.dataMinMax, 'factor', sFig.factor, 'units', sFig.units);

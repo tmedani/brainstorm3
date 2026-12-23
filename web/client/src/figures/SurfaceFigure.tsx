@@ -3,7 +3,7 @@
 // Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
 // Authors: Takfarinas Medani, 2026
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { call } from '../api/connection';
 import { toList } from '../api/decode';
 import type { Colormap, Figure, MapScale, MenuItem, SurfaceAnswer } from '../api/types';
@@ -105,10 +105,11 @@ export function SurfaceFigure({ figure }: { figure: Figure }) {
     };
   }, [isMap, figure.colormapType, colormapRevision]);
 
+  const noSulci = useMemo(() => new Uint8Array(surface?.sulci.rows ?? 0), [surface]);
   const drawMap = useCallback(() => {
     const view = scene.current;
     if (!surface || !view || !figure.anatomyColor) return;
-    const anatomy = { colors: figure.anatomyColor, sulci: options.isSulci ? surface.sulci.values : new Uint8Array(surface.sulci.rows) };
+    const anatomy = { colors: figure.anatomyColor, sulci: options.isSulci ? surface.sulci.values : noSulci };
     if (!isMap) {
       computeVertexColors(view.colorValues, anatomy, null, null, [0, 0], 0, 0);
       view.updateColors();
@@ -129,7 +130,7 @@ export function SurfaceFigure({ figure }: { figure: Figure }) {
       const unit = window && getTimeUnit(window);
       label.current.textContent = unit ? `${formatTime(figure.timeStart + index * getTimeStep(figure), unit)} ${unit.unit}` : '';
     }
-  }, [surface, figure, options.isSulci, options.threshold, options.dataAlpha, isMap, map]);
+  }, [surface, noSulci, figure, options.isSulci, options.threshold, options.dataAlpha, isMap, map]);
 
   const drawRef = useRef(drawMap);
   useEffect(() => {
@@ -233,7 +234,7 @@ export function SurfaceFigure({ figure }: { figure: Figure }) {
       {isMap && !figure.isStatic && <div className="figure-time" ref={label} />}
       {isMap && map && bar && map.displayColorbar && <Colorbar map={map} limits={bar.limits} threshold={options.threshold} scale={bar.scale} />}
       {!surface && !error && isSupported && <div className="figure-wait"><span className="spinner" />Loading the surface…</div>}
-      {!isSupported && <FigureError message="This web browser cannot display 3D figures. Check that the hardware acceleration is enabled in its settings." />}
+      {!isSupported && <FigureError message="This web browser cannot display 3D figures. On a remote desktop (VNC), Chrome often refuses them: open this page in Firefox, or in the web browser of your own computer. Otherwise, check that the hardware acceleration is enabled in the settings of the web browser." />}
       {error && isSupported && <FigureError message={error} />}
       {menu && <Menu items={menu.items} place={menu.place} onClose={closeMenu} />}
     </div>

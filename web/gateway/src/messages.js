@@ -71,14 +71,14 @@ export function toLine(message) {
 }
 
 /**
- * Answer for the page: uint32 (length of the JSON), JSON, zeros up to a multiple of 8, binary data.
+ * Answer for the page: uint32 (length of the JSON), JSON, zeros up to a multiple of 8, and then the binary data.
  * The arrays can then be read without any copy.
  */
-export function toBody(answer, binary = Buffer.alloc(0)) {
+export function toHead(answer) {
   const json = Buffer.from(JSON.stringify(answer), 'utf8');
   const start = Math.ceil((4 + json.length) / 8) * 8;
   const head = Buffer.alloc(start);
   head.writeUInt32LE(json.length, 0);
   json.copy(head, 4);
-  return Buffer.concat([head, binary]);
+  return head;
 }

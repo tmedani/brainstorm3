@@ -111,15 +111,40 @@ function sProcs = GetList(FileNames) %#ok<DEFNU>
             sProc.reason = 'Not for this type of files';
         elseif (length(sInputs) < All(i).nMinFiles)
             sProc.reason = sprintf('Needs at least %d files', All(i).nMinFiles);
-        else
-            % Some options are not available in the browser yet
-            sForm = DescribeOptions(GetProcess(sProc.name, sInputs, []), [], sInputs);
-            if any(cellfun(@(c)strcmp(c.kind, 'unsupported'), sForm))
-                sProc.reason = 'Not available in the browser yet';
-            end
+        elseif ~IsSupported(All(i).options, sInputs(1).FileType)
+            sProc.reason = 'Not available in the browser yet';
         end
         sProcs{end+1} = sProc; %#ok<AGROW>
     end
+end
+
+
+%% ===== IS SUPPORTED =====
+% Some options are not available in the browser yet: all the types that DescribeOptions does not know
+function res = IsSupported(options, FileType)
+    TYPES = {'label', 'separator', 'text', 'textarea', 'value', 'range', 'timewindow', 'baseline', 'poststim', 'freqrange_static', ...
+        'checkbox', 'radio', 'radio_line', 'radio_label', 'radio_linelabel', 'combobox', 'combobox_label', 'list_vertical', 'list_horizontal', ...
+        'subjectname', 'channelname', 'filename', 'datafile', 'button'};
+    res = true;
+    if isempty(options)
+        return;
+    end
+    for optName = fieldnames(options)'
+        opt = options.(optName{1});
+        if IsDisplayed(opt, FileType) && ~ismember(opt.Type, TYPES)
+            res = false;
+            return;
+        end
+    end
+end
+
+% Option that the form shows for this type of files
+function res = IsDisplayed(opt, FileType)
+    res = isfield(opt, 'Type') && ~(isfield(opt, 'Hidden') && isequal(opt.Hidden, 1)) && IsForType(opt, FileType);
+end
+
+function res = IsForType(opt, FileType)
+    res = ~(isfield(opt, 'InputTypes') && iscell(opt.InputTypes) && ~any(strcmpi(FileType, opt.InputTypes)));
 end
 
 
@@ -274,8 +299,7 @@ function sProcess = GetProcess(ProcessName, sInputs, TimeVector)
     end
     % Remove the options for the other types of files
     for optName = fieldnames(sProcess.options)'
-        opt = sProcess.options.(optName{1});
-        if isfield(opt, 'InputTypes') && iscell(opt.InputTypes) && ~any(strcmpi(FileType, opt.InputTypes))
+        if ~IsForType(sProcess.options.(optName{1}), FileType)
             sProcess.options = rmfield(sProcess.options, optName{1});
         end
     end
@@ -311,7 +335,7 @@ function sOpts = DescribeOptions(sProcess, TimeVector, sInputs)
     end
     for optName = fieldnames(sProcess.options)'
         opt = sProcess.options.(optName{1});
-        if ~isfield(opt, 'Type') || (isfield(opt, 'Hidden') && isequal(opt.Hidden, 1))
+        if ~IsDisplayed(opt, sInputs(1).FileType)
             continue;
         end
         s = struct('name', optName{1}, 'kind', 'unsupported', 'group', 'process', 'comment', '', 'class', '', 'controller', []);

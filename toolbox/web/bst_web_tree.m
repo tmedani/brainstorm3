@@ -187,20 +187,17 @@ function nodes = GetNodes(ids)
     if ischar(ids)
         ids = {ids};
     end
-    sIndex = GetIndex();
-    nodes  = org.brainstorm.tree.BstNode.empty;
-    for i = 1:length(ids)
-        iNode = find(strcmp(sIndex.ids, ids{i}), 1);
-        if isempty(iNode)
-            jTree = GetTree();
-            jTree.isChanged = true;
-            error('BstWeb:NoNode', 'This item does not exist anymore in the database.');
-        end
-        nodes(i) = sIndex.nodes{iNode};
-    end
-    if isempty(nodes)
+    if isempty(ids)
         error('Nothing is selected.');
     end
+    sIndex = GetIndex();
+    [isNode, iNodes] = ismember(ids, sIndex.ids);
+    if ~all(isNode)
+        jTree = GetTree();
+        jTree.isChanged = true;
+        error('BstWeb:NoNode', 'This item does not exist anymore in the database.');
+    end
+    nodes = [sIndex.nodes{iNodes}];
 end
 
 
@@ -212,7 +209,14 @@ function SendChanges() %#ok<DEFNU>
     end
     jTree = ctrl.jTreeProtocols;
     if jTree.isChanged
-        bst_web('Send', 'tree', struct('revision', jTree.Revision));
+        sEvent = struct('revision', jTree.Revision, 'reveal', '');
+        % Node to show: all the pages receive it
+        if ~isempty(jTree.Reveal)
+            GetIndex();
+            sEvent.reveal = jTree.Reveal.WebId;
+            jTree.Reveal  = [];
+        end
+        bst_web('Send', 'tree', sEvent);
     elseif jTree.isMarked
         sIndex = GetIndex();
         isMarked = cellfun(@(c)c.Marked, sIndex.nodes);

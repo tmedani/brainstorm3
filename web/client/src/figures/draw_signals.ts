@@ -16,18 +16,22 @@ export interface Signals {
   timeStop: number;
   units: string;
   power: Float32Array | null;
+  powerMax: number;
   limits: [number, number];
 }
 
 export function makeSignals(
   channels: string[], values: Float32Array, nTime: number, timeStart: number, timeStop: number, units: string, isPower: boolean,
 ): Signals {
+  const power = isPower ? getFieldPower(values, channels.length) : null;
   return {
-    channels, values, nTime, timeStart, timeStop, units,
-    power: isPower ? getFieldPower(values, channels.length) : null,
+    channels, values, nTime, timeStart, timeStop, units, power,
+    powerMax: power ? getLimits(power)[1] : 0,
     limits: getLimits(values),
   };
 }
+
+export const getMaxAbs = (s: Signals): number => Math.max(...s.limits.map(Math.abs));
 
 /** Position of the axes in the figure, in pixels. */
 export interface Axes {
@@ -188,7 +192,7 @@ export function drawSignals(
   for (const row of selected) drawRow(s.values, nRows, row, (v) => getY(v, row));
   // Global field power: at the bottom, 8 % of the height
   if (s.power && !options.isColumn) {
-    const max = getLimits(s.power)[1] || 1;
+    const max = s.powerMax || 1;
     ctx.strokeStyle = colors.power;
     ctx.lineWidth = 1.3;
     drawRow(s.power, 1, 0, (v) => top + height - 6 - (v / max) * 0.08 * height);

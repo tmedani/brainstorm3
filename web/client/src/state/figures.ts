@@ -7,7 +7,7 @@ import { call } from '../api/connection';
 import type { Colormap, Figure, SurfaceAnswer } from '../api/types';
 import { getTimeWindow } from '../figures/time';
 import { run } from './messages';
-import { getState, setState, type SignalOptions, type SurfaceOptions } from './store';
+import { getState, setState, type Amplitude, type SignalOptions, type SurfaceOptions } from './store';
 import { resetTime } from './time';
 
 // ===== FIGURES =====
@@ -51,6 +51,11 @@ export function addFigure(figure: Figure, time: unknown, isFront = true): void {
   }
 }
 
+function without<T>(values: Record<number, T>, id: number): Record<number, T> {
+  const { [id]: removed, ...others } = values;
+  return others;
+}
+
 /** The figure does not exist anymore in MATLAB. */
 export function removeFigure(id: number): void {
   setState((s) => {
@@ -60,6 +65,9 @@ export function removeFigure(id: number): void {
       active: s.active === id ? (figures.at(-1)?.id ?? null) : s.active,
       maximized: s.maximized === id ? null : s.maximized,
       overview: s.overview?.figureId === id ? null : s.overview,
+      surfaceOptions: without(s.surfaceOptions, id),
+      signalOptions: without(s.signalOptions, id),
+      amplitudes: without(s.amplitudes, id),
     };
   });
 }
@@ -105,6 +113,15 @@ export function setSignalOptions(id: number, options: Partial<SignalOptions>): v
     };
   });
   saveOptions(id);
+}
+
+export function setAmplitude({ id, modality, units }: Figure, max: number): void {
+  setState((s) => ({ amplitudes: { ...s.amplitudes, [id]: { modality, units, max } } }));
+}
+
+/** Highest value of the figures that have the same type of sensors and the same units. */
+export function getUniformMax(amplitudes: Record<number, Amplitude>, { modality, units }: Figure): number {
+  return Math.max(0, ...Object.values(amplitudes).filter((a) => a.modality === modality && a.units === units).map((a) => a.max));
 }
 
 export function setUniform(isUniform: boolean): void {

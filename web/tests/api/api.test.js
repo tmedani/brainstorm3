@@ -60,7 +60,11 @@ test('tree: database of the tests', async () => {
 
 test('tree: rename a file and a folder', async () => {
   const id = find('data', 'Sim ERP');
+  session.take();
   await session.call('tree.rename', { id, name: NAME });
+  await session.waitEvents();
+  // All the pages receive the node to show
+  assert.deepEqual(session.take('tree').map((e) => e.reveal).filter(Boolean), [id]);
   await readTree();
   assert.equal(find('data', NAME), id);
   await session.call('tree.rename', { id, name: 'Sim ERP' });
@@ -357,6 +361,21 @@ test('links: recordings, sources, next and previous file', async () => {
   // The files of a figure are not unloaded when another figure is closed
   await session.call('figure.close', { id: signals.id });
   assert.equal((await session.call('figure.map', { id: map.id, first: 5, last: 5 })).values.size[1], 1);
+});
+
+test('process: the list is right about the forms that are not available', async () => {
+  for (const type of ['data', 'results']) {
+    const files = toList((await session.call('process.files', { ids: [find('data', 'Sim ERP')] }))[type]).slice(0, 1);
+    const { processes } = await session.call('process.list', { files });
+    let n = 0;
+    for (const { name, reason } of processes) {
+      if (reason !== '' && reason !== 'Not available in the browser yet') continue;
+      const { options } = await session.call('process.form', { process: name, files });
+      assert.equal(toList(options).some((o) => o.kind === 'unsupported'), reason !== '', name);
+      n++;
+    }
+    assert.ok(n > 20, `${n} forms`);
+  }
 });
 
 test('process: list, form, run and options that are not valid', async () => {

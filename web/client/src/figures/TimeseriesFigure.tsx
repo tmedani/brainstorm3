@@ -8,13 +8,13 @@ import { call } from '../api/connection';
 import { toList } from '../api/decode';
 import type { Figure, TimeseriesAnswer } from '../api/types';
 import { Menu, type Place } from '../menu/Menu';
-import { setSignalOptions, updateFigure } from '../state/figures';
+import { getUniformMax, setAmplitude, setSignalOptions, updateFigure } from '../state/figures';
 import { copyView, flagChannels, getSelected, resetView, selectChannels, toggleChannel, viewChannels, viewRelated, zoomSelection, zoomTime } from '../state/links';
 import { getState, setState, useStore, type SignalOptions } from '../state/store';
 import { useTheme } from '../state/theme';
 import { setTime, useTime } from '../state/time';
 import { Icon } from '../text/Icon';
-import { drawSignals, findChannel, getAxes, makeSignals, type Axes, type PlotColors, type Signals } from './draw_signals';
+import { drawSignals, findChannel, getAxes, getMaxAbs, makeSignals, type Axes, type PlotColors, type Signals } from './draw_signals';
 import { FigureError } from './FigureError';
 import { getSignalMenu } from './signal_menu';
 import { formatTime, getTimeUnit, getTimeWindow } from './time';
@@ -28,20 +28,11 @@ function getColors(element: Element): PlotColors {
   };
 }
 
-/** Highest amplitude of the open figures, for the button "Uniform amplitude scale". */
-const amplitudes = new Map<number, { modality: string; units: string; max: number }>();
-
-function getAmplitude(figure: Figure, own: number, isUniform: boolean): number {
-  if (!isUniform) return own;
-  const open = new Set(getState().figures.map((f) => f.id));
-  const others = [...amplitudes].filter(([id, a]) => open.has(id) && a.modality === figure.modality && a.units === figure.units);
-  return Math.max(own, ...others.map(([, a]) => a.max));
-}
-
 export function TimeseriesFigure({ figure }: { figure: Figure }) {
   const options = useStore((s) => s.signalOptions[figure.id]!);
   const dataRevision = useStore((s) => s.dataRevision);
-  const isUniform = useStore((s) => s.isUniform);
+  // Button "Uniform amplitude scale": this figure is drawn again when the scale of the others changes
+  const uniformMax = useStore((s) => (s.isUniform ? getUniformMax(s.amplitudes, figure) : 0));
   const isZeroLine = useStore((s) => s.info?.isZeroLine ?? true);
   const isActive = useStore((s) => s.active === figure.id);
   const theme = useTheme((s) => s.theme);
@@ -69,7 +60,7 @@ export function TimeseriesFigure({ figure }: { figure: Figure }) {
       const { figure: f, values } = answer;
       if (values.rows !== channels.length) throw new Error('The file changed: close this figure and open it again.');
       const next = makeSignals(channels, values.values, values.columns, f.timeStart, f.timeStop, formatUnits(f.units), answer.isGFP);
-      amplitudes.set(f.id, { modality: f.modality, units: f.units, max: Math.max(...next.limits.map(Math.abs)) });
+      setAmplitude(f, getMaxAbs(next));
       setError('');
       setSignals(next);
       updateFigure({ ...f, timeStart: f.timeStart, timeStop: f.timeStop });
@@ -78,7 +69,6 @@ export function TimeseriesFigure({ figure }: { figure: Figure }) {
       isOpen = false;
     };
   }, [figure.id, figure.file, figure.timeStart, figure.timeStop, dataRevision]);
-  useEffect(() => () => void amplitudes.delete(figure.id), [figure.id]);
 
   // Field power for the time line
   useEffect(() => {
@@ -121,12 +111,11 @@ export function TimeseriesFigure({ figure }: { figure: Figure }) {
     element.height = Math.round(size[1] * ratio);
     const ctx = element.getContext('2d')!;
     ctx.scale(ratio, ratio);
-    const max = getAmplitude(figure, Math.max(...signals.limits.map(Math.abs)), isUniform);
-    axes.current = getAxes(signals, options, zoom, ...size, max);
+    axes.current = getAxes(signals, options, zoom, ...size, Math.max(getMaxAbs(signals), uniformMax));
     const selected = new Set(names.map((name) => signals.channels.indexOf(name)));
     drawSignals(ctx, signals, options, axes.current, getColors(element), selected, isZeroLine, size);
     placeCursor();
-  }, [signals, size, options, zoom, names, isZeroLine, isUniform, theme, figure, placeCursor]);
+  }, [signals, size, options, zoom, names, isZeroLine, uniformMax, theme, figure, placeCursor]);
 
   useEffect(() => useTime.subscribe(placeCursor), [placeCursor]);
 

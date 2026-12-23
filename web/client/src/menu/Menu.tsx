@@ -3,16 +3,16 @@
 // Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
 // Authors: Takfarinas Medani, 2026
 
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { call } from '../api/connection';
 import { toList } from '../api/decode';
-import type { Colormap, MenuItem } from '../api/types';
-import { toGradient } from '../figures/colors';
+import type { MenuItem } from '../api/types';
 import { runMenu } from '../state/actions';
 import { hasIcon, Icon } from '../text/Icon';
 import { Label } from '../text/Label';
 import { plainText } from '../text/parse_label';
+import { findNext, isActive } from './keyboard';
 
 export interface Place {
   x: number;
@@ -31,7 +31,6 @@ interface MenuProps {
   isSubmenu?: boolean;
 }
 
-const isActive = (item: MenuItem) => item.kind !== 'separator' && item.enabled !== false;
 const getText = (item: MenuItem) => (/^\s*<html>/i.test(item.text ?? '') ? <Label text={item.text!} /> : item.text);
 
 /** Popup menu: same items as in the desktop version, they are described by MATLAB. */
@@ -42,6 +41,7 @@ export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu
   const [submenu, setSubmenu] = useState<{ index: number; place: Place; items: MenuItem[] | Promise<MenuItem[]> } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const timer = useRef(0);
+  const menuId = useId();
 
   useEffect(() => {
     if (Array.isArray(source)) return;
@@ -112,11 +112,10 @@ export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu
     }, 120);
   };
 
-  const move = (step: number) => {
-    if (!items || !items.some(isActive)) return;
-    let i = current;
-    do i = (i + step + items.length) % items.length; while (!isActive(items[i]!));
-    setCurrent(i);
+  const move = (step: 1 | -1) => {
+    const next = findNext(items ?? [], current, step);
+    if (next < 0) return;
+    setCurrent(next);
     setSubmenu(null);
   };
 
@@ -125,7 +124,7 @@ export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu
     if (e.target instanceof HTMLInputElement && !['Escape', 'Tab'].includes(e.key)) return;
     switch (e.key) {
       case 'ArrowDown': move(1); break;
-      case 'ArrowUp': move(current < 0 ? 0 : -1); break;
+      case 'ArrowUp': move(-1); break;
       case 'Home': setCurrent(-1); queueMicrotask(() => setCurrent(items?.findIndex(isActive) ?? -1)); break;
       case 'ArrowRight':
         if (items?.[current]?.kind === 'menu') openSubmenu(current);
@@ -150,12 +149,12 @@ export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu
 
   return createPortal(
     <>
-      <div className="menu" role="menu" tabIndex={-1} ref={ref} onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()}>
+      <div className="menu" role="menu" tabIndex={-1} ref={ref} aria-activedescendant={current >= 0 ? `${menuId}-${current}` : undefined} onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()}>
         {error && <div className="menu-note">{error}</div>}
         {!items && !error && <div className="menu-note"><span className="spinner" />Reading the menu…</div>}
         {items?.length === 0 && <div className="menu-note">No action for this selection</div>}
         {items?.map((item, i) => (
-          <MenuRow key={i} item={item} index={i} isCurrent={current === i || submenu?.index === i} onHover={() => hover(i)} onSelect={() => select(i)} onClose={onClose} />
+          <MenuRow key={i} id={`${menuId}-${i}`} item={item} index={i} isCurrent={current === i || submenu?.index === i} onHover={() => hover(i)} onSelect={() => select(i)} onClose={onClose} />
         ))}
       </div>
       {submenu && (
@@ -177,6 +176,7 @@ export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu
 }
 
 interface RowProps {
+  id: string;
   item: MenuItem;
   index: number;
   isCurrent: boolean;
@@ -185,19 +185,20 @@ interface RowProps {
   onClose: () => void;
 }
 
-function MenuRow({ item, index, isCurrent, onHover, onSelect, onClose }: RowProps) {
+function MenuRow({ id, item, index, isCurrent, onHover, onSelect, onClose }: RowProps) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (isCurrent) ref.current?.scrollIntoView({ block: 'nearest' });
   }, [isCurrent]);
   if (item.kind === 'separator') return <div className="menu-separator" role="separator" data-index={index} />;
-  if (item.kind === 'spinner') return <SpinnerRow item={item} index={index} onClose={onClose} />;
+  if (item.kind === 'spinner') return <SpinnerRow id={id} item={item} index={index} onClose={onClose} />;
   const isDisabled = item.enabled === false;
   let mark: ReactNode = null;
   if (item.kind === 'check') mark = <span className={`menu-check${item.isRadio ? ' is-radio' : ''}${item.checked ? ' is-checked' : ''}`} />;
   return (
     <div
       ref={ref}
+      id={id}
       className={`menu-item${isCurrent ? ' is-current' : ''}`}
       role={item.kind === 'check' ? (item.isRadio ? 'menuitemradio' : 'menuitemcheckbox') : 'menuitem'}
       aria-checked={item.kind === 'check' ? item.checked : undefined}
@@ -220,14 +221,14 @@ function MenuRow({ item, index, isCurrent, onHover, onSelect, onClose }: RowProp
 }
 
 /** Contrast and brightness of a colormap. */
-function SpinnerRow({ item, index, onClose }: { item: MenuItem; index: number; onClose: () => void }) {
+function SpinnerRow({ id, item, index, onClose }: { id: string; item: MenuItem; index: number; onClose: () => void }) {
   const [value, setValue] = useState(String(item.value ?? 0));
   const send = (text: string) => {
     const number = Number(text);
     if (text.trim() !== '' && Number.isFinite(number) && number !== item.value) void runMenu(item.id!, number);
   };
   return (
-    <label className="menu-item menu-spinner" data-index={index}>
+    <label id={id} className="menu-item menu-spinner" data-index={index}>
       <span className="menu-mark" />
       <span className="menu-icon" />
       <span className="menu-text">{item.text?.trim()}</span>
@@ -259,5 +260,3 @@ function ColormapIcon({ name, text }: { name: string; text: string }) {
   const colors = SWATCHES[key] ?? SWATCHES[text.toLowerCase()] ?? Object.entries(SWATCHES).find(([k]) => key.startsWith(k))?.[1] ?? '#888,#ddd';
   return <span className="menu-swatch" style={{ background: `linear-gradient(to right, ${colors})` }} />;
 }
-
-export const ColormapSwatch = ({ map }: { map: Colormap }) => <span className="menu-swatch" style={{ background: toGradient(map) }} />;

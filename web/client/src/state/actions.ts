@@ -12,7 +12,7 @@ import { buildTree, EMPTY_TREE, getAncestors } from '../tree/model';
 import { addFigure, forgetColormaps, forgetFiles, removeFigure } from './figures';
 import { applyLink } from './links';
 import { notify, run, showToast } from './messages';
-import { getState, NO_FILES, setState } from './store';
+import { getState, NO_FIGURES, NO_FILES, setState } from './store';
 
 // ===== SESSION =====
 export async function start(): Promise<void> {
@@ -63,6 +63,7 @@ function receive(event: ServerEvent): void {
       void copyText(event.text);
       break;
     case 'tree':
+      if (event.reveal) revealId = event.reveal;
       void refreshTree();
       break;
     case 'tree.marked': {
@@ -94,7 +95,7 @@ function receive(event: ServerEvent): void {
       removeFigure(event.id);
       break;
     case 'figures.closed':
-      setState({ figures: [], active: null, maximized: null, overview: null, timeZoom: null, timeSelection: null });
+      setState(NO_FIGURES);
       break;
     case 'colormaps':
       forgetColormaps();
@@ -136,7 +137,7 @@ function openLink(url: string): void {
 function closeSession(): void {
   forgetFiles();
   setState({
-    info: null, tree: EMPTY_TREE, selection: [], figures: [], active: null, maximized: null, overview: null, selectedChannels: [], timeSelection: null, timeZoom: null, progress: null, question: null,
+    ...NO_FIGURES, info: null, tree: EMPTY_TREE, selection: [], selectedChannels: [], progress: null, question: null,
     processIds: [], processFiles: NO_FILES, processWindow: null,
   });
 }
@@ -184,6 +185,8 @@ export async function stopMatlab(isRestart: boolean): Promise<void> {
 // ===== DATABASE EXPLORER =====
 let treeRequest: Promise<void> | null = null;
 let isTreeOld = false;
+/** Node to show after the next update of the tree */
+let revealId = '';
 
 /** Several changes at the same time: the tree is read only once. */
 export function refreshTree(): Promise<void> {
@@ -203,7 +206,9 @@ export function refreshTree(): Promise<void> {
       const isOther = isOtherProtocol || mode !== answer.mode;
       const next = new Set(isOther ? [] : [...opened].filter((id) => tree.nodes.has(id)));
       for (const root of tree.roots) next.add(root.id);
-      const reveal = answer.reveal ? tree.nodes.get(answer.reveal) : undefined;
+      const reveal = tree.nodes.get(answer.reveal) ?? tree.nodes.get(revealId);
+      // Not in this tree: maybe in the next one
+      if (reveal || !isTreeOld) revealId = '';
       if (reveal) getAncestors(reveal).forEach((id) => next.add(id));
       // Only one subject: show its content
       if (isOther && tree.roots[0]?.children.filter((n) => n.type === 'studysubject' || n.type === 'subject').length === 1) {

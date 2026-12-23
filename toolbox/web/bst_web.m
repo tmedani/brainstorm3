@@ -116,15 +116,15 @@ function Init(BrainstormHomeDir, BrainstormDbDir, TemplateName)
     isOtherOpen = file_exist(fullfile(bst_get('BrainstormUserDir'), 'is_started.txt'));
     % Start without any window
     bst_startup(BrainstormHomeDir, -1, BrainstormDbDir, TemplateName);
+    % First start: bst_startup.m asks for the database folder, and stops if there is no answer
+    if isempty(bst_get('BrainstormDbDir'))
+        error('No database folder was selected. Click on "Start again" to select it.');
+    end
     % Keep one database explorer, that the browser can read
     bst_web_tree('Create');
     if isOtherOpen
         bst_web_ask('warning', ['Brainstorm may already be open in another window, or it was not closed correctly.' 10 10 ...
             'Do not modify the same database from two Brainstorm at the same time.'], 'Brainstorm already open');
-    end
-    % First start: no database folder yet
-    if isempty(GlobalData.DataBase.BrainstormDbDir) && isempty(getenv('BST_WEB_PORT')) && ~isempty(Connection())
-        gui_brainstorm('SetDatabaseFolder');
     end
 end
 
@@ -148,8 +148,20 @@ function Write(s, bin)
     if isempty(t)
         return;
     end
-    bytes = [unicode2native(jsonencode(s), 'UTF-8'), uint8(10), bin{:}];
-    write(t, bytes);
+    line = [unicode2native(jsonencode(s), 'UTF-8'), uint8(10)];
+    try
+        write(t, line);
+        % One by one: the arrays can be large, they are not copied
+        for i = 1:length(bin)
+            write(t, bin{i});
+        end
+    catch ME
+        % A part of the message is missing: the gateway would read the next one as the end of this one.
+        % Without connection, Loop() stops, the database is saved, and the browser can start MATLAB again.
+        Connection([]);
+        delete(t);
+        rethrow(ME);
+    end
 end
 
 
@@ -159,6 +171,9 @@ function sMsg = Read()
     % The gateway sends a message every 5 seconds. After one minute without any message, it does not exist anymore.
     MAX_WAIT = 60;
     t = Connection();
+    if isempty(t)
+        error('BstWeb:NoGateway', 'The connection with the gateway is closed.');
+    end
     tLast = tic;
     while true
         if (t.NumBytesAvailable > 0)

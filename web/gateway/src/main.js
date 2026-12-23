@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { watchIdle } from './idle.js';
 import { Matlab } from './matlab.js';
 import { createServer } from './server.js';
 
@@ -68,16 +69,16 @@ server.listen(Number(options.port), '127.0.0.1', () => {
   matlab.start();
 });
 
-// Stop when all the pages are closed: MATLAB uses memory and a license
-let lastUse = Date.now();
+// Stop when all the pages are closed: MATLAB uses memory and a license. A question without any page does not count as work.
 if (!options.keep) {
-  setInterval(() => {
-    if (server.countPages() > 0 || matlab.current !== null) lastUse = Date.now();
-    else if (Date.now() - lastUse > IDLE_MINUTES * 60000) {
+  watchIdle({
+    isUsed: () => server.countPages() > 0 || matlab.isWorking(),
+    delay: IDLE_MINUTES * 60000,
+    onIdle: () => {
       console.log(`No page is open since ${IDLE_MINUTES} minutes: Brainstorm stops.`);
       stop();
-    }
-  }, 10000).unref();
+    },
+  });
 }
 
 let isStopping = false;

@@ -15,6 +15,7 @@ const QUIT_DELAY = 20000;      // Time given to MATLAB to close correctly
 const HELLO_DELAY = 10000;     // Time given to a program that connects to say the secret
 const HELLO_SIZE = 10000;      // Maximum size of this first message
 const SAVE_DELAY = 30000;      // MATLAB saves the database when it has nothing to do
+const MAX_QUEUE = 20;            // Each page sends one command at a time, but the commands of the closed pages stay in the queue
 
 const WAIT_MESSAGE = 'Brainstorm waits for the answer to a question.';
 
@@ -254,6 +255,7 @@ export class Matlab extends EventEmitter {
       return Promise.reject(new MatlabError('MATLAB is not running.', 'BstWeb:Stopped'));
     }
     if (this.question) return Promise.reject(new MatlabError(WAIT_MESSAGE, 'BstWeb:Wait'));
+    if (this.queue.length >= MAX_QUEUE) return Promise.reject(new MatlabError('MATLAB is busy, and too many commands are waiting. Try again later.', 'BstWeb:Busy'));
     return new Promise((resolve, reject) => {
       this.queue.push({ id: ++this.lastId, command, params, context, resolve, reject });
       this.#next();

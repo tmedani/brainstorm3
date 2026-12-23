@@ -22,7 +22,7 @@
   --track: #e4e7ed;
   --time: #e5202b;
   --error: #b3261e;
-  --green: #0a7d32;
+  --green: #08722d;
   --navy: #34506f;
   --electrode: #ffe11a;
   --shadow: 0 6px 24px rgb(24 39 63 / 18%), 0 1px 3px rgb(24 39 63 / 14%);
@@ -44,7 +44,7 @@ html[data-theme='dark'] {
   --border-strong: #76818f;
   --text: #e4e8ed;
   --title: #c9d0d9;
-  --muted: #a1abb8;
+  --muted: #acb5c1;
   --blue: #6ea3ff;
   --blue-text: #0e1a2e;
   --selection: #2c4468;
@@ -1465,7 +1465,7 @@ input[type='range']::-moz-range-thumb {
 
 .dialog.is-form h3 {
   margin: 12px 0 4px;
-  color: var(--text-soft);
+  color: var(--muted);
   font-size: 13px;
   font-weight: 600;
 }
@@ -1519,6 +1519,10 @@ input[type='range']::-moz-range-thumb {
 
 .file-address input {
   flex: 1;
+}
+
+.file-address + .file-address {
+  margin-top: 6px;
 }
 
 .file-list {

@@ -100,8 +100,13 @@ test('menus: all the icons are pictures, Escape, arrows', async () => {
     await wait(300);
     const icons = await page.evaluate(() => [...document.querySelectorAll('.menu img')].map((e) => ({ name: e.src.split('/').at(-1), isOk: e.complete && e.naturalWidth > 0 })));
     assert.deepEqual(icons.filter((i) => !i.isOk), [], name);
-    await page.keyboard.press('ArrowDown');
-    assert.equal(await page.locator('.menu-item.is-current').count(), 1);
+    // The first key can be the arrow up: last item that can be selected
+    for (const key of ['ArrowUp', 'ArrowDown']) {
+      await page.keyboard.press(key);
+      assert.equal(await page.locator('.menu-item.is-current').count(), 1);
+      const isRead = await page.evaluate(() => document.getElementById(document.activeElement.getAttribute('aria-activedescendant'))?.classList.contains('is-current'));
+      assert.equal(isRead, true, 'Screen readers know the current item');
+    }
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('.menu').count(), 0, name);
   }
@@ -144,6 +149,35 @@ test('surface tab: each option changes the picture', async () => {
   await page.getByLabel('Resect Z').fill('30');
   await page.getByRole('button', { name: 'Reset', exact: true }).click();
   assert.equal(await picture(), start, 'Reset');
+});
+
+test('surface tab: the edges and the cuts follow the smoothing', async () => {
+  const start = await picture();
+  const setSlider = async (name, value) => {
+    await page.getByLabel(name).fill(String(value));
+    await page.getByLabel(name).press('Tab');
+    await wait(name === 'Smooth:' ? 1500 : 100);
+  };
+  const edge = page.getByRole('button', { name: 'Edge', exact: true });
+  await edge.click();
+  await setSlider('Smooth:', 60);
+  const smooth = await picture();
+  await edge.click();
+  assert.notEqual(await picture(), smooth);
+  await edge.click();
+  assert.equal(await picture(), smooth, 'Edges');
+  await edge.click();
+  await setSlider('Smooth:', 0);
+  await setSlider('Resect X', 20);
+  await setSlider('Smooth:', 60);
+  const cut = await picture();
+  await setSlider('Resect X', 40);
+  assert.notEqual(await picture(), cut);
+  await setSlider('Resect X', 20);
+  assert.equal(await picture(), cut, 'Cuts');
+  await setSlider('Resect X', 0);
+  await setSlider('Smooth:', 0);
+  assert.equal(await picture(), start);
 });
 
 test('3D figure: keys of the standard views, zoom, mouse', async () => {
@@ -218,7 +252,64 @@ test('preferences: button of the toolbar, help of the options', async () => {
   await page.getByRole('button', { name: 'Edit preferences' }).click();
   await dialog().getByText('Preferences').first().waitFor();
   await page.keyboard.press('Escape');
-  assert.equal(await dialog().count(), 0);
+  await dialog().waitFor({ state: 'detached' });
+});
+
+test('question: it stays open if the answer does not arrive', async () => {
+  await page.getByRole('button', { name: 'Edit preferences' }).click();
+  await dialog().getByText('Preferences').first().waitFor();
+  await page.route('**/api/answer', (route) => route.fulfill({ status: 500, json: { error: { message: 'Test: no answer' } } }), { times: 1 });
+  await dialog().getByRole('button', { name: 'Cancel' }).click();
+  await page.locator('dialog.is-error', { hasText: 'Test: no answer' }).waitFor();
+  await page.locator('dialog.is-error footer .is-primary').click();
+  await dialog().getByText('Preferences').first().waitFor();
+  await dialog().getByRole('button', { name: 'Cancel' }).click();
+  await dialog().waitFor({ state: 'detached' });
+  // The browser wrote the simulated error
+  session.problems.splice(0, session.problems.length, ...session.problems.filter((p) => !/500|Test: no answer/.test(p)));
+});
+
+test('selection of a folder: nothing can be validated during the change of folder, the last request wins', async () => {
+  await page.getByRole('button', { name: 'Edit preferences' }).click();
+  await dialog().getByRole('button', { name: /^Browse: / }).first().click();
+  const address = page.getByRole('textbox', { name: 'Folder', exact: true });
+  const select = page.getByRole('button', { name: 'Select this folder' });
+  await select.waitFor();
+  await page.waitForFunction(() => ![...document.querySelectorAll('.file-list')].some((e) => e.ariaBusy === 'true'));
+  const first = await address.inputValue();
+  const separator = first.includes('\\') ? '\\' : '/';
+  const parent = first.split(separator).slice(0, -1).join(separator);
+  // The first request is slow
+  await page.route('**/api/folder', async (route) => {
+    await wait(1500);
+    await route.continue();
+  }, { times: 1 });
+  await address.fill(parent);
+  await address.press('Enter');
+  assert.equal(await select.isEnabled(), false);
+  await address.fill(first);
+  await address.press('Enter');
+  await page.waitForFunction(() => ![...document.querySelectorAll('.file-list')].some((e) => e.ariaBusy === 'true'));
+  assert.equal(await select.isEnabled(), true);
+  await wait(2000);
+  assert.equal(await address.inputValue(), first);
+  // Folder that cannot be read: nothing is validated, until a click on the list that is displayed
+  await address.fill(parent);
+  await address.press('Enter');
+  await page.locator('.file-list [role="option"]').first().waitFor();
+  await address.fill(`${parent}${separator}does_not_exist`);
+  await page.route('**/api/folder', (route) => route.fulfill({ status: 500, json: { error: { message: 'Test: no folder' } } }), { times: 1 });
+  await address.press('Enter');
+  await page.getByText('Test: no folder').waitFor();
+  assert.equal(await select.isEnabled(), false);
+  await page.locator('.file-list [role="option"]').first().click();
+  assert.equal(await address.inputValue(), parent);
+  assert.equal(await page.getByText('Test: no folder').count(), 0);
+  session.problems.splice(0, session.problems.length, ...session.problems.filter((p) => !/500|Test: no folder/.test(p)));
+  await page.keyboard.press('Escape');
+  await select.waitFor({ state: 'detached' });
+  await page.keyboard.press('Escape');
+  await dialog().waitFor({ state: 'detached' });
 });
 
 test('help: the pages open in another tab, without a link to this one', async () => {

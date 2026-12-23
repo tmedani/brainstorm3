@@ -6,13 +6,14 @@
 // Change of protocol and end of MATLAB, without MATLAB: the answers are simulated
 import { beforeEach, expect, test, vi } from 'vitest';
 import { BrainstormError } from './api/decode';
-import type { TreeAnswer } from './api/types';
+import type { Figure, MenuItem, ServerEvent, TreeAnswer } from './api/types';
 
 const api = vi.hoisted(() => ({ call: vi.fn(), setContext: vi.fn(), quit: vi.fn(), restart: vi.fn(), listen: vi.fn(), readKey: vi.fn() }));
 vi.mock('./api/connection', () => api);
 
-import { refreshTree, runProcess, stopMatlab } from './state/actions';
-import { getSurface } from './state/figures';
+import { findNext } from './menu/keyboard';
+import { refreshTree, runProcess, start, stopMatlab } from './state/actions';
+import { addFigure, getSurface, getUniformMax, setAmplitude } from './state/figures';
 import { getState, setState, useStore } from './state/store';
 
 const answer = (context: number): TreeAnswer => ({
@@ -75,4 +76,60 @@ test('quit during a computation: confirmation', async () => {
   expect(api.quit).toHaveBeenLastCalledWith(true);
   buttons![2]!.run();
   expect(api.quit).toHaveBeenLastCalledWith(false);
+});
+
+test('other page: the folder to show arrives with the event, even if the tree is being read', async () => {
+  let send: (event: ServerEvent) => void = () => {};
+  api.readKey.mockResolvedValue(true);
+  api.listen.mockImplementation((onEvent: typeof send) => {
+    send = onEvent;
+    return new Promise(() => {});
+  });
+  await start();
+  const withFile: TreeAnswer = { ...answer(1), ids: ['r', 'f', 'd'], parents: [-1, 0, 1], types: ['studydbsubj', 'condition', 'data'], names: ['P', 'F', 'D'], files: ['', 'F', 'D'] };
+  const answers = [answer(1), withFile, withFile];
+  api.call.mockImplementation(async (command: string) => (command === 'tree.get' ? answers.shift() : {}));
+  // The first answer is older than the new file
+  send({ event: 'tree', revision: 1, reveal: '' });
+  send({ event: 'tree', revision: 2, reveal: 'd' });
+  await vi.waitFor(() => expect([...getState().opened]).toEqual(['r', 'f']));
+  expect(getState().selection).toEqual(['d']);
+  // Only once: the user can close the folder
+  setState({ opened: new Set(['r']) });
+  await refreshTree();
+  expect([...getState().opened]).toEqual(['r']);
+});
+
+test('figures: the options are forgotten when they are closed, uniform scale', () => {
+  const make = (id: number, modality: string) => ({ id, kind: 'timeseries', modality, units: 'uV', timeStart: 0, timeStop: 1, nTime: 2, isStatic: false }) as unknown as Figure;
+  const figures = [make(1, 'EEG'), make(2, 'EEG'), make(3, 'ECG')];
+  figures.forEach((f, i) => {
+    addFigure(f, 0);
+    setAmplitude(f, [1, 100, 1000][i]!);
+  });
+  expect(getUniformMax(getState().amplitudes, figures[0]!)).toBe(100);
+  let send: (event: ServerEvent) => void = () => {};
+  api.listen.mockImplementation((onEvent: typeof send) => {
+    send = onEvent;
+    return new Promise(() => {});
+  });
+  api.readKey.mockResolvedValue(true);
+  return start().then(() => {
+    send({ event: 'figure.closed', id: 2 });
+    expect(getUniformMax(getState().amplitudes, figures[0]!)).toBe(1);
+    expect(Object.keys(getState().signalOptions)).toEqual(['1', '3']);
+    send({ event: 'figures.closed' });
+    expect(getState()).toMatchObject({ figures: [], signalOptions: {}, amplitudes: {} });
+  });
+});
+
+test('menu: the keyboard goes over the items that cannot be used', () => {
+  const items = (enabled: boolean[]): MenuItem[] => enabled.map((e) => ({ kind: 'item', text: 'a', enabled: e }));
+  expect(findNext(items([true, false]), -1, -1)).toBe(0);
+  expect(findNext(items([true, true, false]), -1, -1)).toBe(1);
+  expect(findNext(items([true, true, false]), 1, 1)).toBe(0);
+  expect(findNext(items([false, true]), -1, 1)).toBe(1);
+  expect(findNext(items([false, true]), 1, 1)).toBe(1);
+  expect(findNext(items([false, false]), -1, 1)).toBe(-1);
+  expect(findNext([], -1, -1)).toBe(-1);
 });

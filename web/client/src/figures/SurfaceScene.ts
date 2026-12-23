@@ -99,7 +99,13 @@ export class SurfaceScene {
   private readonly center = new Vector3();
   private readonly rotation = new Matrix3();
   private size = new Vector3();
-  private vertices: Float32Array = new Float32Array(0);
+  private vertices: Float32Array | null = null;
+  // For the cuts, as in UpdateSurfaceAlpha in figure_3d.m
+  private readonly mean = new Vector3();
+  private readonly max = new Vector3();
+  private isHemisphere = false;
+  private options: SurfaceOptions | null = null;
+  private edgeColor: number[] = [0, 0, 0];
   private radius = 0.1;
   private aspect = 1;
   private zoom = 1;
@@ -148,6 +154,11 @@ export class SurfaceScene {
   setSurface(surface: SurfaceAnswer): void {
     this.geometry.setIndex(new BufferAttribute(surface.faces.values, 1));
     this.geometry.setAttribute('hemisphere', new BufferAttribute(surface.hemisphere.values, 1));
+    this.isHemisphere = surface.hemisphere.values.some((h) => h > 0);
+    // Own copy: the smoothing writes in it, and other figures can display the same surface
+    this.geometry.setAttribute('position', new BufferAttribute(new Float32Array(surface.vertices.values.length), 3));
+    this.geometry.deleteAttribute('normal');
+    this.removeEdges();
     this.colors = new BufferAttribute(new Uint8Array(4 * surface.vertices.columns).fill(255), 4, true);
     this.colors.setUsage(DynamicDrawUsage);
     this.geometry.setAttribute('vertexColor', this.colors);
@@ -162,10 +173,24 @@ export class SurfaceScene {
   }
 
   setVertices(vertices: Float32Array): void {
+    if (vertices === this.vertices) return;
     this.vertices = vertices;
-    this.geometry.setAttribute('position', new BufferAttribute(vertices, 3));
-    this.geometry.deleteAttribute('normal');
+    const position = this.geometry.getAttribute('position') as BufferAttribute;
+    position.array.set(vertices);
+    position.needsUpdate = true;
     this.geometry.computeVertexNormals();
+    const mean = [0, 0, 0];
+    const max = [0, 0, 0];
+    for (let i = 0; i < vertices.length; i++) {
+      const v = vertices[i]!;
+      const k = i % 3;
+      mean[k]! += v;
+      if (Math.abs(v) > max[k]!) max[k] = Math.abs(v);
+    }
+    this.mean.fromArray(mean).divideScalar(Math.max(1, vertices.length / 3));
+    this.max.fromArray(max);
+    // The cuts depend on the vertices
+    if (this.options) this.setOptions(this.options, this.edgeColor);
     this.draw();
   }
 
@@ -180,51 +205,56 @@ export class SurfaceScene {
   }
 
   setOptions(options: SurfaceOptions, edgeColor: number[]): void {
+    this.options = options;
+    this.edgeColor = edgeColor;
     const { uniforms } = this.material;
     uniforms.opacity!.value = 1 - options.alpha;
     this.material.transparent = options.alpha > 0;
     this.mesh.visible = options.alpha < 1;
     // Same limits as UpdateSurfaceAlpha in figure_3d.m
-    const isHemisphere = (this.geometry.getAttribute('hemisphere')?.array as Uint8Array | undefined)?.some((h) => h > 0) ?? false;
+    const { isHemisphere } = this;
     const resect = [...options.resect];
     if (!isHemisphere && options.hemisphere === 'right') resect[1] = Math.max(1e-7, resect[1]!);
     if (!isHemisphere && options.hemisphere === 'left') resect[1] = Math.min(-1e-7, resect[1]!);
-    const mean = [0, 0, 0];
-    const max = [0, 0, 0];
-    this.vertices.forEach((v, i) => {
-      mean[i % 3]! += v;
-      max[i % 3] = Math.max(max[i % 3]!, Math.abs(v));
-    });
-    const n = Math.max(1, this.vertices.length / 3);
-    uniforms.cut!.value.fromArray(resect.map((r, k) => r * max[k]! + mean[k]! / n));
+    uniforms.cut!.value.fromArray(resect).multiply(this.max).add(this.mean);
     uniforms.cutSide!.value.fromArray(resect.map(Math.sign));
     uniforms.hidden!.value = !isHemisphere ? 0 : options.hemisphere === 'left' ? 2 : options.hemisphere === 'right' ? 1 : 0;
     uniforms.structOffset!.value.set(0, options.hemisphere === 'struct' ? 0.6 * this.size.y : 0, 0);
     // Edges of the triangles
-    if (this.edges) {
-      this.scene.remove(this.edges);
-      this.edges.geometry.dispose();
-      this.edges = null;
-    }
-    if (options.isEdges && options.hemisphere === 'none' && options.resect.every((r) => r === 0)) {
-      const faces = this.geometry.getIndex()!.array;
-      const lines = new Uint32Array(2 * faces.length);
-      for (let i = 0, k = 0; i < faces.length; i += 3) {
-        for (let e = 0; e < 3; e++) {
-          lines[k++] = faces[i + e]!;
-          lines[k++] = faces[i + ((e + 1) % 3)]!;
-        }
-      }
-      const geometry = new BufferGeometry();
-      geometry.setAttribute('position', this.geometry.getAttribute('position'));
-      geometry.setIndex(new BufferAttribute(lines, 1));
+    const isEdges = options.isEdges && options.hemisphere === 'none' && options.resect.every((r) => r === 0);
+    if (isEdges) {
+      this.edges ??= this.createEdges();
       this.edgeMaterial.color.setRGB(edgeColor[0]!, edgeColor[1]!, edgeColor[2]!, LinearSRGBColorSpace);
       this.edgeMaterial.opacity = 1 - options.alpha;
-      this.edges = new LineSegments(geometry, this.edgeMaterial);
-      this.edges.frustumCulled = false;
-      this.scene.add(this.edges);
     }
+    if (this.edges) this.edges.visible = isEdges;
     this.draw();
+  }
+
+  /** Created once: they use the same positions as the surface. */
+  private createEdges(): LineSegments {
+    const faces = this.geometry.getIndex()!.array;
+    const lines = new Uint32Array(2 * faces.length);
+    for (let i = 0, k = 0; i < faces.length; i += 3) {
+      for (let e = 0; e < 3; e++) {
+        lines[k++] = faces[i + e]!;
+        lines[k++] = faces[i + ((e + 1) % 3)]!;
+      }
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', this.geometry.getAttribute('position'));
+    geometry.setIndex(new BufferAttribute(lines, 1));
+    const edges = new LineSegments(geometry, this.edgeMaterial);
+    edges.frustumCulled = false;
+    this.scene.add(edges);
+    return edges;
+  }
+
+  private removeEdges(): void {
+    if (!this.edges) return;
+    this.scene.remove(this.edges);
+    this.edges.geometry.dispose();
+    this.edges = null;
   }
 
   // ===== CAMERA =====
@@ -343,7 +373,7 @@ export class SurfaceScene {
 
   dispose(): void {
     cancelAnimationFrame(this.frame);
-    this.edges?.geometry.dispose();
+    this.removeEdges();
     this.geometry.dispose();
     this.material.dispose();
     this.edgeMaterial.dispose();

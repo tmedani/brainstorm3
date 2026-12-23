@@ -88,11 +88,12 @@ async function send<T>(command: string, params: object, commandContext: number |
   }
 }
 
-export const sendAnswer = (id: number, answer: unknown) => post('/api/answer', { id, answer });
+export const sendAnswer = async (id: number, answer: unknown) => void (await checkStatus(await post('/api/answer', { id, answer })));
 /** isForced: does not wait for the end of the command that is running. */
 export const restart = async (isForced = false) => void (await checkStatus(await post('/api/restart', { isForced })));
 export const quit = async (isForced = false) => void (await checkStatus(await post('/api/quit', { isForced })));
-export const listFolder = async (path: string): Promise<FolderAnswer> => (await checkStatus(await post('/api/folder', { path }))).json();
+/** newName: creates this folder in the folder path, and opens it. */
+export const listFolder = async (path: string, newName?: string): Promise<FolderAnswer> => (await checkStatus(await post('/api/folder', { path, newName }))).json();
 
 /** Receives the events of MATLAB, until the page is closed. */
 export async function listen(onEvent: (event: ServerEvent) => void, onLost: (state: 'lost' | 'refused' | 'full') => void): Promise<never> {

@@ -49,6 +49,12 @@ export interface ProcessWindow {
   values?: Record<string, unknown>;
 }
 
+export interface Amplitude {
+  modality: string;
+  units: string;
+  max: number;
+}
+
 export interface State {
   session: SessionState;
   reason: string;
@@ -74,6 +80,8 @@ export interface State {
   surfaceOptions: Record<number, SurfaceOptions>;
   signalOptions: Record<number, SignalOptions>;
   isUniform: boolean;
+  /** Highest value of each recordings figure, for the uniform scale */
+  amplitudes: Record<number, Amplitude>;
   // Shared by all the figures, as on the desktop
   /** Names without spaces */
   selectedChannels: string[];
@@ -99,6 +107,11 @@ export interface State {
   toast: string;
 }
 
+/** Nothing is displayed. */
+export const NO_FIGURES = {
+  figures: [], active: null, maximized: null, overview: null, timeZoom: null, timeSelection: null, surfaceOptions: {}, signalOptions: {}, amplitudes: {},
+} satisfies Partial<State>;
+
 export const NO_FILES: Record<FileType, string[]> = { data: [], results: [], timefreq: [], matrix: [] };
 
 export const useStore = create<State>(() => ({
@@ -122,6 +135,7 @@ export const useStore = create<State>(() => ({
   surfaceOptions: {},
   signalOptions: {},
   isUniform: true,
+  amplitudes: {},
   selectedChannels: [],
   timeSelection: null,
   timeZoom: null,

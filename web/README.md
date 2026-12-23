@@ -18,6 +18,13 @@ files are the same as in the desktop version. This version does not use Java.
 - Node.js 20.19 or more recent
 - Chrome, Edge, Firefox or Safari, with WebGL 2. A graphics card is necessary for smooth 3D figures.
 
+### Remote computer
+
+In a remote desktop without graphics card (VNC), Chrome refuses the 3D figures and Firefox draws them slowly. It is faster to use the web browser of your own computer:
+
+1. On the remote computer: `node web/gateway/src/main.js --no-open --port 8500`. It displays an address with a key: do not share it.
+2. On your computer: `ssh -L 8500:127.0.0.1:8500 user@remote`, and then open this address in your web browser.
+
 ## Start
 
 The first time, build the page:
@@ -95,8 +102,10 @@ BST_TEST_HOME=/tmp/bst_test node --test web/tests/api/api.test.js
 | `tests/api/forms.test.js` | Preferences, new protocol, new subject, read-only protocol |
 | `tests/api/plugins.test.js` | Plugins |
 | `tests/api/values.test.js` | Limits of the maps, bad trials, values that are not finite, save when MATLAB stops |
+| `tests/api/connection.test.js` | Messages of MATLAB, connection that breaks in the middle of a message |
 | `tests/e2e/e2e.test.js` | The page: explorer, figures, links, two pages |
 | `tests/e2e/interface.test.js` | The page: buttons, icons, colors, shortcuts, help, surface options |
+| `tests/e2e/first_start.test.js` | The page: first start of a new user, database folder |
 | `tests/matlab/test_nojava.m`, `test_files.m` | Functions of `nojava`, compared with the Java version |
 
 - `BST_TEST_MATLAB`: MATLAB program (default: `matlab`)

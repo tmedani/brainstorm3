@@ -5,8 +5,9 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { watchIdle } from '../src/idle.js';
 import { Matlab } from '../src/matlab.js';
-import { MessageReader, toBody, toLine } from '../src/messages.js';
+import { MessageReader, toHead, toLine } from '../src/messages.js';
 import { createServer } from '../src/server.js';
 import { fakeMatlab } from './fake_matlab.js';
 
@@ -89,9 +90,9 @@ test('messages: the lines for MATLAB contain only ASCII', () => {
 
 test('messages: the binary data start at a multiple of 8', () => {
   for (const name of ['', 'a', 'ab', 'é', 'abcdefg']) {
-    const body = toBody({ name }, Buffer.from([7]));
-    assert.equal((body.length - 1) % 8, 0);
-    assert.equal(body.at(-1), 7);
+    const head = toHead({ name });
+    assert.equal(head.length % 8, 0);
+    assert.deepEqual(JSON.parse(head.subarray(4, 4 + head.readUInt32LE(0)).toString('utf8')), { name });
   }
 });
 
@@ -160,6 +161,24 @@ test('commands: one after the other, in the same order', async () => {
   assert.deepEqual(fake.received.map((r) => r.params.n), [1, 2, 3, 4]);
 });
 
+test('commands: the queue has a limit, the pages that were closed can leave commands in it', async () => {
+  let isBusy = true;
+  const { url, matlab } = await open({ slow: async () => {
+    while (isBusy) await new Promise((resolve) => setTimeout(resolve, 5));
+    return { result: 'done' };
+  } });
+  const slow = call(url, 'slow');
+  while (!matlab.isWorking()) await new Promise((resolve) => setTimeout(resolve, 5));
+  const answers = Array.from({ length: 30 }, () => call(url, 'echo'));
+  await Promise.race(answers);
+  isBusy = false;
+  assert.equal((await slow).result, 'done');
+  const list = await Promise.all(answers);
+  assert.equal(list.filter((a) => a.ok).length, 20);
+  assert.deepEqual(new Set(list.filter((a) => !a.ok).map((a) => a.error.identifier)), new Set(['BstWeb:Busy']));
+  assert.equal((await call(url, 'echo', { n: 1 })).result.n, 1);
+});
+
 test('commands: a command sent during the start waits', async () => {
   const { url, fake } = await open({}, { isSlow: true });
   const answer = call(url, 'echo', { n: 1 });
@@ -170,7 +189,7 @@ test('commands: a command sent during the start waits', async () => {
 });
 
 test('question: answered during a command, shown again after a reload, closed once', async () => {
-  const { url, fake } = await open({
+  const { url, fake, matlab } = await open({
     ask: async (params, fakeMatlabProcess) => {
       fakeMatlabProcess.send({ event: 'progress', isVisible: true, text: 'Computing' });
       fakeMatlabProcess.send({ event: 'question', id: 7, message: 'Delete?' });
@@ -184,11 +203,56 @@ test('question: answered during a command, shown again after a reload, closed on
   const events = await readEvents(url, (e) => e.event === 'question');
   assert.deepEqual(events.map((e) => e.event), ['state', 'progress', 'question']);
   assert.equal(events[0].state, 'busy');
+  // Without any page, a question does not keep MATLAB open
+  assert.equal(matlab.isWorking(), false);
   assert.deepEqual(await (await post(`${url}/api/answer`, { id: 6, answer: 'Yes' })).json(), { ok: false });
   assert.deepEqual(await (await post(`${url}/api/answer`, { id: 7, answer: 'Yes' })).json(), { ok: true });
   assert.deepEqual(await (await post(`${url}/api/answer`, { id: 7, answer: 'No' })).json(), { ok: false });
   assert.equal((await answer).result.answer, 'Yes');
   assert.equal(fake.answers.length, 1);
+});
+
+test('no page is open: Brainstorm stops, even during a question, but not during a computation', async () => {
+  let isBusy = true;
+  const commands = {
+    slow: async () => {
+      while (isBusy) await new Promise((resolve) => setTimeout(resolve, 5));
+      return { result: 'done' };
+    },
+    ask: async (params, fake) => {
+      fake.isAsking = true;
+      fake.send({ event: 'question', id: 1, type: 'confirm' });
+      while (fake.isAsking) await new Promise((resolve) => setTimeout(resolve, 5));
+      return { result: new Error('Brainstorm is closing.') };
+    },
+  };
+  const { url, fake, matlab, server } = await open(commands);
+  let nCalls = 0;
+  const stopped = new Promise((resolve) => watchIdle({
+    isUsed: () => server.countPages() > 0 || matlab.isWorking(),
+    delay: 100,
+    interval: 10,
+    onIdle: () => {
+      nCalls++;
+      resolve(matlab.quit());
+    },
+  }));
+  const slow = call(url, 'slow');
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(nCalls, 0, 'Computation');
+  const controller = new AbortController();
+  await fetch(`${url}/api/events`, { headers: { 'X-Brainstorm-Key': KEY }, signal: controller.signal });
+  isBusy = false;
+  await slow;
+  const asked = call(url, 'ask');
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(nCalls, 0, 'One page');
+  controller.abort();
+  await stopped;
+  assert.ok(fake.isSaved);
+  assert.equal((await asked).error.message, 'Brainstorm is closing.');
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(nCalls, 1);
 });
 
 test('question: the other commands do not keep a connection, not more than 4 pages', async () => {
@@ -224,6 +288,25 @@ test('question: the other commands do not keep a connection, not more than 4 pag
   controllers.forEach((c) => c.abort());
 });
 
+test('events: a page that does not read them is disconnected, the other one continues', async () => {
+  const { url, port, matlab, server } = await open();
+  const blocked = net.connect(port, '127.0.0.1');
+  blocked.on('error', () => {});
+  blocked.write(`GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nX-Brainstorm-Key: ${KEY}\r\n\r\n`);
+  blocked.pause();
+  const last = readEvents(url, (e) => e.event === 'last');
+  while (server.countPages() < 2) await new Promise((resolve) => setTimeout(resolve, 5));
+  const text = 'x'.repeat(1024 * 1024);
+  for (let i = 0; i < 40; i++) {
+    matlab.emit('event', { event: 'text', i, text });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.equal(server.countPages(), 1);
+  matlab.emit('event', { event: 'last' });
+  assert.deepEqual((await last).filter((e) => e.event === 'text').map((e) => e.i), Array.from({ length: 40 }, (_, i) => i));
+  blocked.destroy();
+});
+
 test('MATLAB stops during a command: no request waits, and it can start again', async () => {
   const { url, matlab } = await open({
     slow: async (params, fakeMatlabProcess) => {
@@ -249,6 +332,10 @@ test('folders: content, and first parent that exists', async () => {
   const list = await (await post(`${url}/api/folder`, { path: path.join(folder, 'none', 'file.mat') })).json();
   assert.equal(list.path, folder);
   assert.deepEqual(list.entries, [{ name: 'z', isFolder: true }, { name: 'b.mat', isFolder: false }]);
+  const create = (newName) => post(`${url}/api/folder`, { path: folder, newName });
+  const created = await (await create('brainstorm_db')).json();
+  assert.deepEqual([created.path, created.entries], [path.join(folder, 'brainstorm_db'), []]);
+  for (const wrong of ['brainstorm_db', '', ' ', '..', '../x', 'a/b', 'a\\b', 3, null]) assert.equal((await create(wrong)).status, 400, String(wrong));
   assert.equal((await fetch(`${url}/api/folder`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401);
 });
 
