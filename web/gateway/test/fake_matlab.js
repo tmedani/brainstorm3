@@ -5,7 +5,7 @@ import { MessageReader } from '../src/messages.js';
 const wait = (delay) => new Promise((resolve) => setTimeout(resolve, delay));
 
 export function fakeMatlab(commands = {}) {
-  const fake = { received: [], answers: [], pings: 0, saves: 0, running: 0 };
+  const fake = { received: [], answers: [], pings: 0, saves: 0, running: 0, maxSaves: 0 };
   fake.start = (port, secret) => {
     const socket = net.connect(port, '127.0.0.1');
     fake.socket = socket;
@@ -22,6 +22,7 @@ export function fakeMatlab(commands = {}) {
       if (message.command === 'ping') fake.pings++;
       else if (message.command === 'save') {
         fake.running++;
+        fake.maxSaves = Math.max(fake.maxSaves, fake.running);
         await wait(fake.saveTime ?? 0);
         if (fake.isSaveQuestion) {
           // "Cannot save file": during this question, bst_web.m reads only the answers
@@ -60,6 +61,11 @@ export function fakeMatlab(commands = {}) {
         socket.end();
       }
       else if (message.command === 'answer') fake.answers.push(message.params);
+      else if (fake.isRefusing) {
+        // A command that was sent just before a question
+        await wait(20);
+        fake.send({ id: message.id, ok: false, error: { message: 'MATLAB waits for an answer.', identifier: 'BstWeb:Wait' }, bytes: 0 });
+      }
       else if (!fake.isDeaf) {
         fake.received.push(message);
         fake.running++;

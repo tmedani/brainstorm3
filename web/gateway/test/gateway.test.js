@@ -633,6 +633,32 @@ test('a command sent during the automatic save waits, also when this save asks a
   assert.deepEqual((await second).result, { n: 3 });
 });
 
+test('a command refused because of a question does not close this question', async () => {
+  const { fake, matlab } = await open({}, { options: { saveDelay: 30, pingDelay: 10 } });
+  matlab.options.hasPages = () => true;
+  fake.isRefusing = true;
+  const refused = matlab.call('echo', { n: 1 }).catch((err) => err.identifier);
+  fake.send({ event: 'question', id: 77, type: 'question', buttons: ['Yes', 'No'], default: 'Yes' });
+  assert.equal(await refused, 'BstWeb:Wait');
+  assert.equal(matlab.question?.id, 77);
+  // And no automatic save: MATLAB waits
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.equal(fake.saves, 0);
+  fake.isRefusing = false;
+  assert.equal(matlab.answer(77, 'Yes'), true);
+  assert.deepEqual((await matlab.call('echo', { n: 2 })).result, { n: 2 });
+});
+
+test('never two automatic saves at the same time', async () => {
+  const { url, fake, matlab } = await open({}, { options: { saveDelay: 5, pingDelay: 5 } });
+  await call(url, 'echo', { n: 1 });
+  fake.saveTime = 80;
+  await waitFor(() => matlab.isSaving);
+  const waiting = matlab.call('echo', { n: 2 });
+  assert.deepEqual((await waiting).result, { n: 2 });
+  assert.equal(fake.maxSaves, 1);
+});
+
 test('the connection is lost, but MATLAB still works: the new one waits', async () => {
   const children = [];
   const { matlab, fake } = await open({}, { options: { oldDelay: 150 } });

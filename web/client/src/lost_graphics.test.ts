@@ -82,6 +82,18 @@ test('no empty picture: error when the graphics card does not come back, or stop
   expect(drawImage).not.toHaveBeenCalled();
 });
 
+test('no empty picture: the figure is closed during the wait', async () => {
+  gpu.isLost = true;
+  const other = new Graphics();
+  other.load({ number: 1, deleted: [], objects: [{ h: 1, type: 'figure', parent: 0, set: {} }, { h: 2, type: 'axes', parent: 1, set: {} }],
+    axes: { h: 2, is3D: true, xlim: [0, 1], ylim: [0, 1], clim: [0, 1], camera: { position: [0, 0, 10], target: [0, 0, 0], up: [0, 1, 0], half: 1 } } });
+  const picture = takePicture(other, 1, 1).catch((err: Error) => err.message);
+  await vi.advanceTimersByTimeAsync(300);
+  other.load({ number: 2, deleted: [2, 1], objects: [], axes: [] });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(await picture).toMatch(/closed/);
+});
+
 test('a new canvas replaces the lost one: the old one is released', () => {
   isWebGL();
   const { created } = gpu;

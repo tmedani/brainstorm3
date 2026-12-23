@@ -243,7 +243,7 @@ function SendSnapshot() %#ok<DEFNU>
     tStart = tic;
     try
         ctrl = bst_get('PanelControls', 'Protocols');
-        if isempty(ctrl) || ~ctrl.jTreeProtocols.isChanged
+        if isempty(ctrl) || ~ctrl.jTreeProtocols.isChanged || ctrl.jTreeProtocols.isLoading
             return;
         end
         jTree = ctrl.jTreeProtocols;

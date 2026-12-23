@@ -207,7 +207,11 @@ function TextView({ id, c, isArea = false }: ViewProps & { isArea?: boolean }) {
   const field = useFieldProps(id, c);
   const [draft, setDraft] = useDraft(id, text);
   const send = (type: 'enter' | 'blur' | 'typed', value: string, params = {}) => {
-    if (type !== 'typed') components.change(id, { text: value });
+    if (type !== 'typed') {
+      components.change(id, { text: value });
+      // Validated: a value of the other page can replace it
+      setDraft(null);
+    }
     sendEvent(id, type, { value, ...params }, type === 'typed' ? 'typed' : undefined);
   };
   const isTyped = has(c, 'KeyTyped') || has(c, 'KeyReleased');
@@ -221,6 +225,7 @@ function TextView({ id, c, isArea = false }: ViewProps & { isArea?: boolean }) {
     },
     onBlur: () => {
       if (draft !== null && draft !== text) send('blur', draft);
+      else setDraft(null);
     },
   };
   if (isArea) return <textarea {...props} rows={typeof c.rows === 'number' && c.rows > 0 ? c.rows : 4} />;
@@ -271,6 +276,7 @@ function SpinnerView({ id, c }: ViewProps) {
       setDraft(null);
     } else if (text.trim() !== '' && value !== c.value) {
       components.change(id, { value });
+      setDraft(null);
       sendEvent(id, 'change', { value }, 'spinner');
     } else setDraft(null);
   };
@@ -330,7 +336,10 @@ function ComboView({ id, c }: ViewProps) {
     sendEvent(id, 'change', { value: next });
   };
   if (c.editable) {
-    const validate = () => draft !== null && draft !== text && send(draft);
+    const validate = () => {
+      if (draft !== null && draft !== text) send(draft);
+      setDraft(null);
+    };
     return (
       <>
         <input type="text" className="ui-text" list={`list-${id}`} data-ui={id} value={draft ?? text} disabled={c.enabled === false} title={getTitle(c)} {...field} style={style}

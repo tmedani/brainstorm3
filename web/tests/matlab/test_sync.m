@@ -195,6 +195,20 @@ if isunix()
     db_save(1);
     sMat = load(ProtocolFile);
     Check(strcmp(sMat.ProtocolStudies.AnalysisStudy.Name, 'Only in brainstorm.mat'), 'the copy is saved in the folder of the protocol');
+    % Only an option of the protocol changed
+    old = GlobalData.DataBase.ProtocolInfo(iProtocol).UseDefaultChannel;
+    fileattrib(ProtocolFile, '-w');
+    GlobalData.DataBase.ProtocolInfo(iProtocol).UseDefaultChannel = 2 - old;
+    GlobalData.DataBase.isProtocolModified(iProtocol) = 1;
+    db_save(1);
+    fileattrib(ProtocolFile, '+w', 'u');
+    bst_web_sync('ReadRecovery');
+    GlobalData.DataBase.isProtocolModified(iProtocol) = 0;
+    bst_web_sync('Recover');
+    Check(GlobalData.DataBase.isProtocolModified(iProtocol), 'the option of the protocol must still be saved');
+    GlobalData.DataBase.ProtocolInfo(iProtocol).UseDefaultChannel = old;
+    db_save(1);
+    sMat = load(ProtocolFile);
     % The file was written later by somebody else: question
     db_save(1);
     fileattrib(ProtocolFile, '-w');

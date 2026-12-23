@@ -37,6 +37,7 @@ export async function takePicture(graphics: Graphics, h: number, ratio: number):
       if (!isWebGL()) throw new Error('This browser has no 3D graphics (WebGL).');
       if (time >= MAX_WAIT) throw new Error('The 3D graphics of the browser do not work now: the picture was not created. Try again, or reload the page.');
       await new Promise((resolve) => setTimeout(resolve, WAIT));
+      if (graphics.get(h) !== figure) throw new Error('This figure was closed: the picture was not created.');
     }
   } finally {
     painter.dispose();

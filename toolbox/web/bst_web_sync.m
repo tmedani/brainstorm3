@@ -126,7 +126,18 @@ end
 
 function content = GetContent(iProtocol)
     global GlobalData;
-    content = {GlobalData.DataBase.ProtocolSubjects(iProtocol), GlobalData.DataBase.ProtocolStudies(iProtocol)};
+    content = ToContent(GlobalData.DataBase.ProtocolSubjects(iProtocol), GlobalData.DataBase.ProtocolStudies(iProtocol), GlobalData.DataBase.ProtocolInfo(iProtocol));
+end
+
+% The files, and the two options of the protocol that db_load_protocol.m reads
+function content = ToContent(sSubjects, sStudies, sInfo)
+    content = {sSubjects, sStudies, [], []};
+    if isfield(sInfo, 'UseDefaultAnat') && ~isempty(sInfo.UseDefaultAnat)
+        content{3} = double(sInfo.UseDefaultAnat);
+    end
+    if isfield(sInfo, 'UseDefaultChannel') && ~isempty(sInfo.UseDefaultChannel)
+        content{4} = double(sInfo.UseDefaultChannel);
+    end
 end
 
 
@@ -299,7 +310,7 @@ function Recover() %#ok<DEFNU>
             sMat = ReadFile(fileName, 'LastAccessUserDir');
         end
         % Already in the file, or the file was read again by bst_startup.m
-        if all(isfield(sMat, {'ProtocolSubjects', 'ProtocolStudies'})) && isequaln({sMat.ProtocolSubjects, sMat.ProtocolStudies}, GetContent(i))
+        if all(isfield(sMat, {'ProtocolInfo', 'ProtocolSubjects', 'ProtocolStudies'})) && isequaln(ToContent(sMat.ProtocolSubjects, sMat.ProtocolStudies, sMat.ProtocolInfo), GetContent(i))
             continue;
         end
         GlobalData.DataBase.isProtocolModified(i) = 1;

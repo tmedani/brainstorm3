@@ -231,7 +231,7 @@ export class Matlab extends EventEmitter {
   #ping() {
     this.socket?.write(toLine({ id: 0, command: 'ping', params: {} }));
     // Once after the last command
-    if (this.state === 'ready' && this.lastSaved !== this.lastId && Date.now() - this.lastEnd > (this.options.saveDelay ?? SAVE_DELAY)) {
+    if (this.state === 'ready' && !this.isSaving && !this.question && this.lastSaved !== this.lastId && Date.now() - this.lastEnd > (this.options.saveDelay ?? SAVE_DELAY)) {
       this.lastSaved = this.lastId;
       this.isSaving = true;
       this.socket?.write(toLine({ id: 0, command: 'save', params: {} }));
@@ -244,7 +244,9 @@ export class Matlab extends EventEmitter {
       if (!request || request.id !== message.id) return;
       this.current = null;
       this.lastEnd = Date.now();
-      this.#closeQuestion();
+      // Command refused because MATLAB waits for an answer: the question is still open
+      const isRefused = !message.ok && message.error.identifier === 'BstWeb:Wait';
+      if (!isRefused) this.#closeQuestion();
       if (this.isQuitting && !this.isWorking()) this.#startKill();
       if (message.ok) request.resolve({ result: message.result, binary });
       else request.reject(new MatlabError(message.error.message, message.error.identifier));
@@ -355,7 +357,7 @@ export class Matlab extends EventEmitter {
 
   #next() {
     // During the automatic save, MATLAB may ask a question: then, it reads only the answer
-    if (this.current || !this.socket || this.state === 'starting' || this.isQuitting || this.isSaving) return;
+    if (this.current || !this.socket || this.state === 'starting' || this.isQuitting || this.isSaving || this.question) return;
     this.current = this.queue.shift() ?? null;
     if (this.current) {
       const { id, command, params, context } = this.current;
@@ -369,6 +371,7 @@ export class Matlab extends EventEmitter {
     if (!this.question || this.question.id !== id || !this.socket) return false;
     this.socket.write(toLine({ id: 0, command: 'answer', params: { id, answer } }));
     this.#closeQuestion();
+    this.#next();
     return true;
   }
 

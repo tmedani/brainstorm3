@@ -120,7 +120,7 @@ function isClosed = CloseBrainstorm()
         % Too late to continue: save at least the database
         isClosed = ~isappdata(0, 'BrainstormRunning');
         if isClosed
-            db_save(1);
+            LastSave();
         else
             Error('Quit', ['Brainstorm could not be closed: ' CleanMessage(ME.message)], '');
         end
@@ -142,6 +142,17 @@ function isClosed = Exit()
     isClosed = (bst_exit() ~= -1);
     if isClosed
         bst_web_sync('CheckExit');
+    end
+end
+
+
+% bst_exit.m stopped before its end: it cannot be canceled anymore
+function LastSave()
+    bst_web_sync('Final', 0);
+    errMsg = SaveDatabase();
+    while ~isempty(errMsg) && strcmp(bst_web_ask('question', [errMsg 10 10 'Brainstorm closes now. Correct the problem and try again, or close: ' ...
+            'the last changes of the list of files are then lost, the files stay in the folder.'], 'Database not saved', {'Try again', 'Close'}, 'Close'), 'Try again')
+        errMsg = SaveDatabase();
     end
 end
 

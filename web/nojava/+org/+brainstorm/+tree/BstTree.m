@@ -32,6 +32,7 @@ properties
     SelNodes  = [];      % Selected nodes
     Revision  = 0;       % Incremented when the list of nodes changes
     isChanged = false;   % True if the browser has to read the nodes again
+    isLoading = false;   % True while Brainstorm creates the nodes again: the tree is not complete
     isMarked  = false;   % True if the marked nodes changed
     Reveal    = [];      % Node that the browser has to expand, or []
     isEdit    = false;   % True if the browser has to edit the name of the selected node
@@ -49,6 +50,7 @@ methods
 
     % ===== NODES =====
     function setLoading(this, isLoading)
+        this.isLoading = logical(isLoading);
         if isLoading
             this.Root.removeAllChildren();
             this.SelNodes = [];
