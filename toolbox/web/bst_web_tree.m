@@ -232,10 +232,19 @@ end
 
 %% ===== SEND SNAPSHOT =====
 % During a command, the page cannot ask for the new tree: send all of it.
+% Not in the first second: the end of a short command also selects and opens the folders.
 % The time between two of them depends on the size of the database.
-function SendSnapshot() %#ok<DEFNU>
+%
+% USAGE:  SendSnapshot(1) : Start of a command
+%         SendSnapshot()
+function SendSnapshot(isStart) %#ok<DEFNU>
     persistent tLast;
     persistent minDelay;
+    if (nargin == 1) && isStart
+        tLast = tic;
+        minDelay = 1;
+        return;
+    end
     if isempty(bst_web('Connection')) || (~isempty(tLast) && (toc(tLast) < minDelay))
         return;
     end

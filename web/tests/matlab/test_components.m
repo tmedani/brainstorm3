@@ -104,11 +104,33 @@ Check((length(iData) == 4000) && all(diff(iData) == 1), 'the binary data is not 
 lines = regexp(char(t.bytes(t.bytes ~= 7)), char(10), 'split');
 Check(isequal(cellfun(@(c)jsondecode(c).id, lines(1:end-1)), [1 2 2]), 'the other messages are after it');
 Check(~bst_web('IsWriting'), 'end of the messages');
+% Error in the middle of a message: the connection is closed, and the next message is not blocked
+t.fcnDrawnow = @()error('Test:Write', 'Error of the connection');
+identifier = '';
+try
+    bst_web('Write', struct('id', 4, 'bytes', 2000), {data});
+catch ME
+    identifier = ME.identifier;
+end
+Check(strcmp(identifier, 'Test:Write'), 'the error is not hidden');
+Check(~bst_web('IsWriting') && isempty(bst_web('Connection')), 'connection closed after an incomplete message');
+t = FakeSocket();
+bst_web('Connection', t);
 % drawnow in the middle of a message: nothing is sent
 t.fcnDrawnow = @()bst_web_flush();
 jTree.isChanged = true;
 bst_web('Write', struct('id', 3, 'bytes', 2000), {data});
 Check(jTree.isChanged, 'the explorer is sent later');
+% Short command: the explorer is sent only at the end, a folder must not close and open again in the page
+t.fcnDrawnow = [];
+t.bytes = uint8([]);
+bst_web_tree('SendSnapshot', 1);
+jTree.isChanged = true;
+bst_web_flush();
+Check(jTree.isChanged && isempty(t.bytes), 'nothing during the first second');
+pause(1.1);
+bst_web_flush();
+Check(~jTree.isChanged && ~isempty(t.bytes), 'long command: the explorer is sent');
 clear cleanup;
 disp('test_components: OK');
 end

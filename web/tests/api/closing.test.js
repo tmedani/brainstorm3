@@ -5,6 +5,7 @@
 
 // The work of the user is not lost when something stops, with the real MATLAB: see web/README.md
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, test } from 'node:test';
@@ -61,6 +62,15 @@ test('the connection breaks: MATLAB saves the events, and stops', { timeout: 300
   assert.ok(!existsSync(startFile), 'Brainstorm was closed correctly');
   session = await openSession();
   assert.ok(await isInFile(name));
+  await session.quit();
+});
+
+// In a terminal, Ctrl+C is sent to all the programs of the group. MATLAB must not receive it: it would stop without saving.
+// The gateway asks MATLAB to close, as the button Quit.
+test('Ctrl+C in the terminal does not stop MATLAB', { skip: process.platform === 'win32' }, async () => {
+  session = await openSession();
+  const groups = execFileSync('ps', ['-o', 'pgid=', '-p', `${session.matlab.child.pid},${process.pid}`], { encoding: 'utf8' }).trim().split(/\s+/);
+  assert.equal(new Set(groups).size, 2, 'MATLAB has its own group');
   await session.quit();
 });
 

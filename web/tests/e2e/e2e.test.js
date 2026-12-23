@@ -238,6 +238,19 @@ test('process: drag the file, pipeline editor, run', async () => {
   await page.waitForFunction(() => document.querySelectorAll('.ui-window').length === 0);
 });
 
+test('delete: the key works after a click on the arrow of a folder', async () => {
+  await row('low(30Hz)').click();
+  const arrow = page.locator('.tree-arrow').first();
+  await arrow.click();
+  await arrow.click();
+  await row('low(30Hz)').waitFor();
+  await page.keyboard.press('Delete');
+  await dialog().getByText(/permanently deleted/).waitFor({ timeout: 10000 });
+  await dialog().getByRole('button', { name: 'No' }).click();
+  await dialog().waitFor({ state: 'detached' });
+  await waitName('low(30Hz)');
+});
+
 test('delete: the question is still there after a reload of the page', async () => {
   await row('Sim ERP').dblclick();
   await waitFigures(1);

@@ -287,29 +287,32 @@ function Write(s, bin)
         IsWriting(1, [{line}, bin(:)']);
         return;
     end
-    try
-        IsWriting(1, {});
-        % One by one: the arrays can be large, they are not copied
-        write(t, line);
-        for i = 1:length(bin)
-            write(t, bin{i});
+    % Error, or MATLAB interrupted: see StopWriting()
+    cleanup = onCleanup(@()StopWriting(t)); %#ok<NASGU>
+    IsWriting(1, {});
+    % One by one: the arrays can be large, they are not copied
+    write(t, line);
+    for i = 1:length(bin)
+        write(t, bin{i});
+    end
+    % Messages that waited
+    next = IsWriting(1);
+    while ~isempty(next)
+        for i = 1:length(next)
+            write(t, next{i});
         end
-        % Messages that waited
         next = IsWriting(1);
-        while ~isempty(next)
-            for i = 1:length(next)
-                write(t, next{i});
-            end
-            next = IsWriting(1);
-        end
-        IsWriting(0);
-    catch ME
-        IsWriting(0);
+    end
+    IsWriting(0);
+end
+
+function StopWriting(t)
+    if IsWriting()
         % A part of the message is missing: the gateway would read the next one as the end of this one.
         % Without connection, Loop() stops, the database is saved, and the browser can start MATLAB again.
+        IsWriting(0);
         Connection([]);
         delete(t);
-        rethrow(ME);
     end
 end
 
@@ -502,6 +505,7 @@ function Execute(sMsg)
     ANY_PROTOCOL = {'session.info', 'memory.unload', 'tree.get', 'tree.refresh', 'tree.mode', 'protocol.select', 'menu.main', ...
         'draw.get', 'draw.event', 'panel.event', 'panel.tabs'};
     Answer(sMsg.id);
+    bst_web_tree('SendSnapshot', 1);
     try
         % Another page may have changed the protocol: the same names of files can exist in the two protocols
         if ~ismember(sMsg.command, ANY_PROTOCOL) && (~isfield(sMsg, 'context') || ~isequal(sMsg.context, bst_web_tree('GetContext')))

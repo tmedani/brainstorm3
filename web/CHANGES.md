@@ -43,6 +43,22 @@
 
 Not corrected, on purpose: a lock for two programs on the same database, and safe writing of the files. Both need a change of the desktop version.
 
+### Corrections after the fourth and fifth Codex reviews
+| What | State |
+|---|---|
+| The last save before closing is checked. A protocol that was read-only is still saved the next time. Preferences and pipelines changed alone are saved | Tested with the real MATLAB (`test_sync.m`) |
+| Commands sent during a question or during the automatic save are not lost, and the question stays open | Tested |
+| The actions of the user are sent in their order | Tested |
+| Pictures: never empty when the graphics card stops or when the figure is closed. `print -r300` changes the resolution | Tested (page). Resolution: only the option is tested, not the size of the picture |
+| Lists: the selection stays on the same elements after a removal. Buttons pressed by the code change their state (also the options of "Import PET") | Tested with the real MATLAB (`test_components.m`) |
+| Arrows with a color (optical flow) | Tested with the real MATLAB (`test_components.m`) |
+| New files are displayed during a long script | Tested (page and messages) |
+| A message is never sent in the middle of another one: MATLAB calls `drawnow` while it writes. Error of the previous correction, found by the tests | Tested with the real MATLAB |
+| Ctrl+C in the terminal stopped MATLAB immediately: the last changes were lost, and the next start was refused. MATLAB now has its own group of processes, and closes as with the button Quit | Tested with the real MATLAB on Linux (`closing.test.js`). Not tested on macOS and Windows |
+| MATLAB interrupted in the middle of a message: the connection is closed, and the next messages are not blocked | Error tested (`test_components.m`), interruption only read |
+| Short commands: the explorer is sent only at the end. Before, a folder could close again after a change of view. Error of a previous correction, found by the tests | Tested (`test_components.m` and browsers) |
+| Text that is not validated stays when the other page changes the same field. Units of the Record panel. First letters in the long lists | Units and letters tested, text only read |
+
 ### Results of the tests, last code of 2026-12-23
 - 46 tests with the real MATLAB: all pass in R2024a and R2026b. R2025b: 45, then one test fails sometimes, because this MATLAB crashes when it exits, also without Brainstorm.
 - 38 tests of the page: all pass in Chromium, Firefox, WebKit and Google Chrome. Windows, macOS and the real Safari are not tested.
@@ -94,6 +110,12 @@ All the other code is in new files (`web`, `toolbox/web`).
 "Same result expected": read in the code by the MATLAB reviewer, not measured line by line on the desktop.
 
 ## Errors of Brainstorm itself, found and not changed
+They are corrected in a separate branch for the Brainstorm team, not in this one. Found later, not in the list below:
+- `out_mri_bst.m:107`: errors of the saving are hidden. `panel_scout.m:2812`: scouts lost if the surface file is missing.
+- `out_data_snirf.m:92, 95, 103, 120`: wrong channel numbers when the NIRS channels are not first; names compared in a way that stops the export.
+- `out_channel_ascii.m:136`: labels of head points that are numbers are written as invisible characters.
+- `bst_startup.m:259`: changes of a read-only protocol are lost at the second start. Not corrected in the desktop version.
+
 Repeated on the desktop:
 - **Important**: `out_figure_timeseries.m:60`: "Export to database" with a montage. Most montages give an error. With a magnetometer figure and the montage "MEG GRAD2" or "MEG GRAD3", the gradiometer signals are saved under the names of the magnetometers, without a message.
 - **Important**: `out_channel_ascii.m:77`: EEG positions of a file with MEG and EEG cannot be exported in most text formats. The MEG sensors are read as NIRS pairs.

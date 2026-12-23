@@ -183,6 +183,8 @@ export class Matlab extends EventEmitter {
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
+      // Ctrl+C in the terminal is sent to all the programs of the group: MATLAB would stop without saving
+      detached: process.platform !== 'win32',
     });
   }
 
