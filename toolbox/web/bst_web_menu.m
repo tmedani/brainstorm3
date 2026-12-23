@@ -39,6 +39,7 @@ end
 function id = Register(jItem, isReset)
     persistent Items;
     persistent nTotal;
+    persistent context;
     if isempty(nTotal)
         nTotal = 0;
         Items  = {};
@@ -46,11 +47,13 @@ function id = Register(jItem, isReset)
     if (nargin >= 2) && isReset
         nTotal = nTotal + length(Items);
         Items  = {};
+        context = bst_web_tree('GetContext');
         id = 0;
     elseif isnumeric(jItem)
         % Get item
         i = jItem - nTotal;
-        if (i < 1) || (i > length(Items))
+        % The functions of the menu use the files of the protocol that was selected when it was opened
+        if (i < 1) || (i > length(Items)) || ~isequal(context, bst_web_tree('GetContext'))
             error('BstWeb:OldMenu', 'This menu is too old. Open it again.');
         end
         id = Items{i};

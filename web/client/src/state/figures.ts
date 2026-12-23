@@ -126,7 +126,9 @@ function getOnce<T>(cache: Map<string, Promise<T>>, name: string, load: () => Pr
   return promise;
 }
 
-export const getSurface = (file: string) => getOnce(surfaces, file, () => call<SurfaceAnswer>('surface.get', { file }));
+/** Two protocols can have surfaces with the same name. */
+export const getSurface = (file: string, context?: number) =>
+  getOnce(surfaces, `${context}|${file}`, () => call<SurfaceAnswer>('surface.get', { file }, context));
 export const getColormap = (type: string) => getOnce(colormaps, type, () => call<Colormap>('colormap.get', { type }));
 
 export function forgetColormaps(): void {
@@ -134,10 +136,11 @@ export function forgetColormaps(): void {
   setState((s) => ({ colormapRevision: s.colormapRevision + 1 }));
 }
 
+/** Files modified, or other session. The open figures keep their surface. */
 export function forgetFiles(): void {
   surfaces.clear();
   colormaps.clear();
 }
 
-/** Same names as in Brainstorm: the spaces are ignored. */
-export const cleanName = (name: string) => name.replaceAll(' ', '');
+/** To compare two names: the spaces and the upper case letters are ignored, as in Brainstorm. */
+export const toKey = (name: string) => name.replaceAll(' ', '').toLowerCase();

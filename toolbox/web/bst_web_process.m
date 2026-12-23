@@ -40,7 +40,8 @@ function sFiles = GetFiles(ids) %#ok<DEFNU>
     types = {'data', 'results', 'timefreq', 'matrix'};
     sFiles = struct();
     for i = 1:length(types)
-        [iStudies, iItems] = tree_dependencies(nodes, types{i});
+        % Same as in panel_nodelist.m: without the bad trials
+        [iStudies, iItems] = tree_dependencies(nodes, types{i}, [], 0);
         if isequal(iStudies, -10)
             error('Could not read the list of files.');
         end
@@ -597,6 +598,8 @@ function result = Run(ProcessName, FileNames, sValues) %#ok<DEFNU>
     if ~isempty(errMsg)
         error('%s', errMsg);
     end
+    % bst_process saves the report in a new file, and clears it
+    oldReports = GetReportFiles();
     sOutputs = bst_process('Run', sProcess, sInputs, [], 1);
     bst_progress('stop');
     result.nOutputs = length(sOutputs);
@@ -604,6 +607,10 @@ function result = Run(ProcessName, FileNames, sValues) %#ok<DEFNU>
     result.errors   = {};
     result.warnings = {};
     Reports = GlobalData.ProcessReports.Reports;
+    for ReportFile = setdiff(GetReportFiles(), oldReports)
+        ReportMat = load(ReportFile{1}, 'Reports');
+        Reports = [Reports; ReportMat.Reports]; %#ok<AGROW>
+    end
     for i = 1:size(Reports, 1)
         if ~ismember(lower(Reports{i,1}), {'error', 'warning'})
             continue;
@@ -618,4 +625,10 @@ function result = Run(ProcessName, FileNames, sValues) %#ok<DEFNU>
             result.warnings{end+1} = strMsg;
         end
     end
+end
+
+function files = GetReportFiles()
+    reportsDir = bst_get('UserReportsDir');
+    list  = dir(bst_fullfile(reportsDir, 'report_*.mat'));
+    files = cellfun(@(c)bst_fullfile(reportsDir, c), {list.name}, 'UniformOutput', false);
 end

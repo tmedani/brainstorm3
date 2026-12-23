@@ -52,6 +52,13 @@ export function applyThreshold(v: number, [min, max]: Limits, threshold: number,
   return v > max ? max : v;
 }
 
+/** Position of the threshold on the colorbar. */
+export function getThresholdMarks([min, max]: Limits, threshold: number, isAbsolute: boolean): number[] {
+  if (threshold === 0) return [];
+  if (!isAbsolute && min === -max) return [threshold * max, -threshold * max];
+  return max <= 0 ? [max] : [min + (max - min) * threshold];
+}
+
 /** Index of a value in a colormap: same rules as BlendAnatomyData in figure_3d.m */
 export function getColorIndex(v: number, [min, max]: Limits, nColors: number): number {
   // Math.round is different from round() of MATLAB only for negative numbers, and they are all replaced with 0

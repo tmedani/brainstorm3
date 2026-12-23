@@ -134,6 +134,7 @@ function result = Get() %#ok<DEFNU>
     sIndex = GetIndex();
     nodes  = sIndex.nodes;
     result.revision = jTree.Revision;
+    result.context  = GetContext();
     result.ids      = sIndex.ids;
     result.parents  = sIndex.parents;
     result.types    = cellfun(@(c)c.Type,     nodes, 'UniformOutput', 0);
@@ -304,6 +305,25 @@ end
 
 
 %% ===== SET PROTOCOL =====
+% Number that changes with the current protocol. The commands of a page and the menus are refused if it is not the same.
+function n = GetContext() %#ok<DEFNU>
+    persistent nContext;
+    persistent lastProtocol;
+    protocol = '';
+    ProtocolInfo = bst_get('ProtocolInfo');
+    if ~isempty(ProtocolInfo)
+        protocol = [ProtocolInfo.Comment 10 ProtocolInfo.STUDIES];
+    end
+    if isempty(nContext)
+        % Not the same numbers when MATLAB starts again
+        nContext = round(rem(now, 1000) * 86400);
+    elseif ~strcmp(protocol, lastProtocol)
+        nContext = nContext + 1;
+    end
+    lastProtocol = protocol;
+    n = nContext;
+end
+
 function SetProtocol(iProtocol) %#ok<DEFNU>
     global GlobalData;
     if (iProtocol < 1) || (iProtocol > length(GlobalData.DataBase.ProtocolInfo))

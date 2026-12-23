@@ -3,12 +3,12 @@
 // Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
 // Authors: Takfarinas Medani, 2026
 
-import { useCallback, useRef, useState } from 'react';
-import { call, quit, restart } from '../api/connection';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { call } from '../api/connection';
 import { toList } from '../api/decode';
 import type { MenuItem } from '../api/types';
+import { stopMatlab } from '../state/actions';
 import { unloadAll } from '../state/figures';
-import { run } from '../state/messages';
 import { getState, setState, useStore } from '../state/store';
 import { toggleTheme, useTheme } from '../state/theme';
 import { Icon } from '../text/Icon';
@@ -22,8 +22,8 @@ const openPage = (url: string) => () => window.open(url, '_blank', 'noopener');
 function addPageItems(name: string, items: MenuItem[]): MenuItem[] {
   if (name === 'File') {
     return [...items, { kind: 'separator' },
-      { kind: 'item', text: 'Restart MATLAB', icon: 'iconReload', run: () => void run(restart(), 'Restart MATLAB') },
-      { kind: 'item', text: 'Quit', icon: 'iconReset', run: () => void run(quit(), 'Quit') }];
+      { kind: 'item', text: 'Restart MATLAB', icon: 'iconReload', run: () => void stopMatlab(true) },
+      { kind: 'item', text: 'Quit', icon: 'iconReset', run: () => void stopMatlab(false) }];
   }
   if (name === 'Help') {
     return [
@@ -40,6 +40,9 @@ export function MenuBar() {
   const isSlow = useStore((s) => s.isSlow);
   const theme = useTheme((s) => s.theme);
   const close = useCallback(() => setOpen(null), []);
+  const context = useStore((s) => s.context);
+  // The menus of another protocol cannot be used anymore
+  useEffect(close, [context, close]);
 
   const show = (index: number) => {
     const i = (index + MENUS.length) % MENUS.length;

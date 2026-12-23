@@ -108,6 +108,10 @@ describe('selected channels', () => {
     expect(getState().selectedChannels).toEqual(['EEG002']);
     expect(getSelected(['EEG 001', 'EEG 002'], getState().selectedChannels)).toEqual(['EEG 002']);
     expect(commands('channels.select').at(-1)).toEqual({ names: ['EEG002'] });
+    // The upper case letters are ignored
+    expect(getSelected(['eeg 002'], getState().selectedChannels)).toEqual(['eeg 002']);
+    toggleChannel('eeg002');
+    expect(getState().selectedChannels).toEqual([]);
   });
   test('an old answer of MATLAB does not remove the last click', async () => {
     let answer = () => {};

@@ -27,6 +27,7 @@ export function Explorer() {
   const protocols = useStore((s) => s.protocols);
   const iProtocol = useStore((s) => s.iProtocol);
   const mode = useStore((s) => s.mode);
+  const isReadOnly = useStore((s) => s.isReadOnly);
   return (
     <section className="explorer" aria-label="Database explorer">
       <select className="protocol-list" aria-label="Protocol" value={iProtocol} onChange={(e) => void setProtocol(Number(e.target.value))}>
@@ -40,6 +41,7 @@ export function Explorer() {
           </button>
         ))}
         <span className="spacer" />
+        {isReadOnly && <span className="read-only" title="You do not have the right to write in the folder of this protocol">Read-only</span>}
         <button type="button" className="tool-button" disabled title="Search the database: not available in the browser yet"><Icon name="iconZoom" /></button>
       </div>
       <TreeView />
@@ -62,6 +64,9 @@ function TreeView() {
     setMenu(null);
     box.current?.focus({ preventScroll: true });
   }, []);
+  const context = useStore((s) => s.context);
+  // The menus of another protocol cannot be used anymore
+  useEffect(() => setMenu(null), [context]);
   const cursor = selection.at(-1);
   const iCursor = rows.findIndex((r) => r.node.id === cursor);
 

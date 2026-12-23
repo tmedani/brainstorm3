@@ -68,7 +68,9 @@ function Start(BrainstormHomeDir, BrainstormDbDir, TemplateName)
     Send('ready', struct());
     % Execute the commands of the browser
     Loop();
+    % The gateway waits until the database is saved
     bst_exit();
+    Send('closed', struct());
 end
 
 
@@ -174,7 +176,8 @@ end
 
 %% ===== LOOP =====
 function Loop()
-    while true
+    global GlobalData;
+    while ~IsQuitting()
         try
             sMsg = Read();
         catch
@@ -183,9 +186,19 @@ function Loop()
         end
         switch (sMsg.command)
             case 'quit'
-                return;
+                IsQuitting(1);
             case 'answer'
                 % Late answer to a question that does not exist anymore: ignore
+            case 'save'
+                % Nothing to do since 30 seconds. db_save.m saves only every 10 minutes: the changes are lost if MATLAB is stopped.
+                try
+                    if any(GlobalData.DataBase.isProtocolModified)
+                        db_save(1);
+                    end
+                catch ME
+                    disp(getReport(ME, 'extended', 'hyperlinks', 'off'));
+                end
+                Send('saved', struct());
             otherwise
                 Execute(sMsg);
         end
@@ -193,9 +206,30 @@ function Loop()
 end
 
 
+%% ===== QUIT =====
+% The request to quit may arrive during a question: the current command finishes first, then Brainstorm closes.
+% USAGE:  IsQuitting(1)
+%         isQuitting = IsQuitting()
+function isQuitting = IsQuitting(newValue)
+    persistent isSave;
+    if (nargin >= 1)
+        isSave = newValue;
+        Send('closing', struct());
+    end
+    isQuitting = isequal(isSave, 1);
+end
+
+
 %% ===== EXECUTE COMMAND =====
 function Execute(sMsg)
+    % Commands that do not use the files or the figures of the protocol
+    ANY_PROTOCOL = {'session.info', 'memory.unload', 'tree.get', 'tree.refresh', 'tree.mode', 'protocol.select', 'menu.main', ...
+        'figure.close', 'figure.options', 'figure.uniform', 'colormap.get'};
     try
+        % Another page may have changed the protocol: the same names of files can exist in the two protocols
+        if ~ismember(sMsg.command, ANY_PROTOCOL) && (~isfield(sMsg, 'context') || ~isequal(sMsg.context, bst_web_tree('GetContext')))
+            error('BstWeb:OtherProtocol', 'The protocol was changed in another page. Nothing was done.');
+        end
         [result, bin] = bst_web_commands(sMsg.command, sMsg.params);
         sAnswer.id     = sMsg.id;
         sAnswer.ok     = true;
@@ -238,12 +272,16 @@ function answer = Ask(sQuestion)
         answer = [];
         return;
     end
+    if IsQuitting()
+        error('BstWeb:Quit', 'Brainstorm is closing.');
+    end
     iQuestion = iQuestion + 1;
     sQuestion.id = iQuestion;
     Send('question', sQuestion);
     while true
         sMsg = Read();
         if strcmp(sMsg.command, 'quit')
+            IsQuitting(1);
             error('BstWeb:Quit', 'Brainstorm is closing.');
         elseif strcmp(sMsg.command, 'answer') && isequal(sMsg.params.id, iQuestion)
             answer = sMsg.params.answer;

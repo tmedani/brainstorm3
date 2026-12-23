@@ -5,7 +5,7 @@
 
 // Tests of the forms with the real MATLAB: preferences, new protocol, new subject, import processes. See web/README.md
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -132,4 +132,66 @@ test('new subject, and import processes without files', async () => {
   }
   tree = await session.call('tree.get');
   assert.ok(toList(tree.types).includes('matrix'), toList(tree.names).join());
+});
+
+test('protocol changed in another page: nothing is done in the new protocol', async () => {
+  const readTree = async () => {
+    await session.call('tree.mode', { mode: 'StudiesSubj' });
+    let tree = await session.call('tree.get');
+    for (let i = 0; i < 2; i++) {
+      for (const k of toList(tree.lazy)) await session.call('tree.expand', { id: toList(tree.ids)[k] });
+      tree = await session.call('tree.get');
+    }
+    return tree;
+  };
+  const find = (tree, type) => toList(tree.ids)[toList(tree.types).indexOf(type)];
+  const old = await readTree();
+  const matrix = find(old, 'matrix');
+  const file = toList(old.files)[toList(old.types).indexOf('matrix')];
+  const { items } = await session.call('menu.tree', { ids: [matrix] }, old.context);
+  const rename = toList(items).flatMap((i) => [i, ...toList(i.items)]).find((i) => i.text === 'Rename' || i.text === 'Delete');
+  assert.ok(rename, 'Item Rename or Delete');
+  // Same subject and same file in the two protocols
+  const copy = path.join(dbDir, 'WebTest', 'data', file);
+  const other = toList(old.iProtocols)[toList(old.protocols).indexOf('WebTest')];
+  await session.call('protocol.select', { iProtocol: other });
+  const tree = await readTree();
+  assert.notEqual(tree.context, old.context);
+  mkdirSync(path.dirname(copy), { recursive: true });
+  copyFileSync(path.join(dbDir, 'WebNew', 'data', file), copy);
+  const before = readFileSync(copy);
+  const isOther = { identifier: 'BstWeb:OtherProtocol' };
+  const data = find(tree, 'data');
+  for (const [command, params] of [
+    ['tree.delete', { ids: [data] }], ['tree.rename', { id: data, name: 'x' }], ['tree.copy', { ids: [data] }], ['tree.open', { id: data }], ['menu.tree', { ids: [data] }],
+    ['process.run', { process: 'process_delete', files: [file], options: { target: 1 } }], ['surface.get', { file: '@default_subject/tess_head.mat' }],
+    ['time.set', { time: 0 }], ['channels.select', { names: ['Cz'] }],
+  ]) await assert.rejects(session.call(command, params, old.context), isOther, command);
+  // The menu also: with the new number, but opened in the other protocol
+  await assert.rejects(session.call('menu.run', { id: rename.id }, tree.context), { identifier: 'BstWeb:OldMenu' });
+  assert.deepEqual(readFileSync(copy), before);
+  assert.deepEqual((await readTree()).ids, tree.ids);
+  rmSync(path.join(dbDir, 'WebTest', 'data', file.split('/')[0]), { recursive: true });
+  // Commands without files, and the same protocol again
+  await session.call('menu.main', { name: 'File' }, old.context);
+  await session.call('tree.click', { id: data }, tree.context);
+});
+
+test('read-only protocol: no new subject, no process', async () => {
+  const protocol = path.join(dbDir, 'WebNew', 'data');
+  const select = async (name) => {
+    const tree = await session.call('tree.get');
+    await session.call('protocol.select', { iProtocol: toList(tree.iProtocols)[toList(tree.protocols).indexOf(name)] });
+    return session.call('tree.get');
+  };
+  await select('WebTest');
+  chmodSync(protocol, 0o555);
+  assert.equal((await select('WebNew')).isReadOnly, true);
+  const item = toList((await session.call('menu.main', { name: 'File' })).items).find((i) => i.text === 'New subject');
+  if (item.enabled) assert.match(messages(await click('New subject')), /read-only/);
+  assert.ok(!existsSync(path.join(dbDir, 'WebNew', 'anat', 'Subject02')));
+  await assert.rejects(session.call('process.run', { process: 'process_simulate_matrix', files: [], options: {} }), /read-only/);
+  await select('WebTest');
+  chmodSync(protocol, 0o775);
+  assert.equal((await select('WebNew')).isReadOnly, false);
 });

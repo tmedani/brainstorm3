@@ -8,8 +8,8 @@ import { setState, type Notice } from './store';
 
 let lastNotice = 0;
 
-export function notify(level: Notice['level'], title: string, message: string, details = '', link?: string): void {
-  setState((s) => ({ notices: [...s.notices, { id: ++lastNotice, level, title, message, details, link }] }));
+export function notify(level: Notice['level'], title: string, message: string, details = '', link?: string, buttons?: Notice['buttons']): void {
+  setState((s) => ({ notices: [...s.notices, { id: ++lastNotice, level, title, message, details, link, buttons }] }));
 }
 
 export function closeNotice(id: number): void {

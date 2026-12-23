@@ -6,13 +6,13 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { call } from '../api/connection';
 import { toList } from '../api/decode';
-import type { Colormap, Figure, MenuItem, SurfaceAnswer } from '../api/types';
+import type { Colormap, Figure, MapScale, MenuItem, SurfaceAnswer } from '../api/types';
 import { Menu, type Place } from '../menu/Menu';
 import { getColormap, getSurface } from '../state/figures';
 import { copyView, flagChannels, scenes, selectChannels, viewRelated } from '../state/links';
 import { useStore } from '../state/store';
 import { useTime } from '../state/time';
-import { computeVertexColors, getColorLimits, toGradient, type Limits } from './colors';
+import { computeVertexColors, getColorLimits, getThresholdMarks, toGradient, type Limits } from './colors';
 import { FigureError } from './FigureError';
 import { MapLoader } from './map_loader';
 import { SurfaceScene, type ViewName } from './SurfaceScene';
@@ -34,7 +34,7 @@ export function SurfaceFigure({ figure }: { figure: Figure }) {
   const loader = useRef<MapLoader | null>(null);
   const [surface, setSurface] = useState<SurfaceAnswer | null>(null);
   const [map, setMap] = useState<Colormap | null>(null);
-  const [limits, setLimits] = useState<Limits | null>(null);
+  const [bar, setBar] = useState<{ limits: Limits; scale: MapScale } | null>(null);
   const [error, setError] = useState('');
   const [menu, setMenu] = useState<{ place: Place; items: MenuItem[] } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -66,7 +66,7 @@ export function SurfaceFigure({ figure }: { figure: Figure }) {
   useEffect(() => {
     let isOpen = true;
     setSurface(null);
-    getSurface(figure.surfaceFile).then((answer) => {
+    getSurface(figure.surfaceFile, figure.context).then((answer) => {
       if (!isOpen || !scene.current) return;
       scene.current.setSurface(answer);
       setSurface(answer);
@@ -116,11 +116,12 @@ export function SurfaceFigure({ figure }: { figure: Figure }) {
     const index = getSampleIndex(figure, useTime.getState().time);
     const values = loader.current?.get(index);
     // Until the map is here, the previous one stays with its own time
-    if (!values || !map) return;
-    const range = getColorLimits(map, values, figure.dataMinMax as Limits);
+    const scale = loader.current?.scale;
+    if (!values || !map || !scale) return;
+    const range = getColorLimits(map, values, scale.dataMinMax);
     computeVertexColors(view.colorValues, anatomy, values, map, range, options.threshold, options.dataAlpha);
     view.updateColors();
-    setLimits((old) => (old && old[0] === range[0] && old[1] === range[1] ? old : range));
+    setBar((old) => (old && old.scale === scale && old.limits[0] === range[0] && old.limits[1] === range[1] ? old : { limits: range, scale }));
     canvas.current!.dataset.sample = String(index);
     if (label.current) {
       const window = getTimeWindow([figure]);
@@ -229,7 +230,7 @@ export function SurfaceFigure({ figure }: { figure: Figure }) {
     <div className="surface-figure" ref={box} tabIndex={-1} onKeyDown={onKeyDown}>
       <canvas ref={canvas} aria-label={`3D view: ${figure.title}`} onPointerDown={onPointerDown} onDoubleClick={() => scene.current?.reset()} onContextMenu={(e) => e.preventDefault()} />
       {isMap && !figure.isStatic && <div className="figure-time" ref={label} />}
-      {isMap && map && limits && map.displayColorbar && <Colorbar map={map} limits={limits} threshold={options.threshold} figure={figure} />}
+      {isMap && map && bar && map.displayColorbar && <Colorbar map={map} limits={bar.limits} threshold={options.threshold} scale={bar.scale} />}
       {!surface && !error && <div className="figure-wait"><span className="spinner" />Loading the surface…</div>}
       {error && <FigureError message={error} />}
       {menu && <Menu items={menu.items} place={menu.place} onClose={closeMenu} />}
@@ -237,16 +238,15 @@ export function SurfaceFigure({ figure }: { figure: Figure }) {
   );
 }
 
-function Colorbar({ map, limits, threshold, figure }: { map: Colormap; limits: Limits; threshold: number; figure: Figure }) {
-  const min = limits[0] * figure.factor;
-  const max = limits[1] * figure.factor;
+function Colorbar({ map, limits, threshold, scale }: { map: Colormap; limits: Limits; threshold: number; scale: MapScale }) {
+  const min = limits[0] * scale.factor;
+  const max = limits[1] * scale.factor;
+  const units = formatUnits(scale.units);
   const ticks = getTicks(min, max, 6);
-  // The values under this line are hidden
-  const isSymmetric = !map.isAbsoluteValues && min === -max;
-  const marks = threshold === 0 ? [] : isSymmetric ? [threshold * max, -threshold * max] : [min + threshold * (max - min)];
+  const marks = getThresholdMarks([min, max], threshold, map.isAbsoluteValues);
   return (
-    <div className="colorbar" aria-label={`Colormap from ${min.toPrecision(3)} to ${max.toPrecision(3)} ${formatUnits(figure.units)}`}>
-      <div className="colorbar-units">{formatUnits(figure.units)}</div>
+    <div className="colorbar" aria-label={`Colormap from ${min.toPrecision(3)} to ${max.toPrecision(3)} ${units}`}>
+      <div className="colorbar-units">{units}</div>
       <div className="colorbar-scale">
         <div className="colorbar-colors" style={{ background: toGradient(map, 'to top') }} />
         {marks.map((v) => <span key={v} className="colorbar-mark" style={{ bottom: `${(100 * (v - min)) / (max - min)}%` }} />)}

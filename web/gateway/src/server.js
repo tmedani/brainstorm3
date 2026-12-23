@@ -115,25 +115,25 @@ export function createServer({ matlab, key, commands, pageDir, onQuit }) {
         sendJson(res, await listFolder(body.path));
         return;
       case '/api/restart':
-        await matlab.quit();
+        await matlab.quit({ isForced: body.isForced === true });
         await matlab.start();
         sendJson(res, { ok: true });
         return;
       case '/api/quit':
         sendJson(res, { ok: true });
-        onQuit();
+        onQuit(body.isForced === true);
         return;
       default:
         throw new HttpError(404, 'Unknown address.');
     }
   }
 
-  async function handleCall(res, { command, params }) {
+  async function handleCall(res, { command, params, context }) {
     if (!known.has(command)) throw new HttpError(400, `Unknown command: ${command}`);
     let answer;
     let binary;
     try {
-      const out = await matlab.call(command, params);
+      const out = await matlab.call(command, params, context);
       answer = { ok: true, result: out.result };
       binary = out.binary;
     } catch (err) {

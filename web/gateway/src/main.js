@@ -54,7 +54,7 @@ if (!existsSync(path.join(pageDir, 'index.html'))) {
 const key = randomBytes(24).toString('hex');
 const matlab = new Matlab({ brainstormDir, matlab: options.matlab, isLocal: options.local, home: options.home });
 const commands = Object.keys(JSON.parse(readFileSync(path.join(webDir, 'contract', 'commands.json'), 'utf8')));
-const server = createServer({ matlab, key, commands, pageDir, onQuit: () => stop(0) });
+const server = createServer({ matlab, key, commands, pageDir, onQuit: stop });
 
 server.on('error', (err) => {
   console.error(err.code === 'EADDRINUSE' ? `The port ${options.port} is already used.` : err.message);
@@ -75,22 +75,25 @@ if (!options.keep) {
     if (server.countPages() > 0 || matlab.current !== null) lastUse = Date.now();
     else if (Date.now() - lastUse > IDLE_MINUTES * 60000) {
       console.log(`No page is open since ${IDLE_MINUTES} minutes: Brainstorm stops.`);
-      stop(0);
+      stop();
     }
   }, 10000).unref();
 }
 
 let isStopping = false;
-async function stop(code) {
-  if (isStopping) return;
+/** Waits for the end of the current command, MATLAB may be writing a file. With isForced: does not wait. */
+async function stop(isForced = false) {
+  if (!isStopping && !isForced && matlab.isWorking()) {
+    console.log('Brainstorm stops at the end of the computation. To stop now: Ctrl+C again.');
+  }
   isStopping = true;
-  await matlab.quit();
+  await matlab.quit({ isForced });
   server.closeAllConnections();
   server.close();
-  process.exit(code);
+  process.exit(0);
 }
-process.on('SIGINT', () => stop(0));
-process.on('SIGTERM', () => stop(0));
+process.on('SIGINT', () => stop(isStopping));
+process.on('SIGTERM', () => stop(isStopping));
 
 function openBrowser(url) {
   const [program, args] =

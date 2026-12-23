@@ -14,6 +14,10 @@ export interface TextPart {
 const TAGS = /<(\/?)(html|b|i|u|br|p|font|li|ul|center|strong|em|a|h[1-6])(\s[^<>]*)?\/?>/gi;
 const ENTITIES: Record<string, string> = { nbsp: ' ', lt: '<', gt: '>', amp: '&', quot: '"', deg: '°' };
 
+/** Undefined if this number is not a character. */
+const getCharacter = (code: number) =>
+  (code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff) ? String.fromCodePoint(code) : undefined);
+
 /**
  * The labels of Brainstorm use some HTML tags. They are never given to the browser as HTML:
  * this function keeps the style of a few known tags, and everything else stays as text.
@@ -27,8 +31,8 @@ export function parseLabel(label: string): TextPart[][] {
   const addText = (html: string) => {
     html.split('\n').forEach((line, i) => {
       if (i > 0) lines.push([]);
-      const text = line.replace(/&(#\d+|\w+);/g, (all, name: string) =>
-        name[0] === '#' ? String.fromCodePoint(Number(name.slice(1))) : (ENTITIES[name.toLowerCase()] ?? all));
+      const text = line.replace(/&(#\d+|#x[\da-f]+|\w+);/gi, (all, name: string) =>
+        name[0] === '#' ? (getCharacter(Number(name.replace('#x', '0x').replace('#X', '0x').replace('#', ''))) ?? all) : (ENTITIES[name.toLowerCase()] ?? all));
       if (text === '') return;
       const part: TextPart = { text };
       if (count.bold > 0) part.bold = true;

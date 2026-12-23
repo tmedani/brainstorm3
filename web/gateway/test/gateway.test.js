@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -14,7 +15,7 @@ const opened = [];
 
 async function open(commands, setup = {}) {
   const fake = Object.assign(fakeMatlab(commands), setup);
-  const matlab = new Matlab({ start: fake.start, quitDelay: 200 });
+  const matlab = new Matlab({ start: fake.start, quitDelay: 200, helloDelay: 100, ...setup.options });
   const pageDir = mkdtempSync(path.join(tmpdir(), 'bst-page-'));
   writeFileSync(path.join(pageDir, 'index.html'), '<p>page</p>');
   writeFileSync(path.join(path.dirname(pageDir), 'secret.txt'), 'secret');
@@ -36,8 +37,8 @@ after(async () => {
 const post = (url, body, headers = {}) =>
   fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Brainstorm-Key': KEY, ...headers }, body: JSON.stringify(body) });
 
-async function call(url, command, params) {
-  const buffer = Buffer.from(await (await post(`${url}/api/call`, { command, params })).arrayBuffer());
+async function call(url, command, params, context) {
+  const buffer = Buffer.from(await (await post(`${url}/api/call`, { command, params, context })).arrayBuffer());
   const length = buffer.readUInt32LE(0);
   return { ...JSON.parse(buffer.subarray(4, 4 + length).toString('utf8')), binary: buffer.subarray(Math.ceil((4 + length) / 8) * 8) };
 }
@@ -249,6 +250,100 @@ test('folders: content, and first parent that exists', async () => {
   assert.equal(list.path, folder);
   assert.deepEqual(list.entries, [{ name: 'z', isFolder: true }, { name: 'b.mat', isFolder: false }]);
   assert.equal((await fetch(`${url}/api/folder`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401);
+});
+
+test('quit and restart: MATLAB finishes its command, except if the user stops it', async () => {
+  let isDone = false;
+  const commands = { slow: async () => {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    isDone = true;
+    return { result: 'saved' };
+  } };
+  // Longer than the time given to MATLAB to close: 200 ms
+  const first = await open(commands);
+  const answer = call(first.url, 'slow');
+  const waiting = call(first.url, 'echo');
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(await (await post(`${first.url}/api/restart`, {})).json(), { ok: true });
+  assert.ok(isDone);
+  assert.equal((await answer).result, 'saved');
+  assert.equal((await waiting).error.identifier, 'BstWeb:Stopped');
+  assert.equal((await call(first.url, 'echo', { n: 1 })).result.n, 1);
+
+  isDone = false;
+  const second = await open(commands);
+  const stopped = call(second.url, 'slow');
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  void post(`${second.url}/api/restart`, {});
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(await (await post(`${second.url}/api/restart`, { isForced: true })).json(), { ok: true });
+  assert.ok(!isDone);
+  assert.equal((await stopped).error.identifier, 'BstWeb:Stopped');
+
+  // MATLAB has nothing to do but does not answer
+  const third = await open({}, { isBlocked: true });
+  await third.matlab.quit();
+  assert.equal(third.matlab.state, 'stopped');
+});
+
+test('quit: MATLAB has the time to save the database', async () => {
+  // All the delays are longer than the time given to MATLAB to close: 200 ms
+  const slowExit = await open({}, { exitTime: 500 });
+  await call(slowExit.url, 'echo');
+  await slowExit.matlab.quit();
+  assert.ok(slowExit.fake.isSaved);
+
+  const slowSave = await open({}, { saveTime: 500, options: { saveDelay: 20, pingDelay: 20 } });
+  await call(slowSave.url, 'echo');
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.ok(slowSave.matlab.isWorking());
+  await slowSave.matlab.quit();
+  assert.equal(slowSave.fake.saves, 1);
+  assert.ok(slowSave.fake.isSaved);
+
+  // During a question
+  const commands = { ask: async (params, fake) => {
+    fake.isAsking = true;
+    fake.send({ event: 'question', id: 1, type: 'confirm' });
+    while (fake.isAsking) await new Promise((resolve) => setTimeout(resolve, 5));
+    return { result: new Error('Brainstorm is closing.') };
+  } };
+  const asking = await open(commands, { exitTime: 500 });
+  const answer = call(asking.url, 'ask');
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  await asking.matlab.quit();
+  assert.ok(asking.fake.isSaved);
+  assert.equal((await answer).error.message, 'Brainstorm is closing.');
+
+  // The user does not want to wait
+  const forced = await open({}, { exitTime: 5000 });
+  await call(forced.url, 'echo');
+  void forced.matlab.quit();
+  await forced.matlab.quit({ isForced: true });
+  assert.ok(!forced.fake.isSaved);
+  assert.equal(forced.matlab.state, 'stopped');
+});
+
+test('security: a program that connects without the secret cannot stay or send a lot of data', async () => {
+  const { matlab, fake } = await open({}, { isSlow: true, secret: 'wrong' });
+  const { port } = matlab.server.address();
+  const connect = () => net.connect(port, '127.0.0.1').on('error', () => {});
+  const closed = (socket) => new Promise((resolve) => socket.on('close', resolve));
+  const silent = connect();
+  const large = connect();
+  large.write(Buffer.alloc(200000, 97));
+  await Promise.all([closed(silent), closed(large), fake.socket.destroyed || closed(fake.socket)]);
+  assert.equal(matlab.state, 'starting');
+});
+
+test('the database is saved once when MATLAB has nothing to do', async () => {
+  const { url, fake } = await open({}, { options: { saveDelay: 50, pingDelay: 20 } });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(fake.saves, 0);
+  await call(url, 'echo', { n: 1 }, 5);
+  assert.equal(fake.received[0].context, 5);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(fake.saves, 1);
 });
 
 test('quit', async () => {

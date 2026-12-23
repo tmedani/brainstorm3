@@ -18,7 +18,12 @@ export function Messages() {
     <>
       {notice && (
         <Dialog key={notice.id} title={plainText(notice.title)} className={`is-small is-${notice.level}`} onClose={() => closeNotice(notice.id)}
-          footer={<button type="button" className="button is-primary" onClick={() => closeNotice(notice.id)}>OK</button>}>
+          footer={(notice.buttons ?? [{ text: 'OK', run: () => {} }]).map((b, i, all) => (
+            <button key={b.text} type="button" className={`button${i === all.length - 1 ? ' is-primary' : ''}`} onClick={() => {
+              closeNotice(notice.id);
+              b.run();
+            }}>{b.text}</button>
+          ))}>
           {notice.message && <p className="dialog-text"><Label text={notice.message} /></p>}
           {notice.link && <p className="dialog-text"><a href={notice.link} target="_blank" rel="noreferrer noopener">{notice.link}</a></p>}
           {notice.details && <details><summary>Details</summary><pre>{notice.details}</pre></details>}

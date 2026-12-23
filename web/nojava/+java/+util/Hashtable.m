@@ -38,6 +38,9 @@ methods
             value = this.Map(char(key));
         end
     end
+    function value = containsKey(this, key)
+        value = isKey(this.Map, char(key));
+    end
     function n = size(this)
         n = this.Map.Count;
     end

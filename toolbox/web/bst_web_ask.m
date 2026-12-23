@@ -1,8 +1,8 @@
-function [res, isCancel] = bst_web_ask(msgType, msg, msgTitle, varargin)
+function [res, isCancel, fileFilter] = bst_web_ask(msgType, msg, msgTitle, varargin)
 % BST_WEB_ASK: Dialogs of java_dialog.m and java_getfile.m, in the web browser.
 %
 % USAGE:  [res, isCancel] = bst_web_ask(msgType, msg, msgTitle, ...)      : Same inputs and outputs as java_dialog.m
-%         [fileList, fileFormat] = bst_web_ask('file', ...)               : Same inputs and outputs as java_getfile.m
+%         [fileList, fileFormat, fileFilter] = bst_web_ask('file', ...)               : Same inputs and outputs as java_getfile.m
 
 % @=============================================================================
 % This function is part of the Brainstorm software:
@@ -26,9 +26,10 @@ function [res, isCancel] = bst_web_ask(msgType, msg, msgTitle, varargin)
 
 % File selection
 if strcmpi(msgType, 'file')
-    [res, isCancel] = AskFile(msg, msgTitle, varargin{:});
+    [res, isCancel, fileFilter] = AskFile(msg, msgTitle, varargin{:});
     return;
 end
+fileFilter = [];
 if (nargin < 3)
     msgTitle = '';
 end
@@ -151,9 +152,10 @@ end
 
 
 %% ===== ASK FILE =====
-function [fileList, fileFormat] = AskFile(DialogType, WindowTitle, DefaultDir, SelectionMode, FilesOrDir, Filters, defaultFilter)
+function [fileList, fileFormat, fileFilter] = AskFile(DialogType, WindowTitle, DefaultDir, SelectionMode, FilesOrDir, Filters, defaultFilter)
     fileList   = [];
     fileFormat = [];
+    fileFilter = [];
     if isempty(DefaultDir)
         DefaultDir = bst_get('UserDir');
     end
@@ -184,6 +186,7 @@ function [fileList, fileFormat] = AskFile(DialogType, WindowTitle, DefaultDir, S
     if (size(Filters, 2) == 3)
         fileFormat = Filters{answer.iFilter, 3};
     end
+    fileFilter = org.brainstorm.file.BstFileFilter(Filters{answer.iFilter, :});
     % Save: add the extension, and confirm before replacing a file
     if sQuestion.isSave && ischar(fileList)
         suffix = Filters{answer.iFilter, 1};

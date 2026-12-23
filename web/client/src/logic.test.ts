@@ -6,7 +6,7 @@
 import { describe, expect, test } from 'vitest';
 import { decodeAnswer, toList, type MatlabArray } from './api/decode';
 import type { Colormap, Figure, TreeAnswer } from './api/types';
-import { applyThreshold, computeVertexColors, getColorIndex, getColorLimits, type Limits } from './figures/colors';
+import { applyThreshold, computeVertexColors, getColorIndex, getColorLimits, getThresholdMarks, type Limits } from './figures/colors';
 import { getFieldPower, getLimits, reduceSignal } from './figures/reduce';
 import { formatTick, formatTime, getSampleIndex, getTicks, getTimeUnit, getTimeWindow, snapTime } from './figures/time';
 import { parseLabel, plainText } from './text/parse_label';
@@ -52,6 +52,8 @@ describe('labels', () => {
   });
   test('colors cannot contain anything else', () => {
     expect(parseLabel('<FONT color="red;background:url(x)">a</FONT>')[0]![0]!.color).toBe('red');
+    // Numbers that are not characters: only text
+    expect(plainText('&#233;&#xE9;&#XE9; &#1114112;&#55296;&#0;&#99999999999999999999;&#x110000;&#xD800;')).toBe('ééé &#1114112;&#55296;&#0;&#99999999999999999999;&#x110000;&#xD800;');
   });
 });
 
@@ -135,11 +137,19 @@ describe('colors of the maps', () => {
     expect(limits({ maxMode: 'local', isAbsoluteValues: false, isRealMin: true })).toEqual([-4, 3]);
     expect(limits({ maxMode: 'custom', minValue: 1, maxValue: 2 })).toEqual([1, 2]);
     expect(limits({ maxMode: 'custom', minValue: 1, maxValue: 2 }, null)).toEqual([0, 4]);
+    // NaN: vertices that are not in a scout
+    expect(getColorLimits(map({ maxMode: 'local', isAbsoluteValues: false, isRealMin: true }), new Float32Array([NaN, -3, NaN, -1]), [-3, -1])).toEqual([-3, -1]);
   });
   test('threshold: rules of figure_3d.m', () => {
     expect([-4, -1, 2, 3].map((v) => applyThreshold(v, [-4, 4], 0.5, false))).toEqual([-4, 0, 2, 3]);
     expect([0, 1, 2, 9].map((v) => applyThreshold(v, [0, 4], 0.5, true))).toEqual([0, 0, 2, 4]);
     expect([-4, -1, 1].map((v) => applyThreshold(v, [-4, -0.5], 0.5, false))).toEqual([-4, -1, 0]);
+  });
+  test('marks of the threshold on the colorbar: rules of figure_3d.m', () => {
+    expect(getThresholdMarks([-4, 4], 0.5, false)).toEqual([2, -2]);
+    expect(getThresholdMarks([0, 4], 0.25, true)).toEqual([1]);
+    expect(getThresholdMarks([-4, -1], 0.5, false)).toEqual([-1]);
+    expect(getThresholdMarks([0, 4], 0, true)).toEqual([]);
   });
   test('index in the colormap', () => {
     expect([-1, 0, 0.12, 0.13, 1, 2].map((v) => getColorIndex(v, [0, 1], 5))).toEqual([0, 0, 0, 1, 4, 4]);
@@ -163,7 +173,7 @@ describe('colors of the maps', () => {
 
 describe('database explorer', () => {
   const answer: TreeAnswer = {
-    revision: 1, ids: ['r', 's', 'c', 'd1', 'd2', 'k', 'l'], parents: [-1, 0, 1, 2, 2, 2, 1],
+    revision: 1, context: 1, ids: ['r', 's', 'c', 'd1', 'd2', 'k', 'l'], parents: [-1, 0, 1, 2, 2, 2, 1],
     types: ['studydbsubj', 'studysubject', 'condition', 'data', 'data', 'link', 'condition'],
     names: ['P', 'S1', 'Stim', '<b>a</b>', 'b', 'MN', '(Common files)'], files: ['', '', '', 'a', 'b', 'k', ''],
     marked: [2, 3], bad: 4, lazy: [], selected: [], reveal: '', mode: 'StudiesSubj', protocols: 'P', iProtocols: 1, iProtocol: 1, isReadOnly: false,

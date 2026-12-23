@@ -15,6 +15,8 @@ export interface Figure {
   dataFile: string;
   surfaceFile: string;
   modality: string;
+  /** Protocol of this figure */
+  context?: number;
   isStatic: boolean;
   isRaw: boolean;
   nTime: number;
@@ -49,7 +51,14 @@ export interface TimeseriesAnswer {
   values: MatlabArray<Float32Array>;
 }
 
-export interface MapAnswer {
+/** Limits and units of a source map. In a continuous file, the limits are different for each page. */
+export interface MapScale {
+  dataMinMax: [number, number];
+  factor: number;
+  units: string;
+}
+
+export interface MapAnswer extends MapScale {
   first: number;
   last: number;
   values: MatlabArray<Float32Array>;
@@ -80,6 +89,7 @@ export type List<T> = T | T[];
 
 export interface TreeAnswer {
   revision: number;
+  context: number;
   ids: List<string>;
   parents: List<number>;
   types: List<string>;

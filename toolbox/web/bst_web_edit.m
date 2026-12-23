@@ -47,6 +47,8 @@ switch lower(target)
         ProtocolInfo = bst_get('ProtocolInfo');
         if isempty(ProtocolInfo)
             error('No selected protocol');
+        elseif bst_get('ReadOnly')
+            error('BstWeb:ReadOnly', 'This protocol is open in read-only mode: it cannot be modified.');
         end
         wndTitle  = 'Create new subject';
         nameLabel = 'Subject name:';

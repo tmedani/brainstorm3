@@ -47,6 +47,9 @@ async function checkStatus(res: Response): Promise<Response> {
 
 // ===== COMMANDS =====
 let last: Promise<unknown> = Promise.resolve();
+/** Number given by MATLAB to the current protocol, see bst_web_tree.m */
+let context: number | undefined;
+export const setContext = (n: number): void => void (context = n);
 /** MATLAB waits for the answer of the user */
 let isQuestion = false;
 let onQuestionClosed: (() => void)[] = [];
@@ -58,17 +61,18 @@ function setQuestion(isOpen: boolean): void {
 
 /**
  * Runs one of the commands of web/contract/commands.json in MATLAB.
+ * MATLAB refuses it if the protocol is not the one that this page displays.
  * One at a time: a web browser accepts only 6 connections, one of them must stay free for the answers to the questions.
  */
-export function call<T = void>(command: string, params: object = {}): Promise<T> {
-  const request = last.then(() => send<T>(command, params));
+export function call<T = void>(command: string, params: object = {}, commandContext = context): Promise<T> {
+  const request = last.then(() => send<T>(command, params, commandContext));
   last = request.catch(() => {});
   return request;
 }
 
-async function send<T>(command: string, params: object): Promise<T> {
+async function send<T>(command: string, params: object, commandContext: number | undefined): Promise<T> {
   for (;;) {
-    const res = await checkStatus(await post('/api/call', { command, params }));
+    const res = await checkStatus(await post('/api/call', { command, params, context: commandContext }));
     try {
       return decodeAnswer(await res.arrayBuffer()) as T;
     } catch (err) {
@@ -81,8 +85,9 @@ async function send<T>(command: string, params: object): Promise<T> {
 }
 
 export const sendAnswer = (id: number, answer: unknown) => post('/api/answer', { id, answer });
-export const restart = async () => void (await checkStatus(await post('/api/restart', {})));
-export const quit = async () => void (await checkStatus(await post('/api/quit', {})));
+/** isForced: does not wait for the end of the command that is running. */
+export const restart = async (isForced = false) => void (await checkStatus(await post('/api/restart', { isForced })));
+export const quit = async (isForced = false) => void (await checkStatus(await post('/api/quit', { isForced })));
 export const listFolder = async (path: string): Promise<FolderAnswer> => (await checkStatus(await post('/api/folder', { path }))).json();
 
 /** Receives the events of MATLAB, until the page is closed. */

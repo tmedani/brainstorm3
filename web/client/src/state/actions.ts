@@ -3,7 +3,7 @@
 // Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
 // Authors: Takfarinas Medani, 2026
 
-import { call, listen, readKey } from '../api/connection';
+import { call, listen, quit, readKey, restart, setContext } from '../api/connection';
 import { toList } from '../api/decode';
 import type {
   ExplorerMode, FilesAnswer, FileType, ProcessForm, ProcessInfo, ProcessResult, ServerEvent, SessionInfo, TreeAnswer,
@@ -136,6 +136,27 @@ async function openSession(): Promise<void> {
   }
 }
 
+/** MATLAB may be writing a file: never stopped during a command without a confirmation. */
+export async function stopMatlab(isRestart: boolean): Promise<void> {
+  const title = isRestart ? 'Restart MATLAB' : 'Quit';
+  const send = (isForced: boolean) => void run(isRestart ? restart(isForced) : quit(isForced), title);
+  const isWorking = () => getState().session === 'busy' && !getState().question;
+  // Most of the commands are short
+  if (isWorking()) await new Promise((resolve) => setTimeout(resolve, 600));
+  if (!isWorking()) {
+    send(false);
+    return;
+  }
+  notify('warning', title, 'Brainstorm is still working. If you stop it now, the results are lost and the file that is being written can be damaged.', '', undefined, [
+    { text: 'Cancel', run: () => {} },
+    { text: 'Stop now', run: () => send(true) },
+    { text: 'Stop when it is finished', run: () => {
+      showToast('Brainstorm stops at the end of the computation.');
+      send(false);
+    } },
+  ]);
+}
+
 // ===== DATABASE EXPLORER =====
 let treeRequest: Promise<void> | null = null;
 let isTreeOld = false;
@@ -149,9 +170,13 @@ export function refreshTree(): Promise<void> {
       const answer = await call<TreeAnswer>('tree.get');
       const tree = buildTree(answer);
       const names = toList(answer.protocols);
-      const { opened, selection, iProtocol, mode, figures } = getState();
+      const { opened, selection, mode, figures, context, processWindow } = getState();
+      const isOtherProtocol = context !== answer.context;
+      setContext(answer.context);
+      if (isOtherProtocol) forgetFiles();
+      if (isOtherProtocol && processWindow) showToast('The protocol was changed: the process window is closed.');
       const isRemoved = figures.length > 0 && [...getState().tree.nodes.values()].some((n) => n.file !== '' && !tree.nodes.has(n.id));
-      const isOther = iProtocol !== answer.iProtocol || mode !== answer.mode;
+      const isOther = isOtherProtocol || mode !== answer.mode;
       const next = new Set(isOther ? [] : [...opened].filter((id) => tree.nodes.has(id)));
       for (const root of tree.roots) next.add(root.id);
       const reveal = answer.reveal ? tree.nodes.get(answer.reveal) : undefined;
@@ -167,8 +192,10 @@ export function refreshTree(): Promise<void> {
         selection: reveal ? [reveal.id] : kept,
         mode: answer.mode,
         iProtocol: answer.iProtocol,
+        context: answer.context,
+        isReadOnly: answer.isReadOnly,
         protocols: toList(answer.iProtocols).map((index, i) => ({ index, name: names[i]! })),
-        ...(iProtocol !== answer.iProtocol ? { processIds: [], processFiles: NO_FILES } : {}),
+        ...(isOtherProtocol ? { processIds: [], processFiles: NO_FILES, processWindow: null, editing: null } : {}),
         // The files of the figures may have been removed
         ...(isRemoved ? { dataRevision: getState().dataRevision + 1 } : {}),
       });
@@ -224,6 +251,7 @@ export const setProtocol = (iProtocol: number) => run(call('protocol.select', { 
 /** Click on an item of a menu. The menu can change the values of the files: bad channels, for example. */
 export async function runMenu(id: number, value?: number): Promise<void> {
   await run(call('menu.run', { id, value }));
+  forgetFiles();
   if (getState().figures.length > 0) setState((s) => ({ dataRevision: s.dataRevision + 1 }));
 }
 
@@ -264,7 +292,7 @@ export async function runProcess(options: Record<string, unknown>): Promise<void
   setState({ processWindow: null });
   const request = call<ProcessResult>('process.run', { process: name, files: window.files, options });
   // Error: the options are not lost. The window is open before the message, to stay behind it.
-  request.catch(() => setState({ processWindow: { ...window, values: options } }));
+  request.catch((err) => (err as { identifier?: string }).identifier !== 'BstWeb:OtherProtocol' && setState({ processWindow: { ...window, values: options } }));
   const result = await run(request, comment);
   if (!result) return;
   const errors = toList(result.errors);

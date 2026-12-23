@@ -12,6 +12,9 @@ import { MessageReader, toLine } from './messages.js';
 
 const PING_DELAY = 5000;       // MATLAB stops if it receives nothing during one minute
 const QUIT_DELAY = 20000;      // Time given to MATLAB to close correctly
+const HELLO_DELAY = 10000;     // Time given to a program that connects to say the secret
+const HELLO_SIZE = 10000;      // Maximum size of this first message
+const SAVE_DELAY = 30000;      // MATLAB saves the database when it has nothing to do
 
 const WAIT_MESSAGE = 'Brainstorm waits for the answer to a question.';
 
@@ -58,6 +61,12 @@ export class Matlab extends EventEmitter {
     this.server = null;
     this.socket = null;
     this.child = null;
+    this.killTimer = null;
+    this.lastEnd = 0;
+    this.lastSaved = 0;
+    this.isSaving = false;
+    this.isClosing = false;
+    this.isForced = false;
   }
 
   // ===== START =====
@@ -109,6 +118,8 @@ export class Matlab extends EventEmitter {
   #accept(socket, secret, server) {
     socket.setNoDelay(true);
     let isKnown = false;
+    let size = 0;
+    const helloTimer = setTimeout(() => socket.destroy(), this.options.helloDelay ?? HELLO_DELAY);
     const reader = new MessageReader((message, binary) => {
       if (!isKnown) {
         // Another program of this computer could connect to this port
@@ -117,14 +128,20 @@ export class Matlab extends EventEmitter {
           return;
         }
         isKnown = true;
+        clearTimeout(helloTimer);
         this.socket = socket;
         server.close();
-        this.pingTimer = setInterval(() => socket.write(toLine({ id: 0, command: 'ping', params: {} })), PING_DELAY);
+        this.pingTimer = setInterval(() => this.#ping(), this.options.pingDelay ?? PING_DELAY);
         return;
       }
       this.#receive(message, binary);
     });
     socket.on('data', (chunk) => {
+      size += chunk.length;
+      if (!isKnown && size > HELLO_SIZE) {
+        socket.destroy();
+        return;
+      }
       try {
         reader.push(chunk);
       } catch (err) {
@@ -134,8 +151,19 @@ export class Matlab extends EventEmitter {
     });
     socket.on('error', () => {});
     socket.on('close', () => {
+      clearTimeout(helloTimer);
       if (isKnown && this.socket === socket) this.#lost('The connection with MATLAB is lost.');
     });
+  }
+
+  #ping() {
+    this.socket?.write(toLine({ id: 0, command: 'ping', params: {} }));
+    // Once after the last command
+    if (this.state === 'ready' && this.lastSaved !== this.lastId && Date.now() - this.lastEnd > (this.options.saveDelay ?? SAVE_DELAY)) {
+      this.lastSaved = this.lastId;
+      this.isSaving = true;
+      this.socket?.write(toLine({ id: 0, command: 'save', params: {} }));
+    }
   }
 
   #receive(message, binary) {
@@ -143,7 +171,9 @@ export class Matlab extends EventEmitter {
       const request = this.current;
       if (!request || request.id !== message.id) return;
       this.current = null;
+      this.lastEnd = Date.now();
       this.#closeQuestion();
+      if (this.isQuitting && !this.isWorking()) this.#startKill();
       if (message.ok) request.resolve({ result: message.result, binary });
       else request.reject(new MatlabError(message.error.message, message.error.identifier));
       this.#next();
@@ -156,6 +186,22 @@ export class Matlab extends EventEmitter {
         return;
       case 'failed':
         this.#lost(message.message);
+        return;
+      case 'saved':
+        this.isSaving = false;
+        if (this.isQuitting && !this.isWorking()) this.#startKill();
+        return;
+      case 'closing':
+        // MATLAB finishes its command and saves the database: this can be long
+        this.isClosing = true;
+        if (!this.isForced) {
+          clearTimeout(this.killTimer);
+          this.killTimer = null;
+        }
+        return;
+      case 'closed':
+        this.isClosing = false;
+        this.#startKill();
         return;
       case 'progress':
         this.progress = message.isVisible ? message : null;
@@ -177,6 +223,11 @@ export class Matlab extends EventEmitter {
     const isQuit = this.isQuitting === true;
     this.isQuitting = false;
     clearInterval(this.pingTimer);
+    clearTimeout(this.killTimer);
+    this.killTimer = null;
+    this.isSaving = false;
+    this.isClosing = false;
+    this.isForced = false;
     this.server?.close();
     this.server = null;
     const socket = this.socket;
@@ -198,23 +249,23 @@ export class Matlab extends EventEmitter {
    * During a question, MATLAB cannot do anything else: error BstWeb:Wait, call again when the question is closed.
    * @returns {Promise<{result: any, binary: Buffer}>}
    */
-  call(command, params) {
+  call(command, params, context) {
     if (this.state === 'stopped' || this.state === 'failed' || this.isQuitting) {
       return Promise.reject(new MatlabError('MATLAB is not running.', 'BstWeb:Stopped'));
     }
     if (this.question) return Promise.reject(new MatlabError(WAIT_MESSAGE, 'BstWeb:Wait'));
     return new Promise((resolve, reject) => {
-      this.queue.push({ id: ++this.lastId, command, params, resolve, reject });
+      this.queue.push({ id: ++this.lastId, command, params, context, resolve, reject });
       this.#next();
     });
   }
 
   #next() {
-    if (this.current || !this.socket || this.state === 'starting') return;
+    if (this.current || !this.socket || this.state === 'starting' || this.isQuitting) return;
     this.current = this.queue.shift() ?? null;
     if (this.current) {
-      const { id, command, params } = this.current;
-      this.socket.write(toLine({ id, command, params: params ?? {} }));
+      const { id, command, params, context } = this.current;
+      this.socket.write(toLine({ id, command, params: params ?? {}, context }));
     }
     this.#setState(this.current ? 'busy' : 'ready');
   }
@@ -251,24 +302,43 @@ export class Matlab extends EventEmitter {
   }
 
   // ===== STOP =====
-  /** Closes Brainstorm. The process is stopped if it does not answer. */
-  async quit() {
+  /** MATLAB runs a command, or saves the database: maybe it writes a file. During a question, it only waits. */
+  isWorking() {
+    return this.isSaving || this.isClosing || (this.current !== null && this.question === null);
+  }
+
+  /**
+   * Closes Brainstorm. MATLAB finishes its current command and saves the database, without any limit of time:
+   * a file could be damaged. With isForced, MATLAB is interrupted.
+   */
+  async quit({ isForced = false } = {}) {
     if (this.state === 'stopped' || this.state === 'failed') return;
     const child = this.child;
-    this.isQuitting = true;
     const stopped = new Promise((resolve) => this.once('stopped', resolve));
-    this.socket?.write(toLine({ id: 0, command: 'quit', params: {} }));
-    const timer = setTimeout(() => {
-      child?.kill();
-      this.#lost('MATLAB was stopped.');
-    }, this.socket ? this.options.quitDelay ?? QUIT_DELAY : 0);
+    if (!this.isQuitting) {
+      this.isQuitting = true;
+      this.socket?.write(toLine({ id: 0, command: 'quit', params: {} }));
+      for (const request of this.queue.splice(0)) request.reject(new MatlabError('Brainstorm is closing.', 'BstWeb:Stopped'));
+    }
+    this.isForced ||= isForced;
+    if (isForced && this.isWorking()) this.#kill();
+    else if (!this.isWorking()) this.#startKill();
     await stopped;
-    clearTimeout(timer);
     // The connection closes just before the end of the process
     if (child && child.exitCode === null && child.signalCode === null) {
       const killTimer = setTimeout(() => child.kill('SIGKILL'), this.options.quitDelay ?? QUIT_DELAY);
       await new Promise((resolve) => child.once('exit', resolve));
       clearTimeout(killTimer);
     }
+  }
+
+  /** MATLAB has nothing to do, but it may not answer anymore. */
+  #startKill() {
+    this.killTimer ??= setTimeout(() => this.#kill(), this.socket ? this.options.quitDelay ?? QUIT_DELAY : 0);
+  }
+
+  #kill() {
+    this.child?.kill();
+    this.#lost('MATLAB was stopped.');
   }
 }

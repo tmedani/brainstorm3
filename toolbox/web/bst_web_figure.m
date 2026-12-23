@@ -155,6 +155,15 @@ function SetView(id, options) %#ok<DEFNU>
 end
 
 
+%% ===== UPDATE FIGURE =====
+function UpdateFigure(sFig)
+    [tmp, i] = GetFigure(sFig.id); %#ok<ASGLU>
+    Figs = List();
+    Figs{i} = sFig;
+    List(Figs);
+end
+
+
 %% ===== UPDATE PAGE =====
 % All the figures of a continuous file show the same page
 function UpdatePage(page) %#ok<DEFNU>
@@ -205,7 +214,8 @@ function sFig = GetTemplate(kind, iDS)
         'fullStop',    0, ...
         'factor',      1, ...
         'units',       '', ...
-        'view',        []);
+        'view',        [], ...
+        'context',     bst_web_tree('GetContext'));
     if ~isempty(iDS) && ~isempty(GlobalData.DataSet(iDS).Measures.Time)
         sFig = SetTime(sFig, GlobalData.DataSet(iDS).Measures);
         sFig.isRaw = isequal(GlobalData.DataSet(iDS).Measures.DataType, 'raw');
@@ -340,6 +350,12 @@ function [result, bin] = GetTimeseries(id) %#ok<DEFNU>
     sFig = SetTime(sFig, GlobalData.DataSet(iDS).Measures);
     sFig = SetFullTime(sFig);
     F = bst_memory('GetRecordingsValues', iDS, iChannels, 1:sFig.nTime);
+    % Same as in figure_timeseries.m
+    notValid = ~isfinite(F);
+    if any(notValid(:))
+        disp('BST> Error: The recordings contain NaN or +/-Inf values, replacing them with zeros. Please check your data files.');
+        F(notValid) = 0;
+    end
     % Units: same function as on the desktop
     maxAbs = max(abs(F(:)));
     [valScaled, sFig.factor, sFig.units] = bst_getunits(maxAbs, sFig.modality, sFig.file, GlobalData.DataSet(iDS).Measures.DisplayUnits); %#ok<ASGLU>
@@ -477,14 +493,40 @@ function ViewSurfaceData(iDS, SurfaceFile, OverlayFile, Modality, isNewFigure, i
     else
         sFig.colormapType = 'source';
     end
+    sFig = SetMaximum(sFig, iDS, iResult);
+    AddFigure(sFig, isNewFigure, id);
+end
+
+% Limits of the map: same rules as in panel_surface('UpdateSurfaceData') and bst_colormaps('ConfigureColorbar')
+function sFig = SetMaximum(sFig, iDS, iResult)
+    global GlobalData;
+    sRes = GlobalData.DataSet(iDS).Results(iResult);
+    if strcmpi(sFig.colormapType, 'time')
+        sFig.dataMinMax = double(sRes.Time([1,end]));
+        if (sFig.dataMinMax(1) == sFig.dataMinMax(2))
+            sFig.dataMinMax(2) = sFig.dataMinMax(2) + 0.001;
+        end
+        if (max(abs(sFig.dataMinMax)) > 2)
+            sFig.factor = 1;
+            sFig.units  = 's';
+        else
+            sFig.factor = 1000;
+            sFig.units  = 'ms';
+        end
+        return;
+    end
     sFig.dataMinMax = double(full(bst_memory('GetResultsMaximum', iDS, iResult)));
-    if ~isempty(strfind(lower(OverlayFile), 'sloreta')) || ~isempty(strfind(lower(sRes.Function), 'sloreta'))
+    if strcmpi(sFig.colormapType, 'percent')
+        sFig.factor = 1;
+        sFig.units  = '%';
+        return;
+    end
+    if ~isempty(strfind(lower(sFig.file), 'sloreta')) || ~isempty(strfind(lower(sRes.Function), 'sloreta'))
         DataType = 'sloreta';
     else
         DataType = 'source';
     end
     [valScaled, sFig.factor, sFig.units] = bst_getunits(max(abs(sFig.dataMinMax)), DataType, '', sRes.DisplayUnits); %#ok<ASGLU>
-    AddFigure(sFig, isNewFigure, id);
 end
 
 
@@ -586,6 +628,11 @@ function [result, bin] = GetMap(id, iFirst, iLast) %#ok<DEFNU>
     sFig = GetFigure(id);
     [iDS, iResult] = LoadResults(sFig.file);
     CheckPage(iDS, sFig);
+    % With a kernel, the maximum depends on the recordings: page of the continuous file, bad channels
+    if ~isempty(GlobalData.DataSet(iDS).Results(iResult).ImagingKernel)
+        sFig = SetMaximum(sFig, iDS, iResult);
+        UpdateFigure(sFig);
+    end
     nTime  = GlobalData.DataSet(iDS).Results(iResult).NumberOfSamples;
     iFirst = max(1, min(round(iFirst), nTime));
     iLast  = max(iFirst, min(round(iLast), nTime));
@@ -594,12 +641,13 @@ function [result, bin] = GetMap(id, iFirst, iLast) %#ok<DEFNU>
     sAtlas = GlobalData.DataSet(iDS).Results(iResult).Atlas;
     if ~isempty(sAtlas) && ~isempty(sAtlas.Scouts)
         ValuesScout = Values;
-        Values = zeros(sFig.nVertices, size(ValuesScout, 2));
+        % NaN: these vertices are not in a scout, they do not change the limits of the colormap
+        Values = nan(sFig.nVertices, size(ValuesScout, 2));
         for i = 1:length(sAtlas.Scouts)
             Values(sAtlas.Scouts(i).Vertices, :) = repmat(ValuesScout(i,:), length(sAtlas.Scouts(i).Vertices), 1);
         end
     end
-    result = struct('first', iFirst, 'last', iLast);
+    result = struct('first', iFirst, 'last', iLast, 'dataMinMax', sFig.dataMinMax, 'factor', sFig.factor, 'units', sFig.units);
     [result.values, bin] = bst_web('AddArray', {}, single(full(Values)));
 end
 

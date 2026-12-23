@@ -496,6 +496,13 @@ a.button:hover {
   padding: 4px 0;
 }
 
+.read-only {
+  align-self: center;
+  padding: 0 6px;
+  color: var(--error, #b3261e);
+  font-weight: 600;
+}
+
 .tree {
   flex: 1;
   min-height: 0;

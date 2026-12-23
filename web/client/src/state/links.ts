@@ -10,7 +10,7 @@ import { toList } from '../api/decode';
 import type { Figure, LinkState } from '../api/types';
 import { getTimeWindow } from '../figures/time';
 import type { SurfaceScene } from '../figures/SurfaceScene';
-import { cleanName, setSignalOptions, setSurfaceOptions } from './figures';
+import { toKey, setSignalOptions, setSurfaceOptions } from './figures';
 import { run } from './messages';
 import { getState, setState } from './store';
 import { applyPage, applyTime } from './time';
@@ -22,7 +22,7 @@ export const scenes = new Map<number, SurfaceScene>();
 let nSent = 0;
 
 export function selectChannels(names: string[]): void {
-  const selectedChannels = [...new Set(names.map(cleanName))];
+  const selectedChannels = names.map((n) => n.replaceAll(' ', '')).filter((n, i, all) => all.findIndex((m) => toKey(m) === toKey(n)) === i);
   if (selectedChannels.length === 0 && getState().selectedChannels.length === 0) return;
   setState({ selectedChannels });
   nSent++;
@@ -31,14 +31,14 @@ export function selectChannels(names: string[]): void {
 
 export function toggleChannel(name: string): void {
   const { selectedChannels } = getState();
-  const clean = cleanName(name);
-  selectChannels(selectedChannels.includes(clean) ? selectedChannels.filter((n) => n !== clean) : [...selectedChannels, clean]);
+  const others = selectedChannels.filter((n) => toKey(n) !== toKey(name));
+  selectChannels(others.length < selectedChannels.length ? others : [...selectedChannels, name]);
 }
 
 /** Selected channels that are displayed in a figure. */
 export function getSelected(channels: string[], selectedChannels: string[]): string[] {
-  const selected = new Set(selectedChannels);
-  return channels.filter((c) => selected.has(cleanName(c)));
+  const selected = new Set(selectedChannels.map(toKey));
+  return channels.filter((c) => selected.has(toKey(c)));
 }
 
 export async function viewChannels(id: number, names: string[]): Promise<void> {

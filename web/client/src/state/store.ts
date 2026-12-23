@@ -35,6 +35,8 @@ export interface Notice {
   message: string;
   details?: string;
   link?: string;
+  /** Instead of the button OK. A click closes the message. */
+  buttons?: { text: string; run: () => void }[];
 }
 
 export type ToolTab = 'record' | 'filter' | 'surface' | 'scout';
@@ -62,6 +64,9 @@ export interface State {
   mode: ExplorerMode;
   protocols: { index: number; name: string }[];
   iProtocol: number;
+  /** Number given by MATLAB to the current protocol */
+  context: number;
+  isReadOnly: boolean;
 
   figures: Figure[];
   active: number | null;
@@ -109,6 +114,8 @@ export const useStore = create<State>(() => ({
   mode: 'StudiesSubj',
   protocols: [],
   iProtocol: 0,
+  context: 0,
+  isReadOnly: false,
   figures: [],
   active: null,
   maximized: null,

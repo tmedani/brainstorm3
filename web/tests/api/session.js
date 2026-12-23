@@ -30,14 +30,28 @@ export async function openSession() {
     isLocal: true,
   });
   const events = [];
+  let context;
+  let isOldTree = true;
+  const send = async (command, params, n) => {
+    const { result, binary } = await matlab.call(command, params, n);
+    return readArrays(result, binary);
+  };
   const session = {
     matlab,
     events,
     /** Answers to the next questions, in order. */
     answers: [],
-    async call(command, params) {
-      const { result, binary } = await matlab.call(command, params);
-      return readArrays(result, binary);
+    /** The questions are not answered. */
+    isSilent: false,
+    /** protocolContext: number of the protocol, see bst_web_tree.m. By default: the current one, as in the page. */
+    async call(command, params, protocolContext) {
+      if (isOldTree && protocolContext === undefined && command !== 'tree.get') {
+        isOldTree = false;
+        ({ context } = await send('tree.get'));
+      }
+      const result = await send(command, params, protocolContext ?? context);
+      if (command === 'tree.get') ({ context } = result);
+      return result;
     },
     /** Events received since the last call of this function. */
     take(name) {
@@ -49,7 +63,8 @@ export async function openSession() {
   };
   matlab.on('event', (event) => {
     events.push(event);
-    if (event.event === 'question') {
+    if (event.event === 'tree') isOldTree = true;
+    if (event.event === 'question' && !session.isSilent) {
       const answer = session.answers.shift() ?? null;
       setTimeout(() => matlab.answer(event.id, typeof answer === 'function' ? answer(event) : answer), 0);
     }

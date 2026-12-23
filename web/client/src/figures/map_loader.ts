@@ -4,7 +4,7 @@
 // Authors: Takfarinas Medani, 2026
 
 import { call } from '../api/connection';
-import type { MapAnswer } from '../api/types';
+import type { MapAnswer, MapScale } from '../api/types';
 
 const BLOCK_VALUES = 4_000_000;     // 16 MB
 const MEMORY_VALUES = 80_000_000;   // 320 MB for each figure
@@ -15,6 +15,8 @@ export class MapLoader {
   private readonly blocks = new Map<number, Float32Array>();
   private readonly pending = new Set<number>();
   private isClosed = false;
+  /** Known with the first block */
+  scale: MapScale | null = null;
 
   constructor(
     private readonly id: number, private readonly nVertices: number, private readonly nTime: number,
@@ -54,6 +56,7 @@ export class MapLoader {
       }
       if (this.isClosed) return;
       this.blocks.set(i, answer.values.values);
+      this.scale = { dataMinMax: answer.dataMinMax, factor: answer.factor, units: answer.units };
       const maxBlocks = Math.max(2, Math.floor(MEMORY_VALUES / (this.blockSize * this.nVertices)));
       for (const old of this.blocks.keys()) {
         if (this.blocks.size <= maxBlocks) break;
