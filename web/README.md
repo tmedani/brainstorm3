@@ -116,6 +116,7 @@ BST_TEST_HOME=/tmp/bst_test node --test web/tests/api/api.test.js
 | `tests/e2e/interface.test.js` | The page: buttons, icons, colors, shortcuts, help, surface options |
 | `tests/e2e/first_start.test.js` | The page: first start of a new user, database folder |
 | `tests/matlab/test_sync.m` | Changes of two Brainstorm in the same files |
+| `tests/matlab/test_components.m` | Lists, buttons, arrows, pictures of the web version |
 | `tests/matlab/test_nojava.m`, `test_files.m` | Functions of `nojava`, compared with the Java version |
 
 - `BST_TEST_MATLAB`: MATLAB program (default: `matlab`)

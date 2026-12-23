@@ -1,0 +1,121 @@
+function test_components()
+% TEST_COMPONENTS: Lists, buttons, arrows, pictures and database explorer of the web interface.
+%
+% Brainstorm must be started without Java, see test_sync.m. No browser. Nothing is changed in the database.
+
+% @=============================================================================
+% This function is part of the Brainstorm software:
+% https://neuroimage.usc.edu/brainstorm
+% 
+% Copyright (c) University of Southern California & McGill University
+% This software is distributed under the terms of the GNU General Public License
+% as published by the Free Software Foundation. Further details on the GPLv3
+% license can be found at http://www.gnu.org/copyleft/gpl.html.
+% 
+% FOR RESEARCH PURPOSES ONLY. THE SOFTWARE IS PROVIDED "AS IS," AND THE
+% UNIVERSITY OF SOUTHERN CALIFORNIA AND ITS COLLABORATORS DO NOT MAKE ANY
+% WARRANTY, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF
+% MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE, NOR DO THEY ASSUME ANY
+% LIABILITY OR RESPONSIBILITY FOR THE USE OF THIS SOFTWARE.
+%
+% For more information type "brainstorm license" at command prompt.
+% =============================================================================@
+%
+% Authors: Takfarinas Medani, 2026
+
+
+% ===== LISTS: THE SELECTION STAYS ON THE SAME ELEMENTS =====
+model = javax.swing.DefaultListModel();
+jList = javax.swing.JList(model);
+for name = {'a', 'b', 'c', 'd'}
+    model.addElement(name{1});
+end
+jList.setSelectedIndices([1 3]);
+model.remove(0);
+Check(isequal(jList.getSelectedIndices(), [0; 2]), 'element removed before the selection');
+model.remove(0);
+Check(isequal(jList.getSelectedIndices(), 1) && strcmp(jList.getSelectedValue(), 'd'), 'selected element removed: the next one is not selected');
+model.add(0, 'new');
+Check(strcmp(jList.getSelectedValue(), 'd'), 'element added before the selection');
+model.removeAllElements();
+Check(jList.isSelectionEmpty() && (jList.getSelectedIndex() == -1), 'empty list');
+
+% ===== BUTTONS: CLICK FROM THE CODE =====
+jCheck = javax.swing.JCheckBox('Option');
+jCheck.doClick();
+Check(jCheck.isSelected(), 'check box selected');
+jCheck.doClick();
+Check(~jCheck.isSelected(), 'check box unselected');
+jCheck.setEnabled(false);
+jCheck.doClick();
+Check(~jCheck.isSelected(), 'disabled check box');
+group  = javax.swing.ButtonGroup();
+jRadio = {javax.swing.JRadioButton('1'), javax.swing.JRadioButton('2')};
+group.add(jRadio{1});
+group.add(jRadio{2});
+jRadio{1}.setSelected(true);
+jRadio{2}.doClick();
+Check(~jRadio{1}.isSelected() && jRadio{2}.isSelected(), 'group of buttons');
+jRadio{2}.doClick();
+Check(jRadio{2}.isSelected(), 'the selected button of a group stays selected');
+
+% ===== ARROWS =====
+hFig = figure('Visible', 'off');
+hAxes = axes('Parent', hFig);
+[x, y, z] = deal((1:3)', zeros(3,1), zeros(3,1));
+h = quiver3(x, y, z, y, x, z, 2, 'c', 'Parent', hAxes);
+Check(isequal(get(h, 'Color'), [0 1 1]), 'color of the arrows');
+h = quiver3(x, y, z, y, x, z, 0, '--r', 'LineWidth', 2, 'Parent', hAxes);
+Check(isequal(get(h, 'Color'), [1 0 0]) && strcmp(get(h, 'LineStyle'), '--') && (get(h, 'LineWidth') == 2), 'style of the arrows');
+h = quiver3(x, y, z, y, x, z, 'Color', [0 .5 0], 'Parent', hAxes);
+Check(isequal(get(h, 'Color'), [0 .5 0]), 'properties of the arrows');
+
+% ===== PICTURES =====
+img = print(hFig, '-RGBImage', '-r300');
+Check(~isempty(img), 'picture');
+try
+    print(hFig, '-RGBImage', '-rabc');
+    isError = false;
+catch
+    isError = true;
+end
+Check(isError, 'resolution not understood');
+close(hFig);
+
+% ===== EXPLORER =====
+ctrl  = bst_get('PanelControls', 'Protocols');
+jTree = ctrl.jTreeProtocols;
+panel_protocols('UpdateTree');
+Check(~jTree.isLoading, 'tree complete');
+jTree.setLoading(true);
+Check(jTree.isLoading, 'tree not complete');
+jTree.setLoading(false);
+panel_protocols('UpdateTree');
+
+% ===== MESSAGES: NEVER ONE IN THE MIDDLE OF ANOTHER ONE =====
+t = FakeSocket();
+t.fcnDrawnow = @()bst_web('Write', struct('id', 2, 'bytes', 0), {});
+bst_web('Connection', t);
+cleanup = onCleanup(@()bst_web('Connection', []));
+data = 7 * ones(1, 2000, 'uint8');
+bst_web('Write', struct('id', 1, 'bytes', 4000), {data, data});
+iData = find(t.bytes == 7);
+Check((length(iData) == 4000) && all(diff(iData) == 1), 'the binary data is not cut');
+lines = regexp(char(t.bytes(t.bytes ~= 7)), char(10), 'split');
+Check(isequal(cellfun(@(c)jsondecode(c).id, lines(1:end-1)), [1 2 2]), 'the other messages are after it');
+Check(~bst_web('IsWriting'), 'end of the messages');
+% drawnow in the middle of a message: nothing is sent
+t.fcnDrawnow = @()bst_web_flush();
+jTree.isChanged = true;
+bst_web('Write', struct('id', 3, 'bytes', 2000), {data});
+Check(jTree.isChanged, 'the explorer is sent later');
+clear cleanup;
+disp('test_components: OK');
+end
+
+
+function Check(isOk, name)
+    if ~isOk
+        error(['Not correct: ' name]);
+    end
+end

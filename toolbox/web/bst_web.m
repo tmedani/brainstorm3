@@ -281,18 +281,54 @@ function Write(s, bin)
         return;
     end
     line = [unicode2native(jsonencode(s), 'UTF-8'), uint8(10)];
+    % During a large message, the function write() of MATLAB calls drawnow, which can send the changes of the figures:
+    % the second message waits for the end of the first one
+    if IsWriting()
+        IsWriting(1, [{line}, bin(:)']);
+        return;
+    end
     try
-        write(t, line);
+        IsWriting(1, {});
         % One by one: the arrays can be large, they are not copied
+        write(t, line);
         for i = 1:length(bin)
             write(t, bin{i});
         end
+        % Messages that waited
+        next = IsWriting(1);
+        while ~isempty(next)
+            for i = 1:length(next)
+                write(t, next{i});
+            end
+            next = IsWriting(1);
+        end
+        IsWriting(0);
     catch ME
+        IsWriting(0);
         % A part of the message is missing: the gateway would read the next one as the end of this one.
         % Without connection, Loop() stops, the database is saved, and the browser can start MATLAB again.
         Connection([]);
         delete(t);
         rethrow(ME);
+    end
+end
+
+
+% USAGE:  isWriting = IsWriting()
+%         IsWriting(1, data) : Start of a message, or data to write after it
+%         data = IsWriting(1): Get the data that waits
+%         IsWriting(0)       : End
+function res = IsWriting(newValue, data)
+    persistent isWriting;
+    persistent waiting;
+    res = isequal(isWriting, 1);
+    if (nargin == 1)
+        res = waiting;
+        waiting = {};
+        isWriting = newValue;
+    elseif (nargin == 2)
+        isWriting = newValue;
+        waiting = [waiting, data];
     end
 end
 

@@ -21,6 +21,10 @@ function bst_web_flush()
 %
 % Authors: Takfarinas Medani, 2026
 
+% Called by MATLAB in the middle of a message: the next call sends the changes
+if bst_web('IsWriting')
+    return;
+end
 bst_web_draw('Flush', 1);
 % Files created during a long script
 bst_web_tree('SendSnapshot');
