@@ -82,15 +82,26 @@ The next tests use the real MATLAB. First, create a small database in a new fold
 BST_WEB_HOME=/tmp/bst_test matlab -nojvm -batch "cd web/tests/matlab; create_test_database('$PWD')"
 ```
 
-The tests change this database: give them a copy.
+The tests change this database. Create it again before each of the next files: a copy of the folder is not enough,
+because the database contains the full path of its files.
 
 ```bash
-BST_TEST_HOME=/tmp/bst_copy node --test web/tests/api/api.test.js
+BST_TEST_HOME=/tmp/bst_test node --test web/tests/api/api.test.js
 ```
 
+| File | Content |
+|---|---|
+| `tests/api/api.test.js` | Explorer, menus, recordings, sources, links between the figures, processes |
+| `tests/api/forms.test.js` | Preferences, new protocol, new subject, read-only protocol |
+| `tests/api/plugins.test.js` | Plugins |
+| `tests/api/values.test.js` | Limits of the maps, bad trials, values that are not finite, save when MATLAB stops |
+| `tests/e2e/e2e.test.js` | The page: explorer, figures, links, two pages |
+| `tests/e2e/interface.test.js` | The page: buttons, icons, colors, shortcuts, help, surface options |
+| `tests/matlab/test_nojava.m`, `test_files.m` | Functions of `nojava`, compared with the Java version |
+
 - `BST_TEST_MATLAB`: MATLAB program (default: `matlab`)
-- `BST_TEST_HOME`: folder with the copy of the database
-- `BST_TEST_ENGINE`: `chromium`, `firefox` or `webkit`, for `web/tests/e2e/e2e.test.js`. This test needs Playwright.
+- `BST_TEST_HOME`: folder of the database
+- `BST_TEST_ENGINE`: `chromium`, `firefox` or `webkit`, for `tests/e2e`. These tests need Playwright. On Linux, Firefox needs a display (`DISPLAY`) for the 3D figures.
 - `BST_TEST_BROWSER`: other program for the web browser, for example Google Chrome
 
 The tests of the plugins use a local web site: nothing is downloaded, and nothing is sent to the statistics of Brainstorm.

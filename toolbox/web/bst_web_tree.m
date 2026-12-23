@@ -71,7 +71,8 @@ end
 
 %% ===== INDEX NODES =====
 % List of all the nodes, with one identifier for each of them.
-% The identifier does not depend on the position in the tree: it is still correct after an update.
+% The identifier does not depend on the position in the tree or on the index of the study, which changes when
+% another folder is added or deleted: it is still correct after an update.
 function sIndex = GetIndex()
     persistent sSave;
     jTree = GetTree();
@@ -93,10 +94,19 @@ function sIndex = GetIndex()
         if isempty(name)
             name = nodes{i}.Comment;
         end
-        ids{i} = [nodes{i}.Type '|' name '|' num2str(nodes{i}.StudyIndex)];
+        ids{i} = [nodes{i}.Type '|' name];
     end
-    % Same identifier for several nodes: add a number
-    [uniqueIds, iFirst, iUnique] = unique(ids, 'first'); %#ok<ASGLU>
+    % Add the parent (always before its children) if there is no file name, if the node is a subject (same file in all
+    % the conditions, when they are sorted by condition), or if several nodes have the same identifier
+    [uniqueIds, iFirst, iUnique] = unique(ids); %#ok<ASGLU>
+    nSame = accumarray(iUnique(:), 1);
+    for i = 1:n
+        if (parents(i) >= 0) && ((nSame(iUnique(i)) > 1) || isempty(nodes{i}.FileName) || strcmp(nodes{i}.Type, 'studysubject'))
+            ids{i} = [ids{parents(i) + 1} '>' ids{i}];
+        end
+    end
+    % Still the same identifier: add a number
+    [uniqueIds, iFirst, iUnique] = unique(ids, 'first');
     if (length(uniqueIds) < n)
         for i = setdiff(1:n, iFirst(:)')
             ids{i} = sprintf('%s#%d', ids{i}, nnz(iUnique(1:i) == iUnique(i)));
@@ -205,7 +215,8 @@ function SendChanges() %#ok<DEFNU>
     elseif jTree.isMarked
         sIndex = GetIndex();
         isMarked = cellfun(@(c)c.Marked, sIndex.nodes);
-        bst_web('Send', 'tree.marked', struct('ids', {sIndex.ids(isMarked)}));
+        isBad    = cellfun(@(c)c.Modifier == 1, sIndex.nodes);
+        bst_web('Send', 'tree.marked', struct('ids', {sIndex.ids(isMarked)}, 'bad', {sIndex.ids(isBad)}));
         jTree.isMarked = false;
     end
     if jTree.isEdit

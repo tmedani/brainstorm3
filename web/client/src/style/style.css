@@ -21,6 +21,7 @@
   --hover: #eef2f8;
   --track: #e4e7ed;
   --time: #e5202b;
+  --error: #b3261e;
   --green: #0a7d32;
   --navy: #34506f;
   --electrode: #ffe11a;
@@ -51,6 +52,7 @@ html[data-theme='dark'] {
   --hover: #303843;
   --track: #161a20;
   --time: #ff5059;
+  --error: #ff8a80;
   --green: #5fce85;
   --shadow: 0 8px 28px rgb(0 0 0 / 50%), 0 1px 3px rgb(0 0 0 / 40%);
   --plot-background: #1f242b;
@@ -499,7 +501,7 @@ a.button:hover {
 .read-only {
   align-self: center;
   padding: 0 6px;
-  color: var(--error, #b3261e);
+  color: var(--error);
   font-weight: 600;
 }
 

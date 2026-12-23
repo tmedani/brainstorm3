@@ -258,8 +258,10 @@ export type ServerEvent =
   | { event: 'text'; title: string; text: string }
   | { event: 'link'; url: string }
   | { event: 'tree'; revision: number }
-  | { event: 'tree.marked'; ids: List<string> }
+  | { event: 'tree.marked'; ids: List<string>; bad: List<string> }
   | { event: 'tree.edit'; id: string }
+  | { event: 'process.add'; ids: List<string> }
+  | { event: 'process.reset' }
   | { event: 'figure'; figure: Figure; time: number | []; isFront: boolean }
   | { event: 'figure.closed'; id: number }
   | { event: 'figures.closed' }

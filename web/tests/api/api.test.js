@@ -130,6 +130,77 @@ test('menus: view the content of a file, set the number of trials', async () => 
   await run('Set number of trials');
 });
 
+test('menus: send to the process box, bad channels, and windows that are not available', async () => {
+  const run = async (type, name, ...answers) => {
+    const items = await getItems((await session.call('menu.tree', { ids: [find(type, type === 'data' ? 'Sim ERP' : undefined)] })).items);
+    const item = items.find((i) => i.text === name);
+    assert.ok(item, name);
+    session.take();
+    session.answers.push(...answers);
+    await session.call('menu.run', { id: item.id });
+    await session.waitEvents();
+    assert.equal(session.answers.length, 0, 'All the questions were asked');
+    const events = session.take();
+    assert.deepEqual(events.filter((e) => e.event === 'error'), []);
+    return events;
+  };
+  const added = (await run('data', 'Add to Process1')).find((e) => e.event === 'process.add');
+  assert.deepEqual(toList(added.ids), [find('data', 'Sim ERP')]);
+  const text = (events) => events.filter((e) => e.event === 'message').map((e) => e.message).join();
+  assert.match(text(await run('data', 'Add to Process2(A)')), /"Process2" is not available/);
+  assert.match(text(await run('condition', 'Compute head model')), /is not available/);
+  // Bad channels of all the files of a folder
+  const [figure] = await open(find('data', 'Sim ERP'));
+  const channel = toList((await session.call('figure.timeseries', { id: figure.id })).channels)[0];
+  await run('condition', 'Mark some channels as bad...', [channel]);
+  assert.match((await run('condition', 'View all bad channels')).find((e) => e.event === 'text').text, new RegExp(channel));
+  await run('condition', 'Mark all channels as good', 'Yes');
+  // Bad trials: the page shows the new icon
+  const trial = find('data', 'Sim ERP');
+  const bad = (await run('data', 'Reject trial')).find((e) => e.event === 'tree.marked');
+  assert.deepEqual(toList(bad.bad), [trial]);
+  await readTree();
+  assert.deepEqual(toList(tree.bad).map((k) => tree.ids[k]), [trial]);
+  assert.deepEqual(toList((await run('data', 'Accept trial')).find((e) => e.event === 'tree.marked').bad), []);
+  // Figures that are not available: a message, and no figure without its content
+  const isMissing = async (type, name) => {
+    const events = await run(type, name);
+    assert.match(text(events), /is not available in the browser/, name);
+    assert.equal(events.filter((e) => e.event === 'figure').length, 0, name);
+  };
+  await isMissing('link', 'Display on spheres/squares');
+  await isMissing('noisecov', 'Display as image');
+  await isMissing('headmodel', 'View EEG leadfield vectors');
+  await isMissing('headmodel', 'View EEG leadfield sensitivity');
+  await session.call('memory.unload');
+});
+
+test('tree: the three views', async () => {
+  for (const [mode, type] of [['StudiesCond', 'condition'], ['Subjects', 'cortex'], ['StudiesSubj', 'condition']]) {
+    await session.call('tree.mode', { mode });
+    await readTree();
+    await readTree();
+    assert.equal(tree.mode, mode);
+    assert.ok(count(type) > 0, mode);
+    assert.equal(new Set(tree.ids).size, tree.ids.length);
+  }
+});
+
+test('identifiers: they stay the same when the number of the folders changes', async () => {
+  const before = toList(tree.ids);
+  assert.equal(new Set(before).size, before.length);
+  const copy = (await getItems((await session.call('menu.tree', { ids: [find('condition', 'Sim')] })).items)).find((i) => i.text === 'Duplicate folder');
+  await session.call('menu.run', { id: copy.id });
+  await readTree();
+  assert.equal(count('condition'), before.filter((id) => id.startsWith('condition|')).length + 1);
+  assert.deepEqual(before.filter((id) => !tree.ids.includes(id)), []);
+  assert.equal(new Set(tree.ids).size, tree.ids.length);
+  session.answers.push('Yes');
+  await session.call('tree.delete', { ids: [find('condition', 'Sim_copy')] });
+  await readTree();
+  assert.deepEqual([...tree.ids].sort(), [...before].sort());
+});
+
 test('recordings: same values as in the file', async () => {
   const [figure] = await open(find('data', 'Sim ERP'));
   assert.equal(figure.kind, 'timeseries');
@@ -159,6 +230,19 @@ test('sources: map, surface, smooth surface and colormap', async () => {
   assert.equal((await session.call('colormap.get', { type: figure.colormapType })).colors.size[0], 3);
   // After the end of the file
   assert.equal((await session.call('figure.map', { id: figure.id, first: 599, last: 700 })).values.size[1], 2);
+});
+
+test('recordings: several files selected', async () => {
+  const ids = tree.ids.filter((_, k) => tree.types[k] === 'data').slice(0, 2);
+  const items = await getItems((await session.call('menu.tree', { ids })).items);
+  session.take();
+  await session.call('menu.run', { id: items.find((i) => i.text === 'EEG').id });
+  await session.waitEvents();
+  const events = session.take();
+  assert.deepEqual(events.filter((e) => e.event === 'error'), []);
+  const figures = events.filter((e) => e.event === 'figure').map((e) => e.figure);
+  assert.deepEqual(figures.map((f) => `data|${f.file}`), ids);
+  for (const { id } of figures) await session.call('figure.close', { id });
 });
 
 test('links: channels, time and options are the same for all the figures', async () => {

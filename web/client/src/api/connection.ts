@@ -94,7 +94,8 @@ export const listFolder = async (path: string): Promise<FolderAnswer> => (await 
 export async function listen(onEvent: (event: ServerEvent) => void, onLost: (state: 'lost' | 'refused' | 'full') => void): Promise<never> {
   for (;;) {
     try {
-      const res = await fetch('/api/events', { headers: { 'X-Brainstorm-Key': key } });
+      // no-store: with its cache, Firefox delays the second page until the end of the first request, which never ends
+      const res = await fetch('/api/events', { headers: { 'X-Brainstorm-Key': key }, cache: 'no-store' });
       if (res.status === 401) onLost('refused');
       else if (res.status === 429) onLost('full');
       else if (res.ok) {

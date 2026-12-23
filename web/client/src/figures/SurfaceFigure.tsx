@@ -36,6 +36,7 @@ export function SurfaceFigure({ figure }: { figure: Figure }) {
   const [map, setMap] = useState<Colormap | null>(null);
   const [bar, setBar] = useState<{ limits: Limits; scale: MapScale } | null>(null);
   const [error, setError] = useState('');
+  const [isSupported, setSupported] = useState(true);
   const [menu, setMenu] = useState<{ place: Place; items: MenuItem[] } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const isMap = figure.dataMinMax !== undefined && figure.dataMinMax !== null && figure.dataMinMax.length === 2;
@@ -46,7 +47,7 @@ export function SurfaceFigure({ figure }: { figure: Figure }) {
     try {
       view = new SurfaceScene(canvas.current!, figure.viewRotation, figure.surfaceType === 'Cortex' ? 0.87 : figure.surfaceType === 'Scalp' ? 1.1 : 1);
     } catch {
-      setError('This web browser cannot display 3D figures. Check that the hardware acceleration is enabled in its settings.');
+      setSupported(false);
       return;
     }
     scene.current = view;
@@ -231,8 +232,9 @@ export function SurfaceFigure({ figure }: { figure: Figure }) {
       <canvas ref={canvas} aria-label={`3D view: ${figure.title}`} onPointerDown={onPointerDown} onDoubleClick={() => scene.current?.reset()} onContextMenu={(e) => e.preventDefault()} />
       {isMap && !figure.isStatic && <div className="figure-time" ref={label} />}
       {isMap && map && bar && map.displayColorbar && <Colorbar map={map} limits={bar.limits} threshold={options.threshold} scale={bar.scale} />}
-      {!surface && !error && <div className="figure-wait"><span className="spinner" />Loading the surface…</div>}
-      {error && <FigureError message={error} />}
+      {!surface && !error && isSupported && <div className="figure-wait"><span className="spinner" />Loading the surface…</div>}
+      {!isSupported && <FigureError message="This web browser cannot display 3D figures. Check that the hardware acceleration is enabled in its settings." />}
+      {error && isSupported && <FigureError message={error} />}
       {menu && <Menu items={menu.items} place={menu.place} onClose={closeMenu} />}
     </div>
   );

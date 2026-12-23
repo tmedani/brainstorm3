@@ -55,6 +55,16 @@ end
 % ===== TREE =====
 root = org.brainstorm.tree.BstNode('root', 'root');
 node_create_db_studies(root, 'subject', []);
+nodeCond = org.brainstorm.tree.BstNode('root', 'By condition');
+node_create_db_studies(nodeCond, 'condition', []);
+root.add(nodeCond);
+% Order of the names
+nodeSort = org.brainstorm.tree.BstNode('root', 'Sort');
+for name = {'run_2', 'Run10', 'run', 'Run-1', 'RUN', '(Common files)', 'run2', 'b', 'A'}
+    nodeSort.add(org.brainstorm.tree.BstNode('condition', name{1}, name{1}, 0, 1));
+end
+nodeSort.sortChildren();
+root.add(nodeSort);
 sStudies = bst_get('ProtocolStudies');
 for i = 1:length(sStudies.Study)
     node = org.brainstorm.tree.BstNode('study', sStudies.Study(i).Name, sStudies.Study(i).FileName, 0, i);

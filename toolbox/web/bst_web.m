@@ -109,6 +109,8 @@ function Init(BrainstormHomeDir, BrainstormDbDir, TemplateName)
     % Web mode, see bst_isweb.m
     setappdata(0, 'BrainstormWeb', 1);
     % Replacements of the Java classes: must be before the other folders in the path
+    % (isjava.m has the same name as a function of MATLAB)
+    warning('off', 'MATLAB:dispatcher:nameConflict');
     addpath(fullfile(BrainstormHomeDir, 'web', 'nojava'));
     % Another Brainstorm may be open
     isOtherOpen = file_exist(fullfile(bst_get('BrainstormUserDir'), 'is_started.txt'));
@@ -225,6 +227,7 @@ function Execute(sMsg)
     % Commands that do not use the files or the figures of the protocol
     ANY_PROTOCOL = {'session.info', 'memory.unload', 'tree.get', 'tree.refresh', 'tree.mode', 'protocol.select', 'menu.main', ...
         'figure.close', 'figure.options', 'figure.uniform', 'colormap.get'};
+    hFigs = allchild(0);
     try
         % Another page may have changed the protocol: the same names of files can exist in the two protocols
         if ~ismember(sMsg.command, ANY_PROTOCOL) && (~isfield(sMsg, 'context') || ~isequal(sMsg.context, bst_web_tree('GetContext')))
@@ -246,10 +249,29 @@ function Execute(sMsg)
         sAnswer.bytes = 0;
         Write(sAnswer, {});
     end
+    CloseFigures(hFigs);
     % Tell the browser what changed
     bst_web_tree('SendChanges');
     bst_web_figure('SendChanges');
     bst_web_link('SendChanges');
+end
+
+
+%% ===== CLOSE MATLAB FIGURES =====
+% Some functions draw in a figure of MATLAB (histogram, image of the noise covariance): nobody can see it here
+function CloseFigures(hOld)
+    hFigs = setdiff(allchild(0), hOld);
+    for i = 1:length(hFigs)
+        if ishghandle(hFigs(i), 'figure') && strcmpi(get(hFigs(i), 'Visible'), 'on')
+            figName = get(hFigs(i), 'Name');
+            delete(hFigs(i));
+            if isempty(figName)
+                NotAvailable('This figure');
+            else
+                NotAvailable(['"' figName '"']);
+            end
+        end
+    end
 end
 
 
@@ -355,7 +377,14 @@ end
 %% ===== ERROR MESSAGE =====
 function Error(errTitle, errMsg, errDetails)
     Progress('stop');
-    Send('error', struct('title', errTitle, 'message', CleanMessage(errMsg), 'details', errDetails));
+    if ~strcmp(CleanMessage(errMsg), errMsg)
+        NotAvailable('This window');
+        return;
+    elseif contains(errMsg, 'This figure is not available in the browser yet')
+        NotAvailable('This figure');
+        return;
+    end
+    Send('error', struct('title', errTitle, 'message', errMsg, 'details', errDetails));
 end
 
 
@@ -388,7 +417,7 @@ end
 %% ===== CLEAN ERROR MESSAGE =====
 % A window that is not available yet in the browser causes an error about Java
 function errMsg = CleanMessage(errMsg)
-    if ~isempty(regexp(errMsg, 'execute Java code|OpenJDK|''?javax?\.|java(ObjectEDT|MethodEDT|Array)|org\.brainstorm\.|JVM', 'once'))
+    if ~isempty(regexp(errMsg, 'execute Java code|OpenJDK|''?javax?\.|java(ObjectEDT|MethodEDT|Array)|org\.brainstorm\.|se\.datadosen\.|com\.(mathworks|jidesoft)\.|JVM', 'once'))
         errMsg = 'This window is not available in the browser yet. Use Brainstorm on the desktop for this.';
     end
 end

@@ -56,6 +56,7 @@ methods
     function value = getModifier(this),   value = this.Modifier;   end
     function value = getUserObject(this), value = this.UserObject; end
     function value = isMarked(this),      value = this.Marked;     end
+    function value = toString(this),      value = org.brainstorm.tree.BstString(this.Comment); end
     function setType(this, value),       this.Type       = char(value);    end
     function setComment(this, value),    this.Comment    = char(value);    end
     function setFileName(this, value),   this.FileName   = char(value);    end
@@ -95,6 +96,10 @@ methods
             this.Parent.Children(isThis) = [];
             this.Parent = [];
         end
+    end
+    function sortChildren(this)
+        [tmp, iSort] = sort(cellfun(@(c)lower(c.Comment), this.Children, 'UniformOutput', 0)); %#ok<ASGLU>
+        this.Children = this.Children(iSort);
     end
     function n = getChildCount(this)
         n = length(this.Children);

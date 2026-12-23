@@ -79,6 +79,13 @@ else
 end
 % Multiple files in input: call function recursively
 if iscell(DataFile)
+    % Interface in a web browser: no figure handles
+    if bst_isweb()
+        for iFile = 1:length(DataFile)
+            view_timeseries(DataFile{iFile}, Modality, RowNames, 'NewFigure');
+        end
+        return;
+    end
     hFigInput = hFig;
     hFig = zeros(1,length(DataFile));
     iDS = zeros(1,length(DataFile));

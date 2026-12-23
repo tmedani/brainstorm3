@@ -5,21 +5,15 @@
 
 // Tests of the page in a real browser, with the real MATLAB: see web/README.md
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { createRequire } from 'node:module';
-import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { openPage } from './open_page.js';
 
-const playwright = createRequire(import.meta.url)('playwright');
-// chromium (Chrome, Edge), firefox, or webkit (Safari)
-const engine = process.env.BST_TEST_ENGINE ?? 'chromium';
-const webDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+let session;
 let gateway;
 let browser;
 let page;
 let address;
-const problems = [];
+let problems;
 
 const row = (name) => page.locator('.tree-row', { hasText: name }).first();
 const names = () => page.locator('.tree-row').allInnerTexts();
@@ -35,29 +29,10 @@ const waitName = (name, isThere = true) =>
   page.waitForFunction(([n, is]) => [...document.querySelectorAll('.tree-row')].some((r) => r.textContent.includes(n)) === is, [name, isThere], { timeout: 20000 });
 
 before(async () => {
-  const args = [path.join(webDir, 'gateway', 'src', 'main.js'), '--matlab', process.env.BST_TEST_MATLAB ?? 'matlab', '--home', process.env.BST_TEST_HOME, '--local', '--no-open'];
-  gateway = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'inherit'] });
-  address = await new Promise((resolve) => {
-    let text = '';
-    gateway.stdout.on('data', (data) => {
-      text += data;
-      const match = /http:\S+/.exec(text);
-      if (match) resolve(match[0]);
-    });
-  });
-  browser = await playwright[engine].launch({
-    executablePath: process.env.BST_TEST_BROWSER,
-    args: engine === 'chromium' ? ['--use-angle=gl-egl', '--ignore-gpu-blocklist'] : [],
-  });
-  console.log(`Browser: ${engine} ${browser.version()}`);
-  page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
-  page.on('pageerror', (err) => problems.push(err.stack));
-  page.on('console', (message) => message.type() === 'error' && problems.push(message.text()));
+  session = await openPage();
+  ({ gateway, browser, page, address, problems } = session);
 });
-after(async () => {
-  await browser?.close();
-  gateway?.kill('SIGTERM');
-});
+after(() => session?.close());
 
 test('start screen, then the database, in less than 30 s', async () => {
   const start = Date.now();
@@ -352,6 +327,10 @@ test('process: drag the file, choose the options, run', async () => {
   await page.locator('dialog footer .is-primary').click();
   await page.locator('.toast').waitFor({ timeout: 60000 });
   await waitName('band(2-30Hz)');
+  // The warnings of the process are displayed: this file is short
+  await page.locator('dialog.is-warning', { hasText: 'transients' }).waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await dialog().count(), 0);
 });
 
 test('delete: the question is still there after a reload of the page', async () => {
@@ -425,6 +404,10 @@ test('MATLAB stops during the work: message, and new start', { skip: process.pla
   assert.ok(pids.length > 0);
   for (const pid of pids) process.kill(pid, 'SIGKILL');
   await page.locator('.banner').waitFor({ timeout: 15000 });
+  // The items that do not need MATLAB are still in the menu
+  await page.getByRole('menuitem', { name: 'File' }).click();
+  await page.locator('.menu-item', { hasText: 'Restart MATLAB' }).waitFor({ timeout: 5000 });
+  await page.keyboard.press('Escape');
   // The figures are still visible
   assert.equal(await page.locator('.figure').count(), 2);
   await page.locator('.banner button').click();

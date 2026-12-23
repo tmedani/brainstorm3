@@ -6,7 +6,7 @@
 import { call, listen, quit, readKey, restart, setContext } from '../api/connection';
 import { toList } from '../api/decode';
 import type {
-  ExplorerMode, FilesAnswer, FileType, ProcessForm, ProcessInfo, ProcessResult, ServerEvent, SessionInfo, TreeAnswer,
+  ExplorerMode, FilesAnswer, FileType, MenuItem, ProcessForm, ProcessInfo, ProcessResult, ServerEvent, SessionInfo, TreeAnswer,
 } from '../api/types';
 import { buildTree, EMPTY_TREE, getAncestors } from '../tree/model';
 import { addFigure, forgetColormaps, forgetFiles, removeFigure } from './figures';
@@ -64,15 +64,25 @@ function receive(event: ServerEvent): void {
       break;
     case 'tree.marked': {
       const marked = new Set(toList(event.ids));
+      const bad = new Set(toList(event.bad));
       setState((s) => {
         const nodes = s.tree.nodes;
-        for (const node of nodes.values()) node.isMarked = marked.has(node.id);
+        for (const node of nodes.values()) {
+          node.isMarked = marked.has(node.id);
+          node.isBad = bad.has(node.id);
+        }
         return { tree: { ...s.tree } };
       });
       break;
     }
     case 'tree.edit':
       setState({ editing: event.id });
+      break;
+    case 'process.add':
+      void setProcessNodes([...new Set([...getState().processIds, ...toList(event.ids)])]);
+      break;
+    case 'process.reset':
+      void setProcessNodes([]);
       break;
     case 'figure':
       addFigure(event.figure, event.time, event.isFront);
@@ -253,6 +263,13 @@ export async function runMenu(id: number, value?: number): Promise<void> {
   await run(call('menu.run', { id, value }));
   forgetFiles();
   if (getState().figures.length > 0) setState((s) => ({ dataRevision: s.dataRevision + 1 }));
+}
+
+/** Same as the item of the menu File */
+export async function editPreferences(): Promise<void> {
+  const answer = await run(call<{ items: MenuItem[] }>('menu.main', { name: 'File' }), 'Edit preferences');
+  const item = answer && toList(answer.items).find((i) => i.kind === 'item' && i.text === 'Edit preferences');
+  if (item && 'id' in item && typeof item.id === 'number') await runMenu(item.id);
 }
 
 // ===== PROCESSES =====
