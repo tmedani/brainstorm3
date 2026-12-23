@@ -15,6 +15,7 @@ interface Input {
 }
 
 const queue: Input[] = [];
+let isSending = false;
 /** The action that MATLAB is processing */
 let sending: Input | null = null;
 
@@ -31,15 +32,25 @@ export function sendInput(input: Input): void {
   } else {
     queue.push(input);
   }
-  if (!sending) void flush();
+  if (!isSending) void flush();
 }
 
 async function flush(): Promise<void> {
+  isSending = true;
   while (queue.length > 0) {
-    sending = queue.shift()!;
-    await run(call(sending.command, sending.params));
+    const input = queue.shift()!;
+    sending = input;
+    await run(call(input.command, input.params));
+    sending = null;
+    onProcessed(input);
   }
-  sending = null;
+  isSending = false;
+}
+
+let onProcessed: (input: Input) => void = () => {};
+/** The drawings of an action can arrive before its answer. */
+export function whenProcessed(listener: (input: Input) => void): void {
+  onProcessed = listener;
 }
 
 /** MATLAB did not process all the actions with this key. */

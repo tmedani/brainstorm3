@@ -112,7 +112,9 @@ function isClosed = CloseBrainstorm()
     IsQuitting(0);
     IsClosing(1);
     try
-        isClosed = ~bst_web_sync('Solve', 1) && ConfirmSave() && (bst_exit() ~= -1);
+        % bst_exit.m also saves, but it cannot be canceled anymore: all the questions are before.
+        % The second time: the events and channels that were saved with the first question
+        isClosed = ~bst_web_sync('Solve', 1) && ConfirmSave() && ~isequal(bst_memory('UnloadAll', 'Forced'), 1) && ConfirmSave() && (bst_exit() ~= -1);
     catch ME
         disp(getReport(ME, 'extended', 'hyperlinks', 'off'));
         % Too late to continue: save at least the database

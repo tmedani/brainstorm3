@@ -450,6 +450,77 @@ function findCells(edges: ArrayLike<number>, size: number, toPixel: (value: numb
 }
 
 // ===== PATCHES =====
+/** Corner of a triangle: position in the picture, then the values to interpolate */
+type Corner = readonly number[];
+
+/** Pixels with their center in a triangle, with the values between the ones of the corners. */
+export function scanTriangle(corners: readonly [Corner, Corner, Corner], width: number, height: number, onPixel: (index: number, values: number[]) => void): void {
+  const [a, b, c] = corners;
+  const [ax, ay, bx, by, cx, cy] = [a[0]!, a[1]!, b[0]!, b[1]!, c[0]!, c[1]!];
+  const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+  if (!area) return;
+  const values: number[] = [];
+  const [left, right] = [Math.max(0, Math.floor(Math.min(ax, bx, cx))), Math.min(width - 1, Math.ceil(Math.max(ax, bx, cx)))];
+  const [top, bottom] = [Math.max(0, Math.floor(Math.min(ay, by, cy))), Math.min(height - 1, Math.ceil(Math.max(ay, by, cy)))];
+  for (let j = top; j <= bottom; j++) {
+    for (let i = left; i <= right; i++) {
+      // Never exactly on the edge between two triangles: this pixel would be drawn two times
+      const [px, py] = [i + 0.500001, j + 0.500003];
+      const wb = ((px - ax) * (cy - ay) - (cx - ax) * (py - ay)) / area;
+      const wc = ((bx - ax) * (py - ay) - (px - ax) * (by - ay)) / area;
+      const wa = 1 - wb - wc;
+      if (wa < 0 || wb < 0 || wc < 0) continue;
+      for (let k = 2; k < a.length; k++) values[k - 2] = wa * a[k]! + wb * b[k]! + wc * c[k]!;
+      onPixel(j * width + i, values);
+    }
+  }
+}
+
+/** Colors or opacity that change inside the faces: grids of contacts in the MRI viewer. */
+function drawInterpolated(ctx: Context, view: AxesView, object: GraphicObject, x: ArrayLike<number>, y: ArrayLike<number>, faces: MatlabArray): void {
+  const colors = object.array('facevertexcdata');
+  const faceColor = object.rgb('facecolor');
+  const isDirect = object.str('cdatamapping') === 'direct';
+  const { box } = view.scale;
+  const ratio = Math.abs(ctx.getTransform().a) || 1;
+  const width = Math.max(1, Math.round(box.width * ratio));
+  const height = Math.max(1, Math.round(box.height * ratio));
+  const { xlim, ylim } = view.axes.axes!;
+  const key = `${object.version} ${view.axes.version} ${getMapKey(view)} ${width} ${height} ${box.x} ${box.y} ${xlim} ${ylim}`;
+  const canvas = getPicture(object, key, width, height, ({ data }) => {
+    // One value: the color is taken from the colormap for each pixel, as in MATLAB
+    const isValue = !faceColor && colors?.columns === 1;
+    const getCorner = (face: number, v: number): Corner | null => {
+      const rgb = faceColor ?? getPatchColor(colors, v, view, isDirect);
+      if (!rgb) return null;
+      const alpha = getPatchAlpha(object, 'facealpha', face, v, faces.rows);
+      return [(x[v]! - box.x) * ratio, (y[v]! - box.y) * ratio, alpha, ...(isValue ? [colors.values[v]!] : rgb)];
+    };
+    for (let f = 0; f < faces.rows; f++) {
+      const list = Array.from({ length: faces.columns }, (_, k) => faces.values[k * faces.rows + f]!).filter((v) => v > 0).map((v) => getCorner(f, v - 1));
+      for (let k = 2; k < list.length; k++) {
+        const [a, b, c] = [list[0], list[k - 1], list[k]];
+        if (!a || !b || !c) continue;
+        scanTriangle([a, b, c], width, height, (index, values) => {
+          const alpha = Math.max(0, Math.min(1, values[0]!));
+          const map = isValue ? 3 * getColorIndex(values[1]!, view.map, view.clim, isDirect) : 0;
+          // Over the faces that are already there
+          const old = data[4 * index + 3]! / 255;
+          const total = alpha + old * (1 - alpha);
+          if (total === 0) return;
+          for (let i = 0; i < 3; i++) {
+            const color = isValue ? view.map.colors[map + i]! : 255 * values[1 + i]!;
+            data[4 * index + i] = (color * alpha + data[4 * index + i]! * old * (1 - alpha)) / total;
+          }
+          data[4 * index + 3] = 255 * total;
+        });
+      }
+    }
+  });
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(canvas, box.x, box.y, box.width, box.height);
+}
+
 /** RGB of one vertex or one face, from the table of colors of a patch. */
 export function getPatchColor(data: MatlabArray | undefined, index: number, view: Pick<AxesView, 'map' | 'clim'>, isDirect: boolean): number[] | null {
   if (!data) return null;
@@ -472,7 +543,7 @@ export function getPatchAlpha(object: Pick<GraphicObject, 'get' | 'array'>, name
   if (typeof alpha === 'number') return alpha;
   const values = object.array('facevertexalphadata')?.values;
   if (!values || values.length === 0) return 1;
-  const value = values.length === 1 ? values[0]! : values[values.length === nFaces ? face : vertex];
+  const value = values.length === 1 ? values[0]! : values[alpha !== 'interp' && values.length === nFaces ? face : vertex];
   return value === undefined || Number.isNaN(value) ? 1 : Math.max(0, Math.min(1, value));
 }
 
@@ -495,6 +566,8 @@ function drawPatch(ctx: Context, view: AxesView, object: GraphicObject): void {
   ctx.lineJoin = 'round';
   ctx.setLineDash(getDash(object.str('linestyle'), ctx.lineWidth));
   const isOnlyLines = !hasFace && edgeColor !== null;
+  const isInterp = hasFace && ((!faceColor && object.get('facecolor') === 'interp' && colors?.rows === n) || (object.get('facealpha') === 'interp' && object.array('facevertexalphadata')?.values.length === n));
+  if (isInterp) drawInterpolated(ctx, view, object, x, y, faces);
   if (isOnlyLines) ctx.beginPath();
   for (let f = 0; f < faces.rows; f++) {
     const indices: number[] = [];
@@ -508,7 +581,7 @@ function drawPatch(ctx: Context, view: AxesView, object: GraphicObject): void {
     ctx.closePath();
     if (isOnlyLines) continue;
     const own = getPatchColor(colors, isPerFace ? f : indices[0]!, view, isDirect);
-    if (hasFace && (faceColor || own)) {
+    if (hasFace && !isInterp && (faceColor || own)) {
       ctx.globalAlpha = getPatchAlpha(object, 'facealpha', f, indices[0]!, faces.rows);
       ctx.fillStyle = faceColor ? getColor(faceColor, null) : css(own!);
       ctx.fill();

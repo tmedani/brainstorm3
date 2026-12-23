@@ -14,7 +14,7 @@ import { plainLines, plainText } from '../text/parse_label';
 import { css, getLight, textColor } from '../text/text_color';
 import { showToast } from '../state/messages';
 import { components, getKey, getModifiers, sendEvent, useComponent, type Component } from './components';
-import { getFieldNames, type FieldNames } from './field_names';
+import { getDefaultName, getFieldNames, type FieldNames } from './field_names';
 import { FileList } from './FileList';
 import { ListBox } from './ListBox';
 import { renderChildren } from './layout';
@@ -97,7 +97,7 @@ const GroupContext = createContext('');
 function useFieldProps(id: number, c: Component) {
   const { name, unit } = useContext(NamesContext).fields[id] ?? {};
   const group = useContext(GroupContext);
-  return { id: `field-${id}`, 'aria-label': name ?? getTitle(c)?.split('\n')[0] ?? (group || undefined), 'aria-describedby': unit === undefined ? undefined : `label-${unit}` };
+  return { id: `field-${id}`, 'aria-label': name ?? getTitle(c)?.split('\n')[0] ?? (getDefaultName(group, c.kind) || undefined), 'aria-describedby': unit === undefined ? undefined : `label-${unit}` };
 }
 
 const getAlign = (align: number | undefined) => (align === 0 ? 'center' : align === 4 || align === 11 ? 'right' : 'left');
@@ -254,7 +254,10 @@ function SpinnerView({ id, c }: ViewProps) {
       // Same as in Java: the old value comes back. Here with an explanation
       showToast(`This value must be ${Number.isFinite(min) && Number.isFinite(max) ? `between ${min} and ${max}` : Number.isFinite(min) ? `${min} or more` : `${max} or less`}.`);
       setDraft(null);
-    } else if (text.trim() !== '' && Number.isFinite(value) && value !== c.value) {
+    } else if (!Number.isFinite(value)) {
+      showToast(`"${text}" is not a number.`);
+      setDraft(null);
+    } else if (text.trim() !== '' && value !== c.value) {
       components.change(id, { value });
       sendEvent(id, 'change', { value }, 'spinner');
     } else setDraft(null);

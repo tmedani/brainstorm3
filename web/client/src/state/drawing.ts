@@ -9,7 +9,7 @@ import { toList } from '../api/decode';
 import type { DrawMessage, MenuItem } from '../api/types';
 import { Graphics } from '../graphics/objects';
 import { components } from '../swing/components';
-import { forgetInputs, sendInput } from './input';
+import { forgetInputs, sendInput, whenProcessed } from './input';
 import { getState, setState } from './store';
 
 /** Copy of the figures of MATLAB. */
@@ -19,12 +19,13 @@ const versions = new Map<number, number>();
 const listeners = new Map<number, Set<() => void>>();
 
 /** Number that changes with the content of the figure */
+export const getFigureVersion = (h: number): number => versions.get(h) ?? 0;
 export const useFigureVersion = (h: number): number => useSyncExternalStore((listener) => {
   let set = listeners.get(h);
   if (!set) listeners.set(h, (set = new Set()));
   set.add(listener);
   return () => void set.delete(listener);
-}, () => versions.get(h) ?? 0);
+}, () => getFigureVersion(h));
 
 function touch(figures: Iterable<number>): void {
   for (const h of figures) versions.set(h, (versions.get(h) ?? 0) + 1);
@@ -95,6 +96,9 @@ export function forgetDrawings(): void {
 export function sendFigureEvent(id: number, type: string, params: Record<string, unknown> = {}, key?: string): void {
   sendInput({ command: 'draw.event', params: { id, type, ...params }, key: key && `${key}-${id}` });
 }
+
+// The view of the page is replaced by the one of MATLAB only when no movement is waiting
+whenProcessed(({ command, params }) => command === 'draw.event' && params.type === 'camera' && touch([params.id as number]));
 
 export const closeFigure = (h: number): void => sendFigureEvent(h, 'close');
 

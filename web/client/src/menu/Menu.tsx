@@ -52,6 +52,7 @@ export function Menu({ items: source, place, onClose, onEnter, onLeft, onRight, 
   const field = useRef<HTMLInputElement>(null);
   const timer = useRef(0);
   const menuId = useId();
+  const active = current >= 0 ? `${menuId}-${current}` : undefined;
 
   useEffect(() => {
     if (Array.isArray(source)) return;
@@ -107,7 +108,7 @@ export function Menu({ items: source, place, onClose, onEnter, onLeft, onRight, 
   const openSubmenu = (index: number) => {
     const item = items![index]!;
     if (item.kind !== 'menu' || item.enabled === false || submenu?.index === index) return;
-    const box = ref.current!.querySelectorAll<HTMLElement>(':scope > [data-index]')[index]!.getBoundingClientRect();
+    const box = ref.current!.querySelectorAll<HTMLElement>('[data-index]')[index]!.getBoundingClientRect();
     const list = item.load?.() ?? item.items ?? call<{ items: MenuItem[] }>('menu.open', { id: item.id }).then((r) => toList(r.items));
     setSubmenu({ index, place: { x: box.right - 3, y: box.top - 5, xOther: box.left + 3 }, items: list });
   };
@@ -179,13 +180,13 @@ export function Menu({ items: source, place, onClose, onEnter, onLeft, onRight, 
 
   return createPortal(
     <>
-      <div className={`menu${isSearch ? ' has-search' : ''}`} role="menu" id={menuId} tabIndex={-1} ref={ref} aria-activedescendant={current >= 0 ? `${menuId}-${current}` : undefined} onKeyDown={onKeyDown} onPointerEnter={onEnter} onContextMenu={(e) => e.preventDefault()}>
+      <div className={`menu${isSearch ? ' has-search' : ''}`} {...(isSearch ? { role: 'dialog', 'aria-label': 'Menu' } : { role: 'menu', 'aria-activedescendant': active })} tabIndex={-1} ref={ref} onKeyDown={onKeyDown} onPointerEnter={onEnter} onContextMenu={(e) => e.preventDefault()}>
         {error && <div className="menu-note">{error}</div>}
         {!items && !error && <div className="menu-note"><span className="spinner" />Reading the menu…</div>}
         {isSearch && (
           <input
-            ref={field} type="search" role="combobox" aria-expanded aria-autocomplete="list" aria-controls={menuId} className="menu-search" placeholder="Search in this menu" aria-label="Search in this menu" spellCheck={false} value={search}
-            aria-activedescendant={current >= 0 ? `${menuId}-${current}` : undefined}
+            ref={field} type="search" aria-controls={menuId} className="menu-search" placeholder="Search in this menu" aria-label="Search in this menu" spellCheck={false} value={search}
+            aria-activedescendant={active}
             onChange={(e) => {
               setSearch(e.target.value);
               setCurrent(-1);
@@ -193,11 +194,15 @@ export function Menu({ items: source, place, onClose, onEnter, onLeft, onRight, 
             }}
           />
         )}
-        {items?.length === 0 && <div className="menu-note">{search ? 'Nothing found' : 'No action for this selection'}</div>}
-        {items?.map((item, i) => (
-          <MenuRow key={i} id={`${menuId}-${i}`} item={item} index={i} isCurrent={current === i || submenu?.index === i} onHover={() => hover(i)} onSelect={() => select(i)} onClose={onClose} />
-        ))}
-        {found && found.number > MAX_FOUND && <div className="menu-note" role="status">First {MAX_FOUND} of {found.number} results. Type more letters.</div>}
+        {items?.length === 0 && !search && <div className="menu-note">No action for this selection</div>}
+        <div className="menu-items" id={menuId} role={isSearch ? 'menu' : 'none'}>
+          {items?.map((item, i) => (
+            <MenuRow key={i} id={`${menuId}-${i}`} item={item} index={i} isCurrent={current === i || submenu?.index === i} onHover={() => hover(i)} onSelect={() => select(i)} onClose={onClose} />
+          ))}
+        </div>
+        {isSearch && <div className={found && (found.number === 0 || found.number > MAX_FOUND) ? 'menu-note' : 'only-read'} role="status">
+          {!found ? '' : found.number === 0 ? 'Nothing found' : found.number > MAX_FOUND ? `First ${MAX_FOUND} of ${found.number} results. Type more letters.` : `${found.number} results`}
+        </div>}
       </div>
       {submenu && (
         <Menu

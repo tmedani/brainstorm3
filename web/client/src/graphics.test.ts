@@ -3,12 +3,12 @@
 // Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
 // Authors: Takfarinas Medani, 2026
 
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import type { MatlabArray } from './api/decode';
 import type { Camera, DrawMessage } from './api/types';
 import { getProjection, panCamera, project, rollCamera, rotateCamera, zoomCamera } from './graphics/camera';
 import { getColorIndex, toRgba } from './graphics/colors';
-import { getPatchAlpha } from './graphics/canvas2d';
+import { getPatchAlpha, scanTriangle } from './graphics/canvas2d';
 import { getMesh } from './graphics/geometry';
 import { ClickCounter, getMatlabKey } from './graphics/keys';
 import { getBox, getScale } from './graphics/layout';
@@ -50,6 +50,7 @@ describe('patches and surfaces', () => {
     expect(getPatchAlpha(object, 'facealpha', 0, 2, 1)).toBe(0.8);
     expect(getPatchAlpha(object, 'edgealpha', 0, 1, 1)).toBe(1);
     expect(getPatchAlpha(object, 'facealpha', 0, 2, 3)).toBe(0.2);
+    expect(getPatchAlpha(get({ facealpha: 'interp', facevertexalphadata: array(3, new Float64Array([0.2, 0.4, 0.8])) }).object, 'facealpha', 0, 2, 3)).toBe(0.8);
   });
 
   test('the triangles are computed again only when it is necessary', () => {
@@ -185,4 +186,18 @@ test('keyboard: names of MATLAB, some keys stay with the browser', () => {
   expect(press('+', 'NumpadAdd')!.key).toBe('add');
   expect(press('F3', 'F3')!.key).toBe('f3');
   for (const key of ['Tab', 'F5', 'F11', 'F12']) expect(press(key, key)).toBeNull();
+});
+
+test('colors inside a triangle: between the values of the corners', () => {
+  const values = new Map<number, number>();
+  scanTriangle([[0, 0, 0], [10, 0, 1], [0, 10, 0]], 10, 10, (index, [v]) => values.set(index, v!));
+  // Pixel (4, 0): center at 4.5
+  expect(values.get(4)).toBeCloseTo(0.45);
+  expect(values.get(30)).toBeCloseTo(0.05);
+  expect(values.has(99)).toBe(false);
+  // Out of the picture, or without any surface
+  const count = vi.fn();
+  scanTriangle([[-20, 0, 0], [-10, 0, 0], [-10, 9, 0]], 10, 10, count);
+  scanTriangle([[0, 0, 0], [5, 5, 0], [9, 9, 0]], 10, 10, count);
+  expect(count).not.toHaveBeenCalled();
 });

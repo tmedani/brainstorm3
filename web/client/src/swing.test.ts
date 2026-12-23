@@ -28,6 +28,11 @@ test('names and units of the fields', () => {
   });
   // The text of a check box is its own label
   expect(get([['JCheckBox', 'High-pass:'], ['JTextField'], ['JLabel', 'Hz']])).toEqual({ fields: { 1: { name: 'High-pass', unit: 2 } }, labels: {} });
+  // Same name for the two values of a range, and the unit for both
+  expect(get([['JLabel', '<HTML>Time window:'], ['JTextField'], ['JLabel', ' - '], ['JTextField'], ['JLabel', '<HTML>ms'], ['JCheckBox', 'All file']])).toEqual({
+    fields: { 1: { name: 'Time window (start)', unit: 4 }, 3: { name: 'Time window (end)', unit: 4 } }, labels: { 0: 1 },
+  });
+  expect(get([['JLabel', 'Files:'], ['JList']])).toEqual({ fields: { 1: { name: 'Files' } }, labels: {} });
   // Two labels, two fields; one label, two fields
   expect(get([['JLabel', 'X'], ['JLabel', 'Y'], ['JSpinner'], ['JSpinner']])).toEqual({ fields: { 2: { name: 'X' }, 3: { name: 'Y' } }, labels: { 0: 2, 1: 3 } });
   expect(get([['JLabel', 'Time window:'], ['JTextField'], ['JTextField'], ['JLabel', 'ms']])).toEqual({ fields: { 1: { name: 'Time window' }, 2: { name: 'Time window', unit: 3 } }, labels: { 0: 1 } });

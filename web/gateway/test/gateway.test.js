@@ -637,9 +637,12 @@ test('the connection is lost, but MATLAB still works: the new one waits', async 
   assert.equal(old.exitCode, null);
   assert.equal(children.length, 1);
   // The user closes during the wait
+  matlab.options.oldDelay = 60000;
+  const nListeners = old.listenerCount('exit');
   const cancelled = matlab.start();
   await matlab.quit();
   await cancelled;
+  assert.equal(old.listenerCount('exit'), nListeners, 'No timer or listener stays');
   assert.equal(matlab.state, 'stopped');
   assert.equal(children.length, 1);
   // The old one stops: the new one starts

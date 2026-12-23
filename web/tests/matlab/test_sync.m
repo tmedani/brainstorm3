@@ -86,7 +86,66 @@ Check(isequal(GlobalData.DataBase.isProtocolLoaded, 0) && (length(GlobalData.Dat
 GlobalData.DataBase = db;
 db_save(1);
 Check(isempty(bst_web_sync('GetNotSaved')), 'everything is saved');
+
+% ===== DIFFERENT ELEMENTS CHANGED IN THE TWO WINDOWS =====
+GlobalData.Processes.Pipelines = [Pipeline('A', 'old'), Pipeline('B', 'old'), Pipeline('C', 'old'), Pipeline('D', 'old')];
+db_save(1);
+other = load(DbFile);
+other.Pipelines(strcmp({other.Pipelines.Name}, 'B')).Processes = 'new B';
+other.Pipelines(strcmp({other.Pipelines.Name}, 'D')) = [];
+Write(DbFile, other);
+GlobalData.Processes.Pipelines(strcmp({GlobalData.Processes.Pipelines.Name}, 'A')).Processes = 'new A';
+db_save(1);
+saved = load(DbFile);
+Check(isequal(sort({saved.Pipelines.Name}), {'A', 'B', 'C'}), 'A pipeline deleted in the other window, not changed here');
+[tmp, iSort] = sort({saved.Pipelines.Name});
+Check(isequal({saved.Pipelines(iSort).Processes}, {'new A', 'new B', 'old'}), 'One pipeline changed in each window');
+
+% ===== FILE THAT IS NOT WRITTEN =====
+% As after "Cancel" in bst_save.m: the old file is still there, only a pipeline is different
+BstMat = saved;
+BstMat.Pipelines(1).Processes = 'not written';
+bst_web_sync('Merged', BstMat);
+Check(isequal(bst_web_sync('GetNotSaved'), {'preferences'}), 'preferences not written');
+bst_web_sync('Merged', rmfield(saved, 'Preferences'));
+bst_web_sync('Merged', saved);
+Check(isempty(bst_web_sync('GetNotSaved')), 'preferences written');
+% Protocol: two saves in the same second
+iProtocol = GlobalData.DataBase.iProtocol;
+GlobalData.DataBase.isProtocolModified(iProtocol) = 1;
+db_save(1);
+ProtocolFile = bst_fullfile(GlobalData.DataBase.ProtocolInfo(iProtocol).STUDIES, 'protocol.mat');
+ProtocolMat = load(ProtocolFile);
+Check(bst_web_sync('Saved', iProtocol, ProtocolMat), 'protocol written');
+ProtocolMat.ProtocolStudies.AnalysisStudy.Name = 'not written';
+Check(~bst_web_sync('Saved', iProtocol, ProtocolMat), 'protocol not written');
+% File that is not complete
+sMat = load(ProtocolFile);
+ProtocolMat = rmfield(sMat, 'LastAccessDate');
+save(ProtocolFile, '-struct', 'ProtocolMat');
+Check(~bst_web_sync('Saved', iProtocol, sMat), 'incomplete file');
+db_save(1);
+Check(isempty(bst_web_sync('GetNotSaved')), 'protocol saved again');
+
+% ===== PROTOCOL THAT CANNOT BE WRITTEN ANYMORE =====
+% db_save.m keeps its list of files in brainstorm.mat: nothing is lost
+if isunix()
+    comment = GlobalData.DataBase.ProtocolStudies(iProtocol).AnalysisStudy.Name;
+    fileattrib(ProtocolFile, '-w');
+    GlobalData.DataBase.ProtocolStudies(iProtocol).AnalysisStudy.Name = 'Read-only';
+    db_save(1);
+    saved = load(DbFile);
+    fileattrib(ProtocolFile, '+w', 'u');
+    Check(saved.isProtocolLoaded(iProtocol) && strcmp(saved.ProtocolsListStudies(iProtocol).AnalysisStudy.Name, 'Read-only'), 'read-only protocol');
+    GlobalData.DataBase.ProtocolStudies(iProtocol).AnalysisStudy.Name = comment;
+    db_save(1);
+end
 disp('test_sync: OK');
+end
+
+
+function s = Pipeline(name, content)
+    s = struct('Name', name, 'Processes', content);
 end
 
 

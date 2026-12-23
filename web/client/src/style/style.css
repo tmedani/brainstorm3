@@ -375,6 +375,15 @@ a.button:hover {
   user-select: none;
 }
 
+/* Only for the screen readers */
+.only-read {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 .menu:focus-visible {
   outline: 0;
 }
@@ -2140,15 +2149,31 @@ input[type='range']::-moz-range-thumb {
     forced-color-adjust: none;
   }
 
-  .menu-check.is-checked,
-  input[type='range']::-webkit-slider-runnable-track,
-  input[type='range']::-webkit-slider-thumb {
+  .menu-check.is-checked {
     forced-color-adjust: none;
     background: Highlight;
   }
 
+  /* A line, and a button with a border on it */
+  input[type='range']::-webkit-slider-runnable-track {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
   input[type='range']::-moz-range-track {
     forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  input[type='range']::-webkit-slider-thumb {
+    forced-color-adjust: none;
+    border: 2px solid CanvasText;
+    background: Highlight;
+  }
+
+  input[type='range']::-moz-range-thumb {
+    forced-color-adjust: none;
+    border: 2px solid CanvasText;
     background: Highlight;
   }
 

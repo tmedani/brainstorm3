@@ -62,10 +62,26 @@ function s = State()
         sState('files')     = containers.Map('KeyType', 'char', 'ValueType', 'any');
         sState('content')   = containers.Map('KeyType', 'char', 'ValueType', 'any');
         sState('later')     = containers.Map('KeyType', 'char', 'ValueType', 'any');
+        sState('dates')     = containers.Map('KeyType', 'char', 'ValueType', 'any');
         sState('base')      = [];
         sState('isDbSaved') = true;
     end
     s = sState;
+end
+
+% The file contains all these values: false if it was not written, or not completely
+function isSame = IsSameFile(fileName, sMat)
+    isSame = false;
+    try
+        saved = load(fileName);
+        for name = fieldnames(sMat)'
+            if ~isfield(saved, name{1}) || ~isequaln(saved.(name{1}), sMat.(name{1}))
+                return;
+            end
+        end
+        isSame = true;
+    catch
+    end
 end
 
 % Date and size of a file, [] if it does not exist
@@ -143,7 +159,13 @@ function isSaved = Saved(iProtocol, ProtocolMat) %#ok<DEFNU>
     catch
         sMat = [];
     end
-    isSaved = isfield(sMat, 'LastAccessUserDir') && isequal(sMat.LastAccessDate, ProtocolMat.LastAccessDate);
+    isSaved = all(isfield(sMat, {'LastAccessDate', 'LastAccessUserDir'})) && isequal(sMat.LastAccessDate, ProtocolMat.LastAccessDate);
+    % This date has no milliseconds: two saves in the same second have the same one
+    dates = s('dates');
+    if isSaved && dates.isKey(fileName) && isequal(dates(fileName), ProtocolMat.LastAccessDate)
+        isSaved = IsSameFile(fileName, ProtocolMat);
+    end
+    dates(fileName) = ProtocolMat.LastAccessDate; %#ok<NASGU>
     % A folder that is not available now can come back with the same file: this is not another Brainstorm
     sign = GetSignature(fileName);
     if ~isempty(sign)
@@ -288,13 +310,18 @@ function BstMat = Merge(BstMat) %#ok<DEFNU>
     for name = {'Colormaps', 'ChannelMontages', 'Pipelines', 'Searches', 'CloneLock'}
         BstMat = KeepOther(BstMat, base, other, name{1});
     end
-    % Lists changed in the two windows: add the new elements of the other one
+    % Changed in the two windows: compare each element
+    if all(cellfun(@(c)isfield(c, 'Colormaps') && isstruct(c.Colormaps), {BstMat, base, other}))
+        for name = fieldnames(other.Colormaps)'
+            BstMat.Colormaps = KeepOther(BstMat.Colormaps, base.Colormaps, other.Colormaps, name{1});
+        end
+    end
     if isstruct(BstMat.ChannelMontages) && isfield(other, 'ChannelMontages') && isfield(base, 'ChannelMontages')
-        BstMat.ChannelMontages.Montages = AddOther(BstMat.ChannelMontages.Montages, base.ChannelMontages.Montages, other.ChannelMontages.Montages);
+        BstMat.ChannelMontages.Montages = MergeLists(BstMat.ChannelMontages.Montages, base.ChannelMontages.Montages, other.ChannelMontages.Montages);
     end
     for name = {'Pipelines', 'Searches'}
         if isfield(other, name{1}) && isfield(base, name{1})
-            BstMat.(name{1}) = AddOther(BstMat.(name{1}), base.(name{1}), other.(name{1}));
+            BstMat.(name{1}) = MergeLists(BstMat.(name{1}), base.(name{1}), other.(name{1}));
         end
     end
     old = BstMat.Preferences;
@@ -342,20 +369,34 @@ function list = AddItem(list, item)
     end
 end
 
-% Montages, pipelines or searches created in the other window. The ones that were deleted here are not added again.
-function mine = AddOther(mine, base, other)
-    getNames = @(list)cellfun(@char, {list.Name}, 'UniformOutput', 0);
-    known = {};
-    for list = {mine, base}
-        if isstruct(list{1}) && isfield(list{1}, 'Name')
-            known = [known, getNames(list{1})]; %#ok<AGROW>
+% Montages, pipelines or searches that were created, changed or deleted in the other window.
+% If the same element was changed in the two windows, the one of this window stays.
+function mine = MergeLists(mine, base, other)
+    [mineNames, baseNames, otherNames] = deal(GetNames(mine), GetNames(base), GetNames(other));
+    isRemoved = false(1, length(mine));
+    for i = 1:length(mineNames)
+        iBase  = find(strcmp(baseNames,  mineNames{i}));
+        iOther = find(strcmp(otherNames, mineNames{i}));
+        % Changed here, or created here, or the name is not enough to find it
+        if (length(iBase) ~= 1) || (length(iOther) > 1) || ~isequaln(mine(i), struct_fix(mine(i), base(iBase)))
+            continue;
+        elseif isempty(iOther)
+            isRemoved(i) = true;
+        else
+            mine(i) = struct_fix(mine(i), other(iOther));
         end
     end
-    if ~isstruct(other) || ~isfield(other, 'Name')
-        return;
-    end
-    for i = find(~ismember(getNames(other), known))
+    mine(isRemoved) = [];
+    % New ones. The ones that were deleted here are not added again
+    for i = find(~ismember(otherNames, [mineNames, baseNames]))
         mine = AddItem(mine, other(i));
+    end
+end
+
+function names = GetNames(list)
+    names = {};
+    if isstruct(list) && isfield(list, 'Name')
+        names = cellfun(@char, {list.Name}, 'UniformOutput', 0);
     end
 end
 
@@ -371,12 +412,7 @@ function Merged(BstMat) %#ok<DEFNU>
     s = State();
     files  = s('files');
     DbFile = bst_get('BrainstormDbFile');
-    try
-        sMat = load(DbFile, 'Preferences', 'Searches');
-    catch
-        sMat = [];
-    end
-    s('isDbSaved') = isfield(sMat, 'Searches') && isequaln(sMat.Preferences, BstMat.Preferences);
+    s('isDbSaved') = IsSameFile(DbFile, BstMat);
     if s('isDbSaved')
         s('base') = BstMat;
     end

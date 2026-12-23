@@ -36,13 +36,13 @@ For users and developers without knowledge of computer safety. State: 2026-12-23
 ## Safety of your data
 | Danger | Protection | State |
 |---|---|---|
-| Quit with unsaved events or channels | Brainstorm asks: save, do not save, or cancel. If no page is open, it **saves** the changes | Automatic test with the real MATLAB: cancel, then save |
-| The program between the page and MATLAB stops | MATLAB saves the events, the channels and the list of files, then it stops | Automatic test with the real MATLAB |
-| MATLAB stops suddenly | The list of files is saved after 30 seconds without work. **The changes in a figure that you did not save (events, bad channels) are lost** | Automatic test |
-| The disk is full, or the file cannot be written | A message is displayed and Brainstorm tries again after some minutes. When you quit, it asks before it closes without saving | Automatic test with a file that cannot be written. **Not protected:** Brainstorm writes over the old file (as the desktop version). If the disk becomes full or the computer stops at this moment, this file can be damaged: use your copy |
+| Quit with unsaved events or channels | Brainstorm asks: save, do not save, or cancel. If no page is open, it saves the changes without a question. If the disk cannot be written, they can be lost | Automatic test with the real MATLAB: cancel, then save |
+| The program between the page and MATLAB stops | MATLAB tries to save the events, the channels and the list of files, then it stops. If the disk cannot be written, they can be lost | Automatic test with the real MATLAB |
+| MATLAB stops suddenly | Brainstorm tries to save the list of files after 30 seconds without work. **The changes in a figure that you did not save (events, bad channels) are lost** | Automatic test |
+| The disk is full, or the file cannot be written | A message is displayed and Brainstorm tries again after some minutes. When you quit, it asks before it closes without saving | Automatic test with a file that cannot be written. Some problems of the disk are perhaps not detected. **Not protected:** Brainstorm writes over the old file (as the desktop version). If the disk becomes full or the computer stops at this moment, this file can be damaged: use your copy |
 | You close the tab | Brainstorm continues for some minutes, then saves and stops, if the disk can be written. You can open the page again | Automatic test |
 | Two tabs open | Both show the same session, the changes appear in both | Automatic test |
-| The same database is open in two windows (desktop and web, or web and web) | The web version asks before the start. Before it saves, it compares the date of the file. If another window saved the protocol, it asks: reload, replace, or later. "Reload" reads the files on the disk again: the files of both windows are there, but changes of names or of other information in the list can be lost. In the preferences, new protocols, montages, pipelines and searches of both windows are kept; if both changed the same one, only one version stays | Automatic test with two web sessions. **Not protected:** two windows that save at the same moment, and the desktop version, which replaces the file without a question |
+| The same database is open in two windows (desktop and web, or web and web) | The web version asks before the start. Before it saves, it compares the date of the file. If another window saved the protocol, it asks: reload, replace, or later. "Reload" reads the files on the disk again: the files of both windows are there, but changes of names or of other information in the list can be lost. In the preferences, new protocols, montages, pipelines and searches of both windows are kept; if both changed the same one, only the version of the window that saves last stays | Automatic test with two web sessions. **Not protected:** two windows that save at the same moment, and the desktop version, which replaces the file without a question |
 
 ## What is not protected
 - A program that already runs under your own account. It can read your files without Brainstorm.
@@ -54,10 +54,10 @@ For users and developers without knowledge of computer safety. State: 2026-12-23
 - Brainstorm itself can contact its web site as before (updates, plugins). The first build of the page downloads packages from npm.
 
 ## Decision still open
-Two windows on the same database: the web version reduces the danger, it does not remove it. If the desktop version saves last, its list of files replaces the list of the web version. The recordings and results stay on the disk: right-click on the protocol > Reload finds them again. A complete protection needs a lock of the database that the desktop version respects too. This changes the desktop version: the Brainstorm team must decide.
+Two windows on the same database: the web version reduces the danger, it does not remove it. If the desktop version saves last, its list of files replaces the list of the web version. The recordings and results stay on the disk: right-click on the protocol > Reload finds them again, if these files are not damaged. A complete protection needs a lock of the database that the desktop version respects too. This changes the desktop version: the Brainstorm team must decide.
 
 ## If you think that somebody used your session
-1. Quit Brainstorm. If it asks a question or waits for a computation, the key still works until the end: to be faster, stop its Node.js program (Ctrl+C two times in its window). The old key does not work anymore when this program is stopped.
+1. Quit Brainstorm. If it asks a question or waits for a computation, the key still works until the end: to be faster, stop the program `node` of Brainstorm with the task manager of your computer (or press Ctrl+C two times in the window where it was started). The old key does not work anymore when this program is stopped.
 2. Start again: there is a new key.
 3. Look at the modification dates in your database, and restore your backup if necessary.
 4. Tell the developers what happened, without the address of the page.

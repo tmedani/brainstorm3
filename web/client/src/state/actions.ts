@@ -141,7 +141,11 @@ async function openSession(): Promise<void> {
   opening = mine;
   try {
     const info = await call<SessionInfo>('session.info');
-    if (!(await refreshTree())) throw new Error('The database explorer was not read.');
+    // MATLAB started again during this time: another reading is in progress
+    if (mine !== generation) return;
+    const isRead = await refreshTree();
+    if (mine !== generation) return;
+    if (!isRead) throw new Error('The database explorer was not read.');
     await readDrawings();
     if (mine !== generation) return;
     // The page is displayed only when it is complete

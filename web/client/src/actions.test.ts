@@ -12,7 +12,7 @@ vi.mock('./api/connection', () => api);
 
 import { countActions, findNext, searchItems } from './menu/keyboard';
 import { refreshTree, start, stopMatlab } from './state/actions';
-import { forgetDrawings, graphics, readDrawings, receiveDrawing, sendFigureEvent } from './state/drawing';
+import { forgetDrawings, getFigureVersion, graphics, readDrawings, receiveDrawing, sendFigureEvent } from './state/drawing';
 import { isWaiting } from './state/input';
 import { getState, setState, useStore } from './state/store';
 import { components, sendEvent } from './swing/components';
@@ -119,6 +119,38 @@ test('MATLAB starts again before the end of the reading: the old answers are ign
   await vi.waitFor(() => expect(getState().info).not.toBeNull());
   receiveDrawing(figure(3, 2));
   expect(getState().figures).toEqual([2, 3]);
+});
+
+test('MATLAB starts again during the first request: the old reading does not continue', async () => {
+  const send = await startPage();
+  const infos: ((info: object) => void)[] = [];
+  const drawings: ((message: DrawMessage) => void)[] = [];
+  api.call.mockImplementation((command: string) => {
+    if (command === 'tree.get') return Promise.resolve(answer(context));
+    return new Promise<unknown>((resolve) => (command === 'draw.get' ? drawings : infos).push(resolve as (value: object) => void));
+  });
+  const state = (name: string) => send({ event: 'state', state: name, reason: '', log: '' } as ServerEvent);
+  state('ready');
+  state('starting');
+  state('ready');
+  await vi.waitFor(() => expect(infos.length).toBe(2));
+  infos[1]!({ name: 'new' });
+  await vi.waitFor(() => expect(drawings.length).toBe(1));
+  infos[0]!({ name: 'old' });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(drawings.length).toBe(1);
+  drawings[0]!(noDrawing);
+  await vi.waitFor(() => expect(getState().info).toEqual({ name: 'new' }));
+});
+
+test('the view is drawn again when MATLAB finished the movement', async () => {
+  await readDrawings();
+  let finish: () => void = () => {};
+  api.call.mockImplementation(() => new Promise<void>((resolve) => (finish = resolve)));
+  sendFigureEvent(7, 'camera', {}, 'camera');
+  const before = getFigureVersion(7);
+  finish();
+  await vi.waitFor(() => expect(getFigureVersion(7)).toBe(before + 1));
 });
 
 test('the connection comes back, but the first reading fails: try again', async () => {

@@ -38,16 +38,21 @@ export function isSameSecret(a, b) {
 
 const isRunning = (child) => child !== null && child.exitCode === null && child.signalCode === null;
 
-/** @returns {Promise<boolean>} False if the process is still running after this delay */
-function waitExit(child, delay) {
+/**
+ * @param {AbortSignal} signal Stops waiting
+ * @returns {Promise<boolean>} False if the process is still running after this delay
+ */
+function waitExit(child, delay, signal) {
   return new Promise((resolve) => {
     const finish = () => {
       clearTimeout(timer);
       child.off('exit', finish);
+      signal.removeEventListener('abort', finish);
       resolve(!isRunning(child));
     };
     const timer = setTimeout(finish, delay);
     child.once('exit', finish);
+    signal.addEventListener('abort', finish);
   });
 }
 
@@ -82,6 +87,7 @@ export class Matlab extends EventEmitter {
     this.socket = null;
     this.child = null;
     this.oldChild = null;
+    this.waiting = null;
     this.nStarts = 0;
     this.killTimer = null;
     this.lastEnd = 0;
@@ -151,7 +157,8 @@ export class Matlab extends EventEmitter {
   async #waitOldChild(iStart) {
     this.reason = 'The previous MATLAB saves your work and stops. This can take one minute.';
     this.#setState('starting');
-    const isStopped = await waitExit(this.oldChild, this.options.oldDelay ?? OLD_DELAY);
+    this.waiting = new AbortController();
+    const isStopped = await waitExit(this.oldChild, this.options.oldDelay ?? OLD_DELAY, this.waiting.signal);
     // The user closed Brainstorm during this time
     if (this.state !== 'starting' || this.nStarts !== iStart) return false;
     if (isStopped) {
@@ -323,6 +330,7 @@ export class Matlab extends EventEmitter {
     this.current = null;
     this.queue = [];
     this.#setState(isQuit ? 'stopped' : 'failed');
+    this.waiting?.abort();
     for (const request of requests) request.reject(new MatlabError(reason, 'BstWeb:Stopped'));
     this.emit('stopped');
   }
