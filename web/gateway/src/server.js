@@ -5,7 +5,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, readdir, stat } from 'node:fs/promises';
+import { mkdir, readdir, realpath, stat } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -169,8 +169,9 @@ export function createServer({ matlab, key, commands, pageDir, onQuit, maxPendin
     }
     const file = path.resolve(root, '.' + (name === '/' ? '/index.html' : name));
     if (!file.startsWith(root + path.sep) || name.includes('\0')) throw new HttpError(404, 'File not found.');
-    const info = await stat(file).catch(() => null);
-    if (!info?.isFile()) throw new HttpError(404, 'File not found.');
+    // A link could give a file of another folder
+    const [info, realRoot, realFile] = await Promise.all([stat(file), realpath(root), realpath(file)]).catch(() => []);
+    if (!info?.isFile() || !realFile.startsWith(realRoot + path.sep)) throw new HttpError(404, 'File not found.');
     const isVersioned = name.startsWith('/assets/');
     res.writeHead(200, {
       'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream',

@@ -79,6 +79,13 @@ methods
             n = builtin('size', this, varargin{:});
         end
     end
+    % Compared with the previous list in panel_stat.m
+    function str = toString(this)
+        str = ['[', strjoin(cellfun(@GetText, this.Values, 'UniformOutput', 0), ', '), ']'];
+    end
+    function str = char(this)
+        str = this.toString();
+    end
     function item = getElementAt(this, i)
         item = this.Values{i + 1};
     end
@@ -89,4 +96,12 @@ methods
         item = this.Values{i + 1};
     end
 end
+end
+
+function str = GetText(item)
+    if isobject(item)
+        str = char(item.toString());
+    else
+        str = char(string(item));
+    end
 end

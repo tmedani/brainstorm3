@@ -6,17 +6,28 @@
 import { readFileSync } from 'node:fs';
 import os from 'node:os';
 
-const toHex = (port) => port.toString(16).toUpperCase().padStart(4, '0');
+/** Address as in the lists of Linux: 127.0.0.1 port 8080 => 0100007F:1F90 */
+function toHex(address, port) {
+  const bytes = address.replace(/^::ffff:/i, '').split('.').reverse();
+  return `${bytes.map((n) => Number(n).toString(16).padStart(2, '0')).join('')}:${port.toString(16).padStart(4, '0')}`.toUpperCase();
+}
+
+/** Same address in the list of the IPv6 connections (::ffff:127.0.0.1) */
+const IPV6 = '0000000000000000FFFF0000';
 
 /**
  * Linux: list of the connections, with the number of the user who opened them.
- * @returns {number | null} User of the connection from clientPort to serverPort. Null: not in the list
+ * @param {string} table
+ * @param {{address: string, port: number}} client
+ * @param {{address: string, port: number}} server
+ * @returns {number | null} User of the connection from client to server. Null: not in the list
  */
-export function findOwner(table, clientPort, serverPort) {
+export function findOwner(table, client, server) {
+  const isSame = (text, { address, port }) => text === toHex(address, port) || text === IPV6 + toHex(address, port);
   for (const line of table.split('\n').slice(1)) {
     // Number, local address, remote address, state, queues, timer, retransmissions, user
     const [, local, remote, , , , , uid] = line.trim().split(/\s+/);
-    if (uid !== undefined && local.endsWith(`:${toHex(clientPort)}`) && remote.endsWith(`:${toHex(serverPort)}`)) return Number(uid);
+    if (uid !== undefined && isSame(local, client) && isSame(remote, server)) return Number(uid);
   }
   return null;
 }
@@ -47,7 +58,7 @@ export function isSameUser(socket, getUser = () => process.getuid?.()) {
   const tables = readTables();
   if (tables.length === 0) return true;
   for (const table of tables) {
-    const owner = findOwner(table, socket.remotePort, socket.localPort);
+    const owner = findOwner(table, { address: socket.remoteAddress ?? '', port: socket.remotePort ?? 0 }, { address: socket.localAddress ?? '', port: socket.localPort ?? 0 });
     // root: port forwarding of some programs
     if (owner !== null) return owner === user || owner === 0;
   }

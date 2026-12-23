@@ -25,7 +25,7 @@ export function fakeMatlab(commands = {}) {
         await wait(fake.saveTime ?? 0);
         fake.running--;
         fake.saves++;
-        fake.send({ event: 'saved' });
+        fake.send({ event: 'saved', isOk: fake.isSaveOk ?? true });
       }
       else if (message.command === 'quit') {
         // Read only after the current command, as in bst_web.m

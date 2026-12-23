@@ -72,6 +72,13 @@ function Start(BrainstormHomeDir, BrainstormDbDir, TemplateName)
     Loop();
     while ~CloseBrainstorm()
         Loop();
+        % Without connection, nobody can solve the problem: save what is possible, and stop
+        if isempty(Connection())
+            if ~CloseBrainstorm()
+                SaveDatabase();
+            end
+            break;
+        end
     end
     % Reset: the next start is a first start
     DbFile = ResetFile();
@@ -103,8 +110,9 @@ end
 % OUTPUT: isClosed : False if the user canceled, or if an error stopped the closing before the end
 function isClosed = CloseBrainstorm()
     IsQuitting(0);
+    IsClosing(1);
     try
-        isClosed = ~bst_web_sync('Solve', 1) && (bst_exit() ~= -1);
+        isClosed = ~bst_web_sync('Solve', 1) && ConfirmSave() && (bst_exit() ~= -1);
     catch ME
         disp(getReport(ME, 'extended', 'hyperlinks', 'off'));
         % Too late to continue: save at least the database
@@ -115,11 +123,48 @@ function isClosed = CloseBrainstorm()
             Error('Quit', ['Brainstorm could not be closed: ' CleanMessage(ME.message)], '');
         end
     end
+    IsClosing(0);
     if ~isClosed
         ResetFile([]);
         Send('open', struct());
         SendChanges();
     end
+end
+
+
+% True while Brainstorm closes: without any page and without gateway, the questions have a default answer
+function isClosing = IsClosing(newValue)
+    persistent isSave;
+    if (nargin >= 1)
+        isSave = newValue;
+    end
+    isClosing = isequal(isSave, 1);
+end
+
+
+%% ===== SAVE DATABASE =====
+% db_save.m does not return the errors: disk full, folder that is not available anymore...
+% OUTPUT: errMsg : Empty if all the lists of files are on the disk
+function errMsg = SaveDatabase()
+    errMsg = '';
+    try
+        db_save(1);
+        names = bst_web_sync('GetNotSaved');
+    catch ME
+        disp(getReport(ME, 'extended', 'hyperlinks', 'off'));
+        names = {'preferences'};
+    end
+    if ~isempty(names)
+        errMsg = ['The database could not be saved: ' strjoin(names, ', ') '.' 10 'Check the free space on the disk, and the permissions of the folder of the database.'];
+    end
+end
+
+% Before closing: the user can correct the problem first
+function isOk = ConfirmSave()
+    errMsg = SaveDatabase();
+    isOk = isempty(errMsg) || isequal('Close', java_dialog('question', ...
+        [errMsg 10 10 'If you close Brainstorm now, the last changes of the list of files are lost. The files are still in the folder: ' ...
+        'right-click on the protocol > Reload displays them again.'], 'Database not saved', [], {'Cancel', 'Close'}, 'Close'));
 end
 
 
@@ -242,6 +287,8 @@ function sMsg = Read()
             end
             tLast = tic;
         elseif (toc(tLast) > MAX_WAIT)
+            Connection([]);
+            delete(t);
             error('BstWeb:NoGateway', 'The gateway does not answer.');
         else
             pause(0.002);
@@ -253,6 +300,7 @@ end
 %% ===== LOOP =====
 function Loop()
     global GlobalData;
+    lastError = '';
     while ~IsQuitting()
         try
             sMsg = Read();
@@ -267,9 +315,10 @@ function Loop()
                 % Late answer to a question that does not exist anymore: ignore
             case 'save'
                 % Nothing to do since 30 seconds. db_save.m saves only every 10 minutes: the changes are lost if MATLAB is stopped.
+                errMsg = '';
                 try
                     if any(GlobalData.DataBase.isProtocolModified)
-                        db_save(1);
+                        errMsg = SaveDatabase();
                     end
                     % Protocols saved by another Brainstorm
                     bst_web_sync('Solve', 0);
@@ -277,7 +326,12 @@ function Loop()
                 catch ME
                     disp(getReport(ME, 'extended', 'hyperlinks', 'off'));
                 end
-                Send('saved', struct());
+                % The gateway asks again later. Only one message for the same problem
+                if ~isempty(errMsg) && ~isequal(errMsg, lastError)
+                    Error('Database', errMsg, '');
+                end
+                lastError = errMsg;
+                Send('saved', struct('isOk', isempty(errMsg)));
             otherwise
                 Execute(sMsg);
         end
@@ -432,6 +486,14 @@ function answer = Ask(sQuestion)
     % No browser (tests): same as when the user closes the question
     if isempty(Connection())
         answer = [];
+        % The gateway stopped: the work of the user is saved
+        if IsClosing()
+            if isfield(sQuestion, 'noAnswer')
+                answer = sQuestion.noAnswer;
+            elseif isfield(sQuestion, 'default')
+                answer = sQuestion.default;
+            end
+        end
         return;
     end
     if IsQuitting()

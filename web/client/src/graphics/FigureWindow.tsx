@@ -70,6 +70,7 @@ export function FigureWindow({ h, isHidden }: { h: number; isHidden: boolean }) 
 }
 
 interface Drag {
+  pointerId: number;
   /** Position of the mouse, in the figure */
   x: number;
   y: number;
@@ -161,7 +162,17 @@ function FigureContent({ figure, version, isHidden }: { figure: GraphicObject; v
       timer = window.setTimeout(send, last === '' ? 0 : 120);
     });
     observer.observe(element);
+    // Two pages with different sizes: MATLAB uses the size of the page in front
+    const onFocus = () => {
+      const current = graphics.get(h);
+      if (!current) return;
+      const size = getFigureSize(current);
+      if (Math.abs(element.clientWidth - size.width) > 1 || Math.abs(element.clientHeight - size.height) > 1) last = '';
+      send();
+    };
+    addEventListener('focus', onFocus);
     return () => {
+      removeEventListener('focus', onFocus);
       observer.disconnect();
       clearTimeout(timer);
     };
@@ -195,7 +206,7 @@ function FigureContent({ figure, version, isHidden }: { figure: GraphicObject; v
 
   const counter = useRef(new ClickCounter());
   const onPointerDown = (e: PointerEvent) => {
-    if (e.target !== canvas.current || (drag.current && drag.current.button !== e.button)) return;
+    if (e.target !== canvas.current || drag.current) return;
     box.current!.focus({ preventScroll: true });
     e.currentTarget.setPointerCapture(e.pointerId);
     const point = getPoint(e);
@@ -206,7 +217,7 @@ function FigureContent({ figure, version, isHidden }: { figure: GraphicObject; v
     // Middle button or Shift: move the view, same as in figure_3d.m
     const isPan = (e.button === 1 || (isPlain && e.shiftKey)) && mode !== 'matlab';
     const move = !axes?.axes?.is3D || !mode || mode === 'matlab' || clicks > 1 ? null : isPan ? 'pan' : isPlain && mode !== 'none' ? mode : null;
-    drag.current = { ...point, startX: point.x, startY: point.y, button: e.button, axes, move, isMoved: false };
+    drag.current = { ...point, pointerId: e.pointerId, startX: point.x, startY: point.y, button: e.button, axes, move, isMoved: false };
     let object = h;
     if (axes?.axes) {
       const view = getAxesView(graphics, axes, height, null);
@@ -217,7 +228,7 @@ function FigureContent({ figure, version, isHidden }: { figure: GraphicObject; v
 
   const onPointerMove = (e: PointerEvent) => {
     const d = drag.current;
-    if (!d) return;
+    if (!d || d.pointerId !== e.pointerId) return;
     const point = getPoint(e);
     const dx = point.x - d.x;
     const dy = point.y - d.y;
@@ -250,15 +261,23 @@ function FigureContent({ figure, version, isHidden }: { figure: GraphicObject; v
 
   const onPointerUp = (e: PointerEvent) => {
     const d = drag.current;
-    if (!d || d.button !== e.button) return;
+    if (!d || d.pointerId !== e.pointerId || d.button !== e.button) return;
+    finishDrag(d, getPoint(e), getModifierNames(e));
+  };
+  /** The system took the mouse or the finger (change of window, zoom...): same as when the button is released at the last position */
+  const onPointerLost = (e: PointerEvent) => {
+    const d = drag.current;
+    if (d && d.pointerId === e.pointerId) finishDrag(d, d, []);
+  };
+  const finishDrag = (d: Drag, position: { x: number; y: number }, modifiers: string[]) => {
     drag.current = null;
-    const point = toMatlab(getPoint(e));
+    const point = toMatlab(position);
     if (d.move && d.isMoved && d.axes) {
       // The view was moved by the page: MATLAB only needs to know that the mouse moved
       sendCamera(d.axes);
-      sendFigureEvent(h, 'move', { ...toMatlab({ x: d.startX, y: d.startY }), modifiers: getModifierNames(e) });
+      sendFigureEvent(h, 'move', { ...toMatlab({ x: d.startX, y: d.startY }), modifiers });
     }
-    sendFigureEvent(h, 'up', { ...point, button: d.button + 1, modifiers: getModifierNames(e) });
+    sendFigureEvent(h, 'up', { ...point, button: d.button + 1, modifiers });
   };
 
   const wheel = useRef(0);
@@ -292,7 +311,7 @@ function FigureContent({ figure, version, isHidden }: { figure: GraphicObject; v
     <div
       ref={box} className="figure-content" tabIndex={0} style={{ background: getBackground(graphics, figure, plotTheme), cursor: pointer, visibility: isPlaced ? undefined : 'hidden' }}
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onWheel={onWheel}
-      onPointerCancel={onPointerUp}
+      onPointerCancel={onPointerLost} onLostPointerCapture={onPointerLost}
       onContextMenu={(e) => e.preventDefault()}
       onMouseDown={(e) => e.button === 1 && e.preventDefault()}
       onKeyUp={(e) => sendKey(figure, e, 'keyup')}

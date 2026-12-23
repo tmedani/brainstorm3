@@ -13,7 +13,7 @@ import { sendInput } from '../state/input';
 import { hasIcon, Icon } from '../text/Icon';
 import { Text } from '../text/Label';
 import { plainLines, plainText } from '../text/parse_label';
-import { countActions, findNext, isActive, searchItems } from './keyboard';
+import { countActions, findNext, isActive, MAX_FOUND, searchItems } from './keyboard';
 
 export interface Place {
   x: number;
@@ -26,6 +26,8 @@ interface MenuProps {
   items: MenuItem[] | Promise<MenuItem[]>;
   place: Place;
   onClose: () => void;
+  /** Submenu: the mouse is over it */
+  onEnter?: () => void;
   /** Left arrow in a submenu, or in the menu bar */
   onLeft?: () => void;
   onRight?: () => void;
@@ -36,11 +38,12 @@ interface MenuProps {
 const MANY_ACTIONS = 60;
 
 /** Popup menu: same items as in the desktop version, they are described by MATLAB. */
-export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu = false }: MenuProps) {
+export function Menu({ items: source, place, onClose, onEnter, onLeft, onRight, isSubmenu = false }: MenuProps) {
   const [allItems, setItems] = useState<MenuItem[] | null>(Array.isArray(source) ? source : null);
   const [search, setSearch] = useState('');
   const isSearch = useMemo(() => !isSubmenu && allItems !== null && countActions(allItems) > MANY_ACTIONS, [allItems, isSubmenu]);
-  const items = useMemo(() => (allItems && search.trim() ? searchItems(allItems, search) : allItems), [allItems, search]);
+  const found = useMemo(() => (allItems && search.trim() ? searchItems(allItems, search) : null), [allItems, search]);
+  const items = found?.items ?? allItems;
   const [error, setError] = useState('');
   const [current, setCurrent] = useState(-1);
   const [submenu, setSubmenu] = useState<{ index: number; place: Place; items: MenuItem[] | Promise<MenuItem[]> } | null>(null);
@@ -67,7 +70,7 @@ export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu
     if (y + height > innerHeight - 4) y = Math.max(4, innerHeight - height - 4);
     element.style.left = `${x}px`;
     element.style.top = `${y}px`;
-  }, [place, allItems, error]);
+  }, [place, items, error]);
 
   // When the menu is closed: the keyboard returns to the control that opened it
   useEffect(() => {
@@ -127,7 +130,8 @@ export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu
     timer.current = window.setTimeout(() => {
       if (items![index]?.kind === 'menu') openSubmenu(index);
       else setSubmenu(null);
-    }, 120);
+      // The mouse goes over other items on its way to the submenu
+    }, submenu ? 300 : 120);
   };
 
   const move = (step: 1 | -1) => {
@@ -152,7 +156,13 @@ export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu
       case 'ArrowLeft': onLeft?.(); break;
       case 'Enter':
       case ' ': if (current >= 0) select(current); else if (search && items) select(items.findIndex(isActive)); break;
-      case 'Escape': if (isSubmenu) onLeft?.(); else onClose(); break;
+      case 'Escape':
+        if (isSubmenu) onLeft?.();
+        else if (search) {
+          setSearch('');
+          setCurrent(-1);
+        } else onClose();
+        break;
       case 'Tab': onClose(); break;
       default: {
         // First letter of an item
@@ -168,7 +178,7 @@ export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu
 
   return createPortal(
     <>
-      <div className={`menu${isSearch ? ' has-search' : ''}`} role="menu" tabIndex={-1} ref={ref} aria-activedescendant={current >= 0 ? `${menuId}-${current}` : undefined} onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()}>
+      <div className={`menu${isSearch ? ' has-search' : ''}`} role="menu" tabIndex={-1} ref={ref} aria-activedescendant={current >= 0 ? `${menuId}-${current}` : undefined} onKeyDown={onKeyDown} onPointerEnter={onEnter} onContextMenu={(e) => e.preventDefault()}>
         {error && <div className="menu-note">{error}</div>}
         {!items && !error && <div className="menu-note"><span className="spinner" />Reading the menu…</div>}
         {isSearch && (
@@ -186,6 +196,7 @@ export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu
         {items?.map((item, i) => (
           <MenuRow key={i} id={`${menuId}-${i}`} item={item} index={i} isCurrent={current === i || submenu?.index === i} onHover={() => hover(i)} onSelect={() => select(i)} onClose={onClose} />
         ))}
+        {found && found.number > MAX_FOUND && <div className="menu-note" role="status">First {MAX_FOUND} of {found.number} results. Type more letters.</div>}
       </div>
       {submenu && (
         <Menu
@@ -193,6 +204,10 @@ export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu
           items={submenu.items}
           place={submenu.place}
           onClose={onClose}
+          onEnter={() => {
+            clearTimeout(timer.current);
+            onEnter?.();
+          }}
           onLeft={() => {
             setSubmenu(null);
             focusMenu();

@@ -12,13 +12,14 @@ export const isActive = (item: MenuItem) => item.kind !== 'separator' && item.en
 /** Number of actions of a menu, with its submenus. */
 export const countActions = (items: MenuItem[]): number => items.reduce((n, item) => n + (item.kind === 'separator' ? 0 : item.items ? countActions(item.items) : 1), 0);
 
-const MAX_FOUND = 60;
+/** More results than this: only the first ones are displayed */
+export const MAX_FOUND = 60;
 /**
  * Actions of a menu and of its submenus that contain all the words of a text, the ones that can be used first.
  *
- * @returns Same items; the path of the submenus is in the shortcut
+ * @returns Same items; the path of the submenus is in the shortcut. number: how many before the limit
  */
-export function searchItems(items: MenuItem[], text: string): MenuItem[] {
+export function searchItems(items: MenuItem[], text: string): { items: MenuItem[]; number: number } {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   const found: MenuItem[] = [];
   const visit = (list: MenuItem[], path: string[], isEnabled: boolean) => {
@@ -35,7 +36,7 @@ export function searchItems(items: MenuItem[], text: string): MenuItem[] {
   visit(items, [], true);
   // The words are in the name of the action, or only in the name of a submenu
   const rank = (item: MenuItem) => (item.enabled ? 0 : 2) + (words.every((word) => plainText(item.text ?? '').toLowerCase().includes(word)) ? 0 : 1);
-  return found.sort((a, b) => rank(a) - rank(b)).slice(0, MAX_FOUND);
+  return { items: found.sort((a, b) => rank(a) - rank(b)).slice(0, MAX_FOUND), number: found.length };
 }
 
 /** Next item (step 1) or previous item (step -1) that can be selected, -1 if there is none. current: -1 if nothing is selected yet. */

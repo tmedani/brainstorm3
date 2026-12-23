@@ -30,6 +30,8 @@ function receive(event: ServerEvent): void {
   switch (event.event) {
     case 'state': {
       const wasOpen = getState().info !== null && !['lost', 'full', 'stopped', 'failed', 'starting'].includes(getState().session);
+      // The connection was lost: the older answers may not contain the last changes
+      if (getState().session === 'lost') generation++;
       setState({ session: event.state, reason: event.reason, log: event.log });
       clearTimeout(slowTimer);
       if (event.state === 'busy') slowTimer = window.setTimeout(() => setState({ isSlow: true }), 400);
@@ -118,31 +120,38 @@ function openLink(url: string): void {
   }
 }
 
+/** Changes when MATLAB starts again, or when the connection comes back: the answers to the older requests are ignored */
+let generation = 0;
+
 function closeSession(): void {
+  generation++;
   forgetDrawings();
   setState({
     ...NO_FIGURES, info: null, tree: EMPTY_TREE, selection: [], progress: null, question: null, searches: [], iSearch: 0,
   });
 }
 
-let isOpening = false;
+/** Generation that is being read */
+let opening = -1;
 
 /** Reads everything: also after a reload of the page, the figures are still open in MATLAB. */
 async function openSession(): Promise<void> {
-  if (isOpening) return;
-  isOpening = true;
+  if (opening === generation) return;
+  const mine = generation;
+  opening = mine;
   try {
     const info = await call<SessionInfo>('session.info');
-    await refreshTree();
+    if (!(await refreshTree())) throw new Error('The database explorer was not read.');
     await readDrawings();
+    if (mine !== generation) return;
     // The page is displayed only when it is complete
     setState({ info });
   } catch (err) {
     console.error(err);
     // MATLAB waits for an answer, or it is busy: the question is displayed, then try again
-    setTimeout(() => ['ready', 'busy'].includes(getState().session) && getState().info === null && void openSession(), 1000);
+    setTimeout(() => ['ready', 'busy'].includes(getState().session) && mine === generation && void openSession(), 1000);
   } finally {
-    isOpening = false;
+    if (opening === mine) opening = -1;
   }
 }
 
@@ -168,18 +177,23 @@ export async function stopMatlab(isRestart: boolean): Promise<void> {
 }
 
 // ===== DATABASE EXPLORER =====
-let treeRequest: Promise<void> | null = null;
+let treeRequest: Promise<boolean> | null = null;
 let isTreeOld = false;
 /** Node to show after the next update of the tree */
 let revealId = '';
 
-/** Several changes at the same time: the tree is read only once. */
-export function refreshTree(): Promise<void> {
+/**
+ * Several changes at the same time: the tree is read only once.
+ * @returns False if the tree could not be read
+ */
+export function refreshTree(): Promise<boolean> {
   isTreeOld = true;
   treeRequest ??= (async () => {
+    const mine = generation;
     while (isTreeOld) {
       isTreeOld = false;
       const answer = await call<TreeAnswer>('tree.get');
+      if (mine !== generation) return false;
       const tree = buildTree(answer);
       const names = toList(answer.protocols);
       const { opened, selection, mode, context } = getState();
@@ -216,7 +230,11 @@ export function refreshTree(): Promise<void> {
       // The folders that were open and that must be read again
       for (const id of next) if (tree.nodes.get(id)?.isLazy) void call('tree.expand', { id }).catch(() => {});
     }
-  })().catch((err) => console.error(err)).finally(() => {
+    return true;
+  })().catch((err) => {
+    console.error(err);
+    return false;
+  }).finally(() => {
     treeRequest = null;
   });
   return treeRequest;

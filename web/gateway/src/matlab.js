@@ -13,9 +13,11 @@ import { MessageReader, toLine } from './messages.js';
 
 const PING_DELAY = 5000;       // MATLAB stops if it receives nothing during one minute
 const QUIT_DELAY = 20000;      // Time given to MATLAB to close correctly
+const OLD_DELAY = 120000;      // Time given to a MATLAB that lost its connection to save the work of the user
 const HELLO_DELAY = 10000;     // Time given to a program that connects to say the secret
 const HELLO_SIZE = 10000;      // Maximum size of this first message
 const SAVE_DELAY = 30000;      // MATLAB saves the database when it has nothing to do
+const RETRY_FACTOR = 10;       // The database could not be saved: the next try is 10 times later
 const MAX_QUEUE = 20;            // Each page sends one command at a time, but the commands of the closed pages stay in the queue
 
 const WAIT_MESSAGE = 'Brainstorm waits for the answer to a question.';
@@ -32,6 +34,21 @@ export function isSameSecret(a, b) {
   const bufA = Buffer.from(String(a));
   const bufB = Buffer.from(String(b));
   return bufA.length === bufB.length && timingSafeEqual(bufA, bufB);
+}
+
+const isRunning = (child) => child !== null && child.exitCode === null && child.signalCode === null;
+
+/** @returns {Promise<boolean>} False if the process is still running after this delay */
+function waitExit(child, delay) {
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      child.off('exit', finish);
+      resolve(!isRunning(child));
+    };
+    const timer = setTimeout(finish, delay);
+    child.once('exit', finish);
+  });
 }
 
 /**
@@ -64,6 +81,8 @@ export class Matlab extends EventEmitter {
     this.server = null;
     this.socket = null;
     this.child = null;
+    this.oldChild = null;
+    this.nStarts = 0;
     this.killTimer = null;
     this.lastEnd = 0;
     this.lastSaved = 0;
@@ -76,6 +95,11 @@ export class Matlab extends EventEmitter {
   async start() {
     if (this.state !== 'stopped' && this.state !== 'failed') return;
     this.log = '';
+    this.reason = '';
+    const iStart = ++this.nStarts;
+    if (isRunning(this.child)) this.oldChild = this.child;
+    this.child = null;
+    if (isRunning(this.oldChild) && !(await this.#waitOldChild(iStart))) return;
     this.#setState('starting');
     const secret = randomBytes(24).toString('hex');
     const server = net.createServer((socket) => this.#accept(socket, secret, server));
@@ -117,6 +141,26 @@ export class Matlab extends EventEmitter {
     child.once('exit', () => {
       if (this.child === child) this.#lost('MATLAB stopped.');
     });
+  }
+
+  /**
+   * The connection was lost, but MATLAB still works: it finishes its command, and then it saves the database.
+   * Two MATLAB must not write the same files.
+   * @returns {Promise<boolean>} True if the new MATLAB can start
+   */
+  async #waitOldChild(iStart) {
+    this.reason = 'The previous MATLAB saves your work and stops. This can take one minute.';
+    this.#setState('starting');
+    const isStopped = await waitExit(this.oldChild, this.options.oldDelay ?? OLD_DELAY);
+    // The user closed Brainstorm during this time
+    if (this.state !== 'starting' || this.nStarts !== iStart) return false;
+    if (isStopped) {
+      this.reason = '';
+      this.emit('event', this.getState());
+      return true;
+    }
+    this.#lost(`The previous MATLAB (process ${this.oldChild.pid}) is still working on your data. Wait until it stops, and then start again.`);
+    return false;
   }
 
   #spawn(port, secret) {
@@ -210,6 +254,11 @@ export class Matlab extends EventEmitter {
         return;
       case 'saved':
         this.isSaving = false;
+        // Disk full... Try again later, also when the user does nothing
+        if (message.isOk === false) {
+          this.lastSaved = -1;
+          this.lastEnd = Date.now() + (RETRY_FACTOR - 1) * (this.options.saveDelay ?? SAVE_DELAY);
+        }
         if (this.isQuitting && !this.isWorking()) this.#startKill();
         return;
       case 'closing':
@@ -381,7 +430,7 @@ export class Matlab extends EventEmitter {
 
   /** Brainstorm closes or saves the database, and nobody can answer to "Save modifications?": the work of the user is saved. */
   answerWithoutPage() {
-    if ((this.isClosing || this.isSaving) && this.question && this.options.hasPages?.() === false) this.answer(this.question.id, this.question.default ?? null);
+    if ((this.isClosing || this.isSaving) && this.question && this.options.hasPages?.() === false) this.answer(this.question.id, this.question.noAnswer ?? this.question.default ?? null);
   }
 
   /** MATLAB has nothing to do, but it may not answer anymore. */

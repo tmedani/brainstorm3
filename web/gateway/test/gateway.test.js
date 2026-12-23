@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
@@ -24,6 +24,8 @@ async function open(commands, setup = {}) {
   const pageDir = mkdtempSync(path.join(tmpdir(), 'bst-page-'));
   writeFileSync(path.join(pageDir, 'index.html'), '<p>page</p>');
   writeFileSync(path.join(path.dirname(pageDir), 'secret.txt'), 'secret');
+  // Windows: only the administrators can create links
+  if (process.platform !== 'win32') symlinkSync('../secret.txt', path.join(pageDir, 'link.txt'));
   const server = createServer({ matlab, key: KEY, commands: ['echo', 'slow', 'ask', 'fail', 'array'], pageDir, onQuit: () => {}, maxPending: setup.maxPending, checkUser: setup.checkUser });
   matlab.options.hasPages = () => server.countPages() > 0;
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -39,6 +41,11 @@ after(async () => {
     server.close();
   }
 });
+
+async function waitState(matlab, state) {
+  for (let i = 0; i < 200 && matlab.state !== state; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(matlab.state, state);
+}
 
 const post = (url, body, headers = {}) =>
   fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Brainstorm-Key': KEY, ...headers }, body: JSON.stringify(body) });
@@ -177,7 +184,7 @@ test('security: key, address, other web site, command, method, file', async () =
   assert.equal((await post(`${url}/api/call`, { command: 'constructor' })).status, 400);
   assert.equal((await fetch(`${url}/api/call`, { headers: { 'X-Brainstorm-Key': KEY } })).status, 405);
   assert.equal((await post(`${url}/api/call`, {}, { 'Content-Type': 'text/plain' })).status, 415);
-  for (const target of ['/../secret.txt', '/%2e%2e/secret.txt', '/..%2fsecret.txt', '/%00', '/%zz', '/none.js']) {
+  for (const target of ['/../secret.txt', '/%2e%2e/secret.txt', '/..%2fsecret.txt', '/%00', '/%zz', '/none.js', '/link.txt']) {
     const res = await rawGet(port, target, { Host: `127.0.0.1:${port}` });
     assert.ok([400, 404].includes(res.status), target);
     assert.ok(!res.text.includes('secret\n'));
@@ -542,8 +549,14 @@ test('security: the other users of the computer are refused', async () => {
   const table = '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n'
     + '   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1 1\n'
     + '   1: 0100007F:C001 0100007F:1F90 01 00000000:00000000 00:00000000 00000000  1007        0 2 1\n';
-  assert.equal(findOwner(table, 0xc001, 0x1f90), 1007);
-  assert.equal(findOwner(table, 0xc002, 0x1f90), null);
+  const local = (port, address = '127.0.0.1') => ({ address, port });
+  assert.equal(findOwner(table, local(0xc001), local(0x1f90)), 1007);
+  assert.equal(findOwner(table, local(0xc001, '::ffff:127.0.0.1'), local(0x1f90, '::ffff:127.0.0.1')), 1007);
+  assert.equal(findOwner(table, local(0xc002), local(0x1f90)), null);
+  // Same ports, other address: another connection
+  assert.equal(findOwner(table, local(0xc001, '127.0.0.2'), local(0x1f90)), null);
+  assert.equal(findOwner(table.replaceAll('0100007F', '0000000000000000FFFF00000100007F'), local(0xc001), local(0x1f90)), 1007);
+  assert.equal(findOwner(table, local(0, ''), local(0x1f90)), null);
   const same = await open({}, { checkUser: isSameUser });
   assert.equal((await fetch(same.url)).status, 200);
   if (process.platform === 'linux') {
@@ -595,6 +608,59 @@ test('the database is saved once when MATLAB has nothing to do', async () => {
   assert.equal(fake.received[0].context, 5);
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal(fake.saves, 1);
+});
+
+test('the connection is lost, but MATLAB still works: the new one waits', async () => {
+  const children = [];
+  const { matlab, fake } = await open({}, { options: { oldDelay: 150 } });
+  const { start } = matlab.options;
+  // A process that has no connection, to test its end
+  matlab.options.start = (port, secret) => {
+    start(port, secret);
+    const child = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, pid: 1234, kill() { this.stop(); }, stop() { this.exitCode = 0; this.emit('exit'); } });
+    children.push(child);
+    return child;
+  };
+  await matlab.quit();
+  await matlab.start();
+  await waitState(matlab, 'ready');
+  fake.socket.destroy();
+  await waitState(matlab, 'failed');
+  const [old] = children;
+  // Too long: a message, and MATLAB is not stopped
+  const events = [];
+  matlab.on('event', (event) => events.push(event));
+  await matlab.start();
+  assert.match(events[0].reason, /saves your work/);
+  assert.equal(matlab.state, 'failed');
+  assert.match(matlab.reason, /process 1234/);
+  assert.equal(old.exitCode, null);
+  assert.equal(children.length, 1);
+  // The user closes during the wait
+  const cancelled = matlab.start();
+  await matlab.quit();
+  await cancelled;
+  assert.equal(matlab.state, 'stopped');
+  assert.equal(children.length, 1);
+  // The old one stops: the new one starts
+  const started = matlab.start();
+  setTimeout(() => old.stop(), 30);
+  await started;
+  await waitState(matlab, 'ready');
+  assert.equal(children.length, 2);
+  assert.equal(matlab.getState().reason, '');
+  children[1].stop();
+});
+
+test('the database could not be saved: MATLAB tries again later, without any new command', async () => {
+  const { url, fake } = await open({}, { options: { saveDelay: 30, pingDelay: 10 } });
+  fake.isSaveOk = false;
+  await call(url, 'echo', { n: 1 });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(fake.saves, 1, 'Not immediately');
+  fake.isSaveOk = true;
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  assert.equal(fake.saves, 2);
 });
 
 test('quit', async () => {

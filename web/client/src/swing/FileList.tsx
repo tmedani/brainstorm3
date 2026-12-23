@@ -36,6 +36,7 @@ export function FileList({ id, c }: { id: number; c: Component }) {
     else select(getSelection(selected, anchor.current, index, button === 1 && (e.ctrlKey || e.metaKey), button === 1 && e.shiftKey, true), 'mouse', params);
   };
   const onKeyDown = (e: KeyboardEvent) => {
+    if (isDisabled) return;
     const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
     if (step && nodes.length > 0) {
       const next = Math.max(0, Math.min(nodes.length - 1, (selected.at(-1) ?? -1) + step));
@@ -52,6 +53,7 @@ export function FileList({ id, c }: { id: number; c: Component }) {
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
     setIsOver(false);
+    if (isDisabled) return;
     const ids = e.dataTransfer.getData(DRAG_TYPE);
     if (ids) sendEvent(id, 'drop', { ids: JSON.parse(ids) });
   };

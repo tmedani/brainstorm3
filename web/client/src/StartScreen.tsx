@@ -38,8 +38,8 @@ export function StartScreen() {
       {isWaiting && (
         <>
           <div className="start-wait" aria-hidden="true">{Array.from({ length: 9 }, (_, i) => <span key={i} style={{ animationDelay: `${i * 0.15}s` }} />)}</div>
-          <p role="status">{TEXTS[session]}{seconds > 2 && ` ${seconds} s`}</p>
-          {session === 'starting' && <p className="start-note">This takes 10 to 30 seconds.</p>}
+          <p role="status">{session === 'starting' && reason ? reason : TEXTS[session]}{seconds > 2 && ` ${seconds} s`}</p>
+          {session === 'starting' && !reason && <p className="start-note">This takes 10 to 30 seconds.</p>}
         </>
       )}
       {session === 'full' && <p role="alert">{FULL_MESSAGE}</p>}

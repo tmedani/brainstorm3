@@ -63,6 +63,7 @@ function s = State()
         sState('content')   = containers.Map('KeyType', 'char', 'ValueType', 'any');
         sState('later')     = containers.Map('KeyType', 'char', 'ValueType', 'any');
         sState('base')      = [];
+        sState('isDbSaved') = true;
     end
     s = sState;
 end
@@ -131,12 +132,51 @@ function Update()
     end
 end
 
-function Saved(iProtocol) %#ok<DEFNU>
+% bst_save.m does not return any error when the user clicks on "Cancel": check the file
+function isSaved = Saved(iProtocol, ProtocolMat) %#ok<DEFNU>
     s = State();
     files = s('files');
     content = s('content');
-    files(GetFile(iProtocol)) = GetSignature(GetFile(iProtocol));
-    content(GetFile(iProtocol)) = GetContent(iProtocol);
+    fileName = GetFile(iProtocol);
+    try
+        sMat = load(fileName, 'LastAccessDate', 'LastAccessUserDir');
+    catch
+        sMat = [];
+    end
+    isSaved = isfield(sMat, 'LastAccessUserDir') && isequal(sMat.LastAccessDate, ProtocolMat.LastAccessDate);
+    % A folder that is not available now can come back with the same file: this is not another Brainstorm
+    sign = GetSignature(fileName);
+    if ~isempty(sign)
+        files(fileName) = sign;
+    end
+    if isSaved
+        content(fileName) = GetContent(iProtocol);
+    else
+        % Not in any file
+        content(fileName) = {};
+    end
+end
+
+
+%% ===== NOT SAVED =====
+% Protocols that db_save.m could not write
+function names = GetNotSaved() %#ok<DEFNU>
+    global GlobalData;
+    s = State();
+    files = s('files');
+    content = s('content');
+    names = {};
+    if isequal(s('isDbSaved'), false)
+        names = {'preferences'};
+    end
+    for i = 1:length(GlobalData.DataBase.ProtocolInfo)
+        fileName = GetFile(i);
+        % Read-only protocols are never saved
+        if GlobalData.DataBase.isProtocolLoaded(i) && GlobalData.DataBase.isProtocolModified(i) && files.isKey(fileName) ...
+                && (~file_exist(fileName) || file_attrib(fileName, 'w')) && ~IsConflict(i) && ~isequaln(content(fileName), GetContent(i))
+            names{end+1} = ['protocol "' GlobalData.DataBase.ProtocolInfo(i).Comment '"']; %#ok<AGROW>
+        end
+    end
 end
 
 
@@ -248,6 +288,15 @@ function BstMat = Merge(BstMat) %#ok<DEFNU>
     for name = {'Colormaps', 'ChannelMontages', 'Pipelines', 'Searches', 'CloneLock'}
         BstMat = KeepOther(BstMat, base, other, name{1});
     end
+    % Lists changed in the two windows: add the new elements of the other one
+    if isstruct(BstMat.ChannelMontages) && isfield(other, 'ChannelMontages') && isfield(base, 'ChannelMontages')
+        BstMat.ChannelMontages.Montages = AddOther(BstMat.ChannelMontages.Montages, base.ChannelMontages.Montages, other.ChannelMontages.Montages);
+    end
+    for name = {'Pipelines', 'Searches'}
+        if isfield(other, name{1}) && isfield(base, name{1})
+            BstMat.(name{1}) = AddOther(BstMat.(name{1}), base.(name{1}), other.(name{1}));
+        end
+    end
     old = BstMat.Preferences;
     for name = fieldnames(other.Preferences)'
         BstMat.Preferences = KeepOther(BstMat.Preferences, base.Preferences, other.Preferences, name{1});
@@ -260,22 +309,53 @@ function BstMat = Merge(BstMat) %#ok<DEFNU>
     GlobalData.Processes.Pipelines = BstMat.Pipelines;
     GlobalData.DataBase.Searches.All = BstMat.Searches;
     % New protocols
-    known = [{BstMat.ProtocolsListInfo.STUDIES}, {base.ProtocolsListInfo.STUDIES}];
+    known = {};
+    for list = {BstMat.ProtocolsListInfo, base.ProtocolsListInfo}
+        if ~isempty(list{1})
+            known = [known, {list{1}.STUDIES}]; %#ok<AGROW>
+        end
+    end
     for i = 1:length(other.ProtocolsListInfo)
         if ismember(other.ProtocolsListInfo(i).STUDIES, known)
             continue;
         end
         sNew = struct_copy_fields(db_template('ProtocolInfo'), other.ProtocolsListInfo(i), 1);
         n = length(BstMat.ProtocolsListInfo) + 1;
-        BstMat.ProtocolsListInfo(n)     = struct_fix(BstMat.ProtocolsListInfo(1), sNew);
-        BstMat.ProtocolsListSubjects(n) = db_template('ProtocolSubjects');
-        BstMat.ProtocolsListStudies(n)  = db_template('ProtocolStudies');
-        BstMat.isProtocolLoaded(n)      = 0;
-        GlobalData.DataBase.ProtocolInfo(n)       = BstMat.ProtocolsListInfo(n);
-        GlobalData.DataBase.ProtocolSubjects(n)   = db_template('ProtocolSubjects');
-        GlobalData.DataBase.ProtocolStudies(n)    = db_template('ProtocolStudies');
+        BstMat.ProtocolsListInfo     = AddItem(BstMat.ProtocolsListInfo, sNew);
+        BstMat.ProtocolsListSubjects = AddItem(BstMat.ProtocolsListSubjects, db_template('ProtocolSubjects'));
+        BstMat.ProtocolsListStudies  = AddItem(BstMat.ProtocolsListStudies,  db_template('ProtocolStudies'));
+        BstMat.isProtocolLoaded(n)   = 0;
+        GlobalData.DataBase.ProtocolInfo     = AddItem(GlobalData.DataBase.ProtocolInfo, sNew);
+        GlobalData.DataBase.ProtocolSubjects = AddItem(GlobalData.DataBase.ProtocolSubjects, db_template('ProtocolSubjects'));
+        GlobalData.DataBase.ProtocolStudies  = AddItem(GlobalData.DataBase.ProtocolStudies,  db_template('ProtocolStudies'));
         GlobalData.DataBase.isProtocolLoaded(n)   = 0;
         GlobalData.DataBase.isProtocolModified(n) = 0;
+    end
+end
+
+% Adds one element to a list of structures, that may be empty
+function list = AddItem(list, item)
+    if isempty(list)
+        list = item;
+    else
+        list(end+1) = struct_fix(list(1), item);
+    end
+end
+
+% Montages, pipelines or searches created in the other window. The ones that were deleted here are not added again.
+function mine = AddOther(mine, base, other)
+    getNames = @(list)cellfun(@char, {list.Name}, 'UniformOutput', 0);
+    known = {};
+    for list = {mine, base}
+        if isstruct(list{1}) && isfield(list{1}, 'Name')
+            known = [known, getNames(list{1})]; %#ok<AGROW>
+        end
+    end
+    if ~isstruct(other) || ~isfield(other, 'Name')
+        return;
+    end
+    for i = find(~ismember(getNames(other), known))
+        mine = AddItem(mine, other(i));
     end
 end
 
@@ -291,6 +371,14 @@ function Merged(BstMat) %#ok<DEFNU>
     s = State();
     files  = s('files');
     DbFile = bst_get('BrainstormDbFile');
-    s('base') = BstMat;
+    try
+        sMat = load(DbFile, 'Preferences', 'Searches');
+    catch
+        sMat = [];
+    end
+    s('isDbSaved') = isfield(sMat, 'Searches') && isequaln(sMat.Preferences, BstMat.Preferences);
+    if s('isDbSaved')
+        s('base') = BstMat;
+    end
     files(DbFile) = GetSignature(DbFile);
 end

@@ -13,6 +13,7 @@ vi.mock('./api/connection', () => api);
 import { countActions, findNext, searchItems } from './menu/keyboard';
 import { refreshTree, start, stopMatlab } from './state/actions';
 import { forgetDrawings, graphics, readDrawings, receiveDrawing, sendFigureEvent } from './state/drawing';
+import { isWaiting } from './state/input';
 import { getState, setState, useStore } from './state/store';
 import { components, sendEvent } from './swing/components';
 
@@ -100,6 +101,49 @@ test('search: all the folders are opened, or closed', async () => {
   expect([...getState().opened]).toEqual(['r']);
 });
 
+test('MATLAB starts again before the end of the reading: the old answers are ignored', async () => {
+  const send = await startPage();
+  const answers: ((message: DrawMessage) => void)[] = [];
+  api.call.mockImplementation((command: string) => (command === 'draw.get' ? new Promise((resolve) => answers.push(resolve)) : Promise.resolve(command === 'tree.get' ? answer(context) : { command })));
+  const state = (name: string) => send({ event: 'state', state: name, reason: '', log: '' } as ServerEvent);
+  state('ready');
+  await vi.waitFor(() => expect(answers.length).toBe(1));
+  state('starting');
+  state('ready');
+  await vi.waitFor(() => expect(answers.length).toBe(2));
+  const figure = (h: number, number: number): DrawMessage => ({ ...noDrawing, number, objects: { h, type: 'figure', parent: 0, set: { visible: 'on' } }, current: h });
+  answers[0]!(figure(1, 500));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(getState()).toMatchObject({ info: null, figures: [] });
+  answers[1]!(figure(2, 1));
+  await vi.waitFor(() => expect(getState().info).not.toBeNull());
+  receiveDrawing(figure(3, 2));
+  expect(getState().figures).toEqual([2, 3]);
+});
+
+test('the connection comes back, but the first reading fails: try again', async () => {
+  const send = await startPage();
+  const state = (name: string) => send({ event: 'state', state: name, reason: '', log: '' } as ServerEvent);
+  state('ready');
+  await vi.waitFor(() => expect(getState().info).not.toBeNull());
+  api.listen.mock.calls[0]![1]('lost');
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  api.call.mockRejectedValueOnce(new Error('busy'));
+  context = 2;
+  state('ready');
+  await vi.waitFor(() => expect(getState().context).toBe(2), 3000);
+});
+
+test('an action is waiting until the answer of MATLAB', async () => {
+  let finish: () => void = () => {};
+  api.call.mockImplementation(() => new Promise<void>((resolve) => (finish = resolve)));
+  sendFigureEvent(7, 'camera', {}, 'camera');
+  expect(isWaiting('camera-7')).toBe(true);
+  expect(isWaiting('camera-8')).toBe(false);
+  finish();
+  await vi.waitFor(() => expect(isWaiting('camera-7')).toBe(false));
+});
+
 describe('figures', () => {
   const figure = (h: number, number: number, set: object = {}): DrawMessage => ({ ...noDrawing, number, objects: { h, type: 'figure', parent: 0, set: { visible: 'on', ...set } }, current: h });
 
@@ -184,7 +228,9 @@ test('menu: search in all the submenus', () => {
   ];
   expect(countActions(items)).toBe(4);
   // First the actions with the words in their name, at the end the ones that cannot be used
-  expect(searchItems(items, ' POWER ').map((item) => [item.id, item.shortcut, item.enabled])).toEqual([[2, 'Frequency', true], [4, 'Power maps > Other', true], [3, 'Test', false]]);
-  expect(searchItems(items, 'frequency welch').map((item) => item.id)).toEqual([2]);
-  expect(searchItems(items, 'zzz')).toEqual([]);
+  expect(searchItems(items, ' POWER ').items.map((item) => [item.id, item.shortcut, item.enabled])).toEqual([[2, 'Frequency', true], [4, 'Power maps > Other', true], [3, 'Test', false]]);
+  expect(searchItems(items, 'frequency welch').items.map((item) => item.id)).toEqual([2]);
+  expect(searchItems(items, 'zzz')).toEqual({ items: [], number: 0 });
+  const many = Array.from({ length: 70 }, (_, id): MenuItem => ({ kind: 'item', id, text: `Process ${id}` }));
+  expect(searchItems(many, 'process')).toMatchObject({ number: 70, items: { length: 60 } });
 });

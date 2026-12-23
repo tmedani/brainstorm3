@@ -106,8 +106,8 @@ for iProtocol = 1:length(GlobalData.DataBase.ProtocolInfo)
         disp(['BST> Error: Cannot save file "' ProtocolFile '".']);
         continue;
     end
-    if bst_isweb()
-        bst_web_sync('Saved', iProtocol);
+    if bst_isweb() && ~bst_web_sync('Saved', iProtocol, ProtocolMat)
+        continue;
     end
     % Unload all the protocols that are not currently used
     if (iProtocol ~= GlobalData.DataBase.iProtocol)

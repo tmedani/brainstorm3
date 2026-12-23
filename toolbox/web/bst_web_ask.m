@@ -80,6 +80,10 @@ switch (msgType)
         end
         sQuestion.buttons = opt{1}(:)';
         sQuestion.default = opt{2};
+        % bst_save.m: if nobody can answer, "Retry" would never stop
+        if all(ismember({'Retry', 'Cancel'}, sQuestion.buttons))
+            sQuestion.noAnswer = 'Cancel';
+        end
     case 'input'
         if isempty(opt{1})
             values = repmat({''}, 1, length(sQuestion.labels));
@@ -158,6 +162,10 @@ function [fileList, fileFormat, fileFilter] = AskFile(DialogType, WindowTitle, D
     fileFilter = [];
     if isempty(DefaultDir)
         DefaultDir = bst_get('UserDir');
+    end
+    % The figures of the web browser cannot be saved as MATLAB figures
+    if strcmpi(DialogType, 'save') && (size(Filters, 2) == 3)
+        Filters(strcmp(Filters(:,3), 'FIG'), :) = [];
     end
     % Default filter: index, or name
     iFilter = 1;

@@ -163,6 +163,11 @@ if (nargin >= 3)
     jItem = jList.getModel().getElementAt(0);
     jItem.setName('new');
     assert(strcmp(char(jList.getModel().getElementAt(0).toString()), 'new'));
+    % Compared with a new list in panel_stat.m
+    jModel = javax.swing.DefaultListModel();
+    jModel.addElement(jItem);
+    jModel.addElement('text');
+    assert(strcmp(char(jModel.toString()), '[new, text]') && strcmp(char(jModel), '[new, text]'));
     disp('All the values are the same.');
 end
 end

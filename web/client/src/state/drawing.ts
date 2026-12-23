@@ -66,10 +66,12 @@ function updateFigures(): void {
 
 /** Everything: new page, or MATLAB started again. */
 export async function readDrawings(): Promise<void> {
-  waiting = [];
+  const later: DrawMessage[] = [];
+  waiting = later;
   try {
     const message = await call<DrawMessage>('draw.get');
-    const later = waiting;
+    // MATLAB started again during this time: another reading is in progress
+    if (waiting !== later) return;
     waiting = null;
     components.clear();
     graphics.load(message);
@@ -78,7 +80,7 @@ export async function readDrawings(): Promise<void> {
     touch(graphics.figures);
     later.forEach(receiveDrawing);
   } finally {
-    waiting = null;
+    if (waiting === later) waiting = null;
   }
 }
 
@@ -115,7 +117,7 @@ export function watchPointer(): () => void {
 
 export function openPopup(items: MenuItem[], component?: number): void {
   // Another page is open: the menu is only for the one that the user is using
-  if (pointer.time === -Infinity) return;
+  if (pointer.time === -Infinity || !document.hasFocus()) return;
   const box = component === undefined ? undefined : document.querySelector(`[data-ui="${component}"]`)?.getBoundingClientRect();
   setState({ popup: { items, place: box ? { x: box.left, y: box.bottom + 2 } : { x: pointer.x, y: pointer.y } } });
 }
