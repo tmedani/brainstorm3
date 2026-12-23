@@ -33,6 +33,7 @@ export function Controls({ figure }: { figure: GraphicObject }) {
   };
   add(figure);
   const { height } = getFigureSize(figure);
+  const texts = list.filter((c) => c.type === 'uicontrol' && c.str('style') === 'text').map((c) => ({ text: String(c.get('string') ?? '').trim(), box: getBox(graphics, c) }));
   return list.map((object) => {
     const box = getBox(graphics, object);
     if (object.type === 'uipanel') return <div key={object.h} className="figure-group" style={place(box)}><span>{object.str('title')}</span></div>;
@@ -40,11 +41,26 @@ export function Controls({ figure }: { figure: GraphicObject }) {
     // Not placed yet
     if (box.width < 2 || box.height < 2) return null;
     if (object.type === 'hgjavacomponent') return <div key={object.h} className="figure-panel" style={place(box)}><ComponentView id={object.panel} /></div>;
-    return <Control key={object.h} figure={figure} control={object} box={box} figureHeight={height} />;
+    return <Control key={object.h} figure={figure} control={object} box={box} figureHeight={height} name={getName(texts, box)} />;
   });
 }
 
-function Control({ figure, control, box, figureHeight }: { figure: GraphicObject; control: GraphicObject; box: Box; figureHeight: number }) {
+/** The text just before a field, on the same line: for the screen readers */
+export function getName(texts: { text: string; box: Box }[], field: Box): string | undefined {
+  const middle = field.y + field.height / 2;
+  const before = texts.filter(({ text, box }) => text && box.y <= middle && box.y + box.height >= middle && box.x + box.width / 2 < field.x);
+  return before.sort((a, b) => b.box.x - a.box.x)[0]?.text.replace(/\s*:$/, '');
+}
+
+interface ControlProps {
+  figure: GraphicObject;
+  control: GraphicObject;
+  box: Box;
+  figureHeight: number;
+  name: string | undefined;
+}
+
+function Control({ figure, control, box, figureHeight, name }: ControlProps) {
   const value = control.get('string');
   const text = Array.isArray(value) ? value.join('\n') : String(value ?? '');
   const [draft, setDraft] = useState<string | null>(null);
@@ -64,10 +80,11 @@ function Control({ figure, control, box, figureHeight }: { figure: GraphicObject
   const icon = control.str('icon');
   const common = { style, title, disabled: isDisabled, 'data-control': control.h };
   const label = <Text text={text} />;
+  const fieldName = title?.split('\n')[0] ?? name;
   switch (control.str('style')) {
     case 'text': return <span className="figure-control is-text" style={style} title={title}>{label}</span>;
     case 'edit': return (
-      <input type="text" className="figure-control ui-text" {...common} value={draft ?? text} onChange={(e) => setDraft(e.target.value)}
+      <input type="text" className="figure-control ui-text" {...common} aria-label={fieldName} value={draft ?? text} onChange={(e) => setDraft(e.target.value)}
         onBlur={() => draft !== null && draft !== text && send(draft)} onKeyDown={(e) => e.key === 'Enter' && send(draft ?? text)} />
     );
     case 'checkbox': case 'radiobutton': return (
@@ -77,10 +94,10 @@ function Control({ figure, control, box, figureHeight }: { figure: GraphicObject
       </label>
     );
     case 'slider': return (
-      <input type="range" className="figure-control ui-slider" {...common} value={control.num('value')} min={control.num('min')} max={control.num('max')} step="any" onChange={(e) => send(Number(e.target.value))} />
+      <input type="range" className="figure-control ui-slider" {...common} aria-label={fieldName} value={control.num('value')} min={control.num('min')} max={control.num('max')} step="any" onChange={(e) => send(Number(e.target.value))} />
     );
     case 'popupmenu': return (
-      <select className="figure-control ui-combo" {...common} value={control.num('value')} onChange={(e) => send(Number(e.target.value))}>
+      <select className="figure-control ui-combo" {...common} aria-label={fieldName} value={control.num('value')} onChange={(e) => send(Number(e.target.value))}>
         {toList(value as string | string[]).map((item, i) => <option key={i} value={i + 1}>{item}</option>)}
       </select>
     );

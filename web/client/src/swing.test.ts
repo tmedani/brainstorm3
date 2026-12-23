@@ -7,7 +7,9 @@ import { expect, test, vi } from 'vitest';
 
 vi.mock('./api/connection', () => ({ call: vi.fn() }));
 
-import { getKey, getModifiers } from './swing/components';
+import { getName } from './graphics/Controls';
+import { getKey, getModifiers, type Component } from './swing/components';
+import { getFieldNames } from './swing/field_names';
 import { getRiverRows } from './swing/layout';
 import { getSelection } from './swing/ListBox';
 
@@ -17,6 +19,26 @@ test('lines of the panels: rules of RiverLayout', () => {
   expect(rows.map((r) => r.align)).toEqual(['left', 'left', 'center', 'right', 'right', 'left']);
   expect(rows[0]!.segments[1]!.isFill).toBe(true);
   expect([rows[2]!.isParagraph, rows[5]!.isFill]).toEqual([true, true]);
+});
+
+test('names and units of the fields', () => {
+  const get = (list: [string, string?][]) => getFieldNames(list.map((_, i) => i), (id) => ({ kind: list[id]![0], text: list[id]![1], children: [] }) as unknown as Component);
+  expect(get([['JLabel', 'Low-pass:'], ['JTextField'], ['JLabel', 'Hz'], ['JLabel', 'Method: '], ['JComboBox']])).toEqual({
+    fields: { 1: { name: 'Low-pass', unit: 2 }, 4: { name: 'Method' } }, labels: { 0: 1, 3: 4 },
+  });
+  // The text of a check box is its own label
+  expect(get([['JCheckBox', 'High-pass:'], ['JTextField'], ['JLabel', 'Hz']])).toEqual({ fields: { 1: { name: 'High-pass', unit: 2 } }, labels: {} });
+  // Two labels, two fields; one label, two fields
+  expect(get([['JLabel', 'X'], ['JLabel', 'Y'], ['JSpinner'], ['JSpinner']])).toEqual({ fields: { 2: { name: 'X' }, 3: { name: 'Y' } }, labels: { 0: 2, 1: 3 } });
+  expect(get([['JLabel', 'Time window:'], ['JTextField'], ['JTextField'], ['JLabel', 'ms']])).toEqual({ fields: { 1: { name: 'Time window' }, 2: { name: 'Time window', unit: 3 } }, labels: { 0: 1 } });
+});
+
+test('names of the fields in a figure', () => {
+  const box = (x: number, y: number) => ({ x, y, width: 40, height: 20 });
+  const texts = [{ text: 'Sagittal:', box: box(0, 0) }, { text: 'Coronal:', box: box(0, 30) }, { text: '120', box: box(100, 0) }];
+  expect(getName(texts, box(50, 2))).toBe('Sagittal');
+  expect(getName(texts, box(50, 32))).toBe('Coronal');
+  expect(getName(texts, box(50, 80))).toBeUndefined();
 });
 
 test('lists: click, Ctrl, Shift', () => {

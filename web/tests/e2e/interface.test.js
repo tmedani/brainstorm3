@@ -64,14 +64,25 @@ afterEach((t) => session.save(t.name));
 test('all the buttons and fields have a name; the ones with only an icon have a tooltip', async () => {
   for (const tab of ['Record', 'Filter', 'Surface', 'Scout']) {
     await openTab(tab);
-    const wrong = await page.evaluate(() => [...document.querySelectorAll('button, input, select, [role="button"]')].filter((e) => e.checkVisibility() && !e.closest('[aria-hidden="true"]')).filter((e) => {
-      const text = (e.textContent + [...(e.labels ?? [])].map((l) => l.textContent).join('')).trim();
-      // Shown only when the mouse is over the picture
-      if (text || (e.tagName === 'SELECT' && tab === 'Scout')) return false;
+    const wrong = await page.evaluate(() => [...document.querySelectorAll('button, input, select, textarea, [role="button"], [role="listbox"], [role="separator"][tabindex]')].filter((e) => e.checkVisibility() && !e.closest('[aria-hidden="true"]')).filter((e) => {
+      // The content of a list is not its name
+      const text = ((/^(SELECT|UL)$/.test(e.tagName) ? '' : e.textContent) + [...(e.labels ?? [])].map((l) => l.textContent).join('')).trim();
+      if (text) return false;
       return e.tagName === 'BUTTON' ? !e.title : !(e.title || e.ariaLabel || e.placeholder);
     }).map((e) => e.outerHTML.slice(0, 200)));
     assert.deepEqual(wrong, [], tab);
   }
+});
+
+test('split panels: the keyboard changes the size', async () => {
+  const splitter = page.getByRole('separator', { name: 'Width of the database explorer' });
+  const getWidth = () => page.locator('.explorer').evaluate((e) => e.getBoundingClientRect().width);
+  const width = await getWidth();
+  await splitter.focus();
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction((w) => document.querySelector('.explorer').getBoundingClientRect().width > w, width);
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await getWidth(), width);
 });
 
 test('colors: the text is readable in both themes', async () => {

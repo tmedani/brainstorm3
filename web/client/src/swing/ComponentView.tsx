@@ -11,7 +11,10 @@ import { Menu, type Place } from '../menu/Menu';
 import { hasIcon, Icon } from '../text/Icon';
 import { Text } from '../text/Label';
 import { plainLines, plainText } from '../text/parse_label';
+import { css, getLight, textColor } from '../text/text_color';
+import { showToast } from '../state/messages';
 import { components, getKey, getModifiers, sendEvent, useComponent, type Component } from './components';
+import { getFieldNames, type FieldNames } from './field_names';
 import { FileList } from './FileList';
 import { ListBox } from './ListBox';
 import { renderChildren } from './layout';
@@ -25,9 +28,7 @@ interface ViewProps {
 /** The panels with a black background (MRI viewer) use the colors of Brainstorm, and not the ones of the page. */
 const DarkContext = createContext(false);
 
-const getLight = (rgb: number[]) => 0.3 * rgb[0]! + 0.59 * rgb[1]! + 0.11 * rgb[2]!;
 const isGray = (rgb: number[]) => Math.max(...rgb) - Math.min(...rgb) < 12;
-const css = (rgb: number[]) => `rgb(${rgb.join(' ')})`;
 
 /** One control of Brainstorm, with its content. */
 export function ComponentView({ id }: { id: number }) {
@@ -50,7 +51,7 @@ function View(props: ViewProps) {
     case 'JSpinner': return <SpinnerView {...props} />;
     case 'JSlider': return <SliderView {...props} />;
     case 'JComboBox': return <ComboView {...props} />;
-    case 'JList': return <ListBox {...props} />;
+    case 'JList': return <ListView {...props} />;
     case 'BstTree': return <FileList {...props} />;
     case 'JTable': return <Table {...props} />;
     case 'JProgressBar': return <progress className="ui-progress" max={(props.c.max ?? 100) - (props.c.min ?? 0)} value={props.c.isIndeterminate ? undefined : (props.c.value ?? 0) - (props.c.min ?? 0)} />;
@@ -63,6 +64,10 @@ function View(props: ViewProps) {
   }
 }
 
+function ListView({ id, c }: ViewProps) {
+  return <ListBox id={id} c={c} name={useFieldProps(id, c)['aria-label']} />;
+}
+
 const render = (id: number): ReactNode => <ComponentView key={id} id={id} />;
 
 // ===== STYLE =====
@@ -72,9 +77,6 @@ function getSize({ size }: Component, isExact = false): CSSProperties {
   const [width, height] = size;
   return isExact ? { width, height } : { minWidth: width > 0 ? `min(${width}px, 100%)` : undefined, minHeight: height > 0 ? height : undefined };
 }
-
-/** Color for a text on the background of the page: lighter with the dark theme. */
-const textColor = (color: number[]) => (getLight(color) < 130 ? `light-dark(${css(color)}, color-mix(in srgb, ${css(color)} 35%, white))` : css(color));
 
 function useColors(c: Component): CSSProperties {
   const isDark = useContext(DarkContext);
@@ -87,43 +89,16 @@ function useColors(c: Component): CSSProperties {
 }
 
 const getTitle = (c: Component) => (c.tooltip ? plainLines(c.tooltip) || undefined : undefined);
-/** Names of the fields for the screen readers: the label before the field, in the same panel. */
-const FieldNames = createContext<Record<number, string>>({});
+const NamesContext = createContext<FieldNames>({ fields: {}, labels: {} });
+/** Title of the frame or of the tab around the controls: for the fields without any label */
+const GroupContext = createContext('');
 
-const FIELD = /^(JTextField|JTextArea|JSpinner|JSlider|JComboBox|JList)$/;
-const UNIT = /^(k?Hz|m?s|mm|cm|%)$/;
-
-function getFieldNames(children: number[]): Record<number, string> {
-  const names: Record<number, string> = {};
-  let labels: string[] = [];
-  let fields: number[] = [];
-  // Several labels, then as many fields: one label for each field
-  const finish = () => {
-    fields.forEach((id, i) => {
-      const label = labels.length === fields.length ? labels[i] : labels.at(-1);
-      if (label) names[id] = label.replace(/\s*:$/, '');
-    });
-    if (fields.length > 0) labels = [];
-    fields = [];
-  };
-  for (const id of children) {
-    const c = components.get(id);
-    if (!c || c.visible === false) continue;
-    const text = plainText(c.text ?? '').trim();
-    const isCheck = c.kind === 'JCheckBox' || c.kind === 'JRadioButton';
-    if (FIELD.test(c.kind) || (isCheck && !text)) fields.push(id);
-    // "[x] High-pass: [ 0.5 ] Hz"
-    else if ((c.kind === 'JLabel' && text && !UNIT.test(text)) || (isCheck && text.endsWith(':'))) {
-      finish();
-      // The long texts are not names
-      labels.push(text.length > 60 ? '' : text);
-    }
-  }
-  finish();
-  return names;
+/** Attributes of a field: name, unit */
+function useFieldProps(id: number, c: Component) {
+  const { name, unit } = useContext(NamesContext).fields[id] ?? {};
+  const group = useContext(GroupContext);
+  return { id: `field-${id}`, 'aria-label': name ?? getTitle(c)?.split('\n')[0] ?? (group || undefined), 'aria-describedby': unit === undefined ? undefined : `label-${unit}` };
 }
-
-const useFieldName = (id: number, c: Component): string | undefined => useContext(FieldNames)[id] ?? getTitle(c)?.split('\n')[0];
 
 const getAlign = (align: number | undefined) => (align === 0 ? 'center' : align === 4 || align === 11 ? 'right' : 'left');
 const has = (c: Component, name: string) => toList(c.on).includes(name);
@@ -136,8 +111,11 @@ const sendMouse = (id: number, e: MouseEvent, params: Record<string, unknown> = 
 function LabelView({ id, c }: ViewProps) {
   const colors = useColors(c);
   const isActive = ['MouseClicked', 'MousePressed', 'MouseReleased'].some((name) => has(c, name));
+  const field = useContext(NamesContext).labels[id];
+  const Tag = field === undefined || isActive ? 'span' : 'label';
   return (
-    <span
+    <Tag
+      id={`label-${id}`} htmlFor={Tag === 'label' ? `field-${field}` : undefined}
       className={`ui-label${isActive ? ' is-active' : ''}${c.enabled === false ? ' is-disabled' : ''}`} title={getTitle(c)} data-ui={id}
       style={{ ...getSize(c), ...colors, textAlign: getAlign(c.align), fontWeight: c.bold ? 600 : undefined }}
       role={isActive ? 'button' : undefined} tabIndex={isActive && c.enabled !== false ? 0 : undefined}
@@ -155,7 +133,7 @@ function LabelView({ id, c }: ViewProps) {
     >
       {c.icon && hasIcon(c.icon) && <Icon name={c.icon} />}
       <Text text={c.text ?? ''} />
-    </span>
+    </Tag>
   );
 }
 
@@ -190,11 +168,11 @@ function ButtonView({ id, c }: ViewProps) {
 function CheckView({ id, c }: ViewProps) {
   const colors = useColors(c);
   const isRadio = c.kind === 'JRadioButton';
-  const name = useFieldName(id, c);
+  const field = useFieldProps(id, c);
   return (
     <label className={`ui-check${c.enabled === false ? ' is-disabled' : ''}`} title={getTitle(c)} data-ui={id} style={{ ...getSize(c), ...colors }}>
       <input
-        type={isRadio ? 'radio' : 'checkbox'} checked={c.selected ?? false} disabled={c.enabled === false} aria-label={c.text ? undefined : name}
+        type={isRadio ? 'radio' : 'checkbox'} checked={c.selected ?? false} disabled={c.enabled === false} {...field} aria-label={c.text ? undefined : field['aria-label']}
         onChange={() => {
           components.change(id, { selected: isRadio || !c.selected });
           sendEvent(id, 'click');
@@ -211,7 +189,7 @@ function CheckView({ id, c }: ViewProps) {
 function TextView({ id, c, isArea = false }: ViewProps & { isArea?: boolean }) {
   const colors = useColors(c);
   const text = c.text ?? '';
-  const name = useFieldName(id, c);
+  const field = useFieldProps(id, c);
   const [draft, setDraft] = useState<string | null>(null);
   // A new value of MATLAB replaces the one of the user
   useEffect(() => setDraft(null), [c.text]);
@@ -222,7 +200,7 @@ function TextView({ id, c, isArea = false }: ViewProps & { isArea?: boolean }) {
   const isTyped = has(c, 'KeyTyped') || has(c, 'KeyReleased');
   const props = {
     className: `ui-text${isArea ? ' is-area' : ''}`, 'data-ui': id, value: draft ?? text, disabled: c.enabled === false, readOnly: c.editable === false, title: getTitle(c),
-    'aria-label': name, spellCheck: false, placeholder: c.placeholder,
+    ...field, spellCheck: false, placeholder: c.placeholder,
     style: { ...colors, width: c.size && c.size[0] > 0 ? c.size[0] : undefined, minHeight: c.size && c.size[1] > 0 ? c.size[1] : undefined, textAlign: getAlign(c.align) } as CSSProperties,
     onChange: (e: { target: { value: string } }) => {
       setDraft(e.target.value);
@@ -266,19 +244,24 @@ function EditorView({ id, c }: ViewProps) {
 }
 
 function SpinnerView({ id, c }: ViewProps) {
-  const name = useFieldName(id, c);
+  const field = useFieldProps(id, c);
   const [draft, setDraft] = useState<string | null>(null);
-  useEffect(() => setDraft(null), [c]);
+  useEffect(() => setDraft(null), [c.value]);
   const send = (text: string) => {
     const value = Number(text);
-    if (text.trim() !== '' && Number.isFinite(value) && value !== c.value) {
+    const { min = -Infinity, max = Infinity } = c;
+    if (text.trim() !== '' && (value < min || value > max)) {
+      // Same as in Java: the old value comes back. Here with an explanation
+      showToast(`This value must be ${Number.isFinite(min) && Number.isFinite(max) ? `between ${min} and ${max}` : Number.isFinite(min) ? `${min} or more` : `${max} or less`}.`);
+      setDraft(null);
+    } else if (text.trim() !== '' && Number.isFinite(value) && value !== c.value) {
       components.change(id, { value });
       sendEvent(id, 'change', { value }, 'spinner');
     } else setDraft(null);
   };
   return (
     <input
-      type="number" className="ui-text ui-spinner" data-ui={id} value={draft ?? c.value ?? 0} min={c.min} max={c.max} step={c.step} disabled={c.enabled === false} title={getTitle(c)} aria-label={name}
+      type="number" className="ui-text ui-spinner" data-ui={id} value={draft ?? c.value ?? 0} min={c.min} max={c.max} step={c.step} disabled={c.enabled === false} title={getTitle(c)} {...field}
       style={{ width: c.size && c.size[0] > 0 ? Math.max(48, c.size[0]) : undefined }}
       onChange={(e) => {
         setDraft(e.target.value);
@@ -292,7 +275,7 @@ function SpinnerView({ id, c }: ViewProps) {
 }
 
 function SliderView({ id, c }: ViewProps) {
-  const name = useFieldName(id, c);
+  const field = useFieldProps(id, c);
   const isDragging = useRef(false);
   const { value = 0, min = 0, max = 100 } = c;
   const send = (next: number, isMoving: boolean) => {
@@ -302,7 +285,7 @@ function SliderView({ id, c }: ViewProps) {
   return (
     <input
       type="range" className={`ui-slider${c.isVertical ? ' is-vertical' : ''}${c.isInverted ? ' is-inverted' : ''}`} data-ui={id} min={min} max={max} value={value}
-      disabled={c.enabled === false} title={getTitle(c)} aria-label={name}
+      disabled={c.enabled === false} title={getTitle(c)} {...field}
       style={{ '--fill': `${(100 * (value - min)) / (max - min || 1)}%` } as CSSProperties}
       onPointerDown={() => void (isDragging.current = true)}
       onChange={(e) => send(Number(e.target.value), isDragging.current)}
@@ -321,11 +304,11 @@ function SliderView({ id, c }: ViewProps) {
 }
 
 function ComboView({ id, c }: ViewProps) {
-  const name = useFieldName(id, c);
+  const field = useFieldProps(id, c);
   const values = toList(c.values);
   const index = typeof c.index === 'number' ? c.index : -1;
   const [draft, setDraft] = useState<string | null>(null);
-  useEffect(() => setDraft(null), [c]);
+  useEffect(() => setDraft(null), [c.index, c.edited]);
   const style: CSSProperties = { minWidth: c.size && c.size[0] > 0 ? `min(${c.size[0]}px, 100%)` : undefined };
   const send = (next: number | string) => {
     components.change(id, typeof next === 'number' ? { index: next } : { edited: next });
@@ -336,14 +319,14 @@ function ComboView({ id, c }: ViewProps) {
     const validate = () => draft !== null && draft !== text && send(draft);
     return (
       <>
-        <input type="text" className="ui-text" list={`list-${id}`} data-ui={id} value={draft ?? text} disabled={c.enabled === false} title={getTitle(c)} aria-label={name} style={style}
+        <input type="text" className="ui-text" list={`list-${id}`} data-ui={id} value={draft ?? text} disabled={c.enabled === false} title={getTitle(c)} {...field} style={style}
           onChange={(e) => setDraft(e.target.value)} onBlur={validate} onKeyDown={(e) => e.key === 'Enter' && validate()} />
         <datalist id={`list-${id}`}>{values.map((v, i) => <option key={i} value={v.text} />)}</datalist>
       </>
     );
   }
   return (
-    <select className="ui-combo" data-ui={id} value={index} disabled={c.enabled === false} title={getTitle(c)} aria-label={name} style={style} onChange={(e) => send(Number(e.target.value))}>
+    <select className="ui-combo" data-ui={id} value={index} disabled={c.enabled === false} title={getTitle(c)} {...field} style={style} onChange={(e) => send(Number(e.target.value))}>
       {index < 0 && <option value={-1} />}
       {values.map((v, i) => <option key={i} value={i}>{plainText(v.text)}</option>)}
     </select>
@@ -386,7 +369,7 @@ function PanelView({ id, c }: ViewProps) {
   const colors = useColors(c);
   const { border } = c;
   const isList = ['JScrollPane', 'JToolBar', 'JMenuBar'].includes(c.kind);
-  const content = <FieldNames value={getFieldNames(c.children)}>{isList ? c.children.map(render) : renderChildren(c, render)}</FieldNames>;
+  const content = <NamesContext value={getFieldNames(c.children, (child) => components.get(child))}>{isList ? c.children.map(render) : renderChildren(c, render)}</NamesContext>;
   const classes = [
     { JToolBar: 'ui-toolbar', JMenuBar: 'ui-menubar', JScrollPane: 'ui-scroll' }[c.kind] ?? 'ui-panel', c.isVertical && c.kind === 'JToolBar' ? 'is-vertical' : '',
     c.enabled === false ? 'is-disabled' : '',
@@ -397,7 +380,7 @@ function PanelView({ id, c }: ViewProps) {
     return (
       <fieldset className={`group ui-group ${classes}`} style={style} data-ui={id}>
         <legend style={border.titleColor && { color: textColor(border.titleColor) }}>{plainText(border.title)}</legend>
-        {content}
+        <GroupContext value={plainText(border.title).trim()}>{content}</GroupContext>
       </fieldset>
     );
   }
@@ -437,7 +420,7 @@ function TabsView({ id, c }: ViewProps) {
           </button>
         )))}
       </div>
-      <div className="tab-content" role="tabpanel" aria-label={titles[index]}>{current !== undefined && render(current)}</div>
+      <div className="tab-content" role="tabpanel" aria-label={titles[index]}><GroupContext value={plainText(titles[index] ?? '').trim()}>{current !== undefined && render(current)}</GroupContext></div>
     </section>
   );
 }
@@ -446,17 +429,25 @@ function SplitView({ id, c }: ViewProps) {
   const [part, setPart] = useState(c.weight && c.weight > 0.05 && c.weight < 0.95 ? c.weight : 0.5);
   const box = useRef<HTMLDivElement>(null);
   const [first, second] = c.children;
+  const change = (next: number) => setPart(Math.max(0.1, Math.min(0.9, next)));
   return (
     <div className={`ui-split${c.isVertical ? ' is-vertical' : ''}`} ref={box} data-ui={id}>
       <div style={{ flexGrow: part }}>{first !== undefined && render(first)}</div>
       <div
         className="ui-divider" role="separator" aria-orientation={c.isVertical ? 'horizontal' : 'vertical'}
+        aria-label="Size of the two parts" aria-valuemin={10} aria-valuemax={90} aria-valuenow={Math.round(100 * part)} tabIndex={0}
+        onKeyDown={(e) => {
+          const step = { ArrowLeft: -0.05, ArrowRight: 0.05, ArrowUp: -0.05, ArrowDown: 0.05 }[e.key];
+          if (!step || (c.isVertical ?? false) !== /Up|Down/.test(e.key)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          change(part + step);
+        }}
         onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
         onPointerMove={(e) => {
           if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
           const r = box.current!.getBoundingClientRect();
-          const next = c.isVertical ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width;
-          setPart(Math.max(0.1, Math.min(0.9, next)));
+          change(c.isVertical ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width);
         }}
       />
       <div style={{ flexGrow: 1 - part }}>{second !== undefined && render(second)}</div>

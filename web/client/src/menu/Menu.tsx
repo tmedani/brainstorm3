@@ -13,6 +13,7 @@ import { sendInput } from '../state/input';
 import { hasIcon, Icon } from '../text/Icon';
 import { Text } from '../text/Label';
 import { plainLines, plainText } from '../text/parse_label';
+import { textColor } from '../text/text_color';
 import { countActions, findNext, isActive, MAX_FOUND, searchItems } from './keyboard';
 
 export interface Place {
@@ -178,12 +179,12 @@ export function Menu({ items: source, place, onClose, onEnter, onLeft, onRight, 
 
   return createPortal(
     <>
-      <div className={`menu${isSearch ? ' has-search' : ''}`} role="menu" tabIndex={-1} ref={ref} aria-activedescendant={current >= 0 ? `${menuId}-${current}` : undefined} onKeyDown={onKeyDown} onPointerEnter={onEnter} onContextMenu={(e) => e.preventDefault()}>
+      <div className={`menu${isSearch ? ' has-search' : ''}`} role="menu" id={menuId} tabIndex={-1} ref={ref} aria-activedescendant={current >= 0 ? `${menuId}-${current}` : undefined} onKeyDown={onKeyDown} onPointerEnter={onEnter} onContextMenu={(e) => e.preventDefault()}>
         {error && <div className="menu-note">{error}</div>}
         {!items && !error && <div className="menu-note"><span className="spinner" />Reading the menu…</div>}
         {isSearch && (
           <input
-            ref={field} type="search" className="menu-search" placeholder="Search in this menu" aria-label="Search in this menu" spellCheck={false} value={search}
+            ref={field} type="search" role="combobox" aria-expanded aria-autocomplete="list" aria-controls={menuId} className="menu-search" placeholder="Search in this menu" aria-label="Search in this menu" spellCheck={false} value={search}
             aria-activedescendant={current >= 0 ? `${menuId}-${current}` : undefined}
             onChange={(e) => {
               setSearch(e.target.value);
@@ -259,7 +260,7 @@ function MenuRow({ id, item, index, isCurrent, onHover, onSelect, onClose }: Row
         {item.icon && hasIcon(item.icon) ? <Icon name={item.icon} />
           : item.icon?.startsWith('iconColormap') ? <ColormapIcon name={item.icon} text={item.text ?? ''} /> : null}
       </span>
-      <span className="menu-text" style={item.color ? { color: `rgb(${item.color.join(' ')})` } : undefined}><Text text={item.text ?? ''} /></span>
+      <span className="menu-text" style={item.color ? { color: textColor(item.color) } : undefined}><Text text={item.text ?? ''} /></span>
       <span className="menu-end">{item.kind === 'menu' ? <span className="menu-arrow" /> : item.shortcut}</span>
     </div>
   );

@@ -6,6 +6,7 @@
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from 'react';
 import { toList } from '../api/decode';
 import { Label } from '../text/Label';
+import { css, textColor } from '../text/text_color';
 import { components, getKey, getModifiers, sendEvent, type Component } from './components';
 
 /** Selection after a click, as in the lists of Java. */
@@ -33,7 +34,7 @@ export function useReveal(box: React.RefObject<HTMLElement | null>, reveal: numb
   }, [box, reveal, index]);
 }
 
-export function ListBox({ id, c }: { id: number; c: Component }) {
+export function ListBox({ id, c, name }: { id: number; c: Component; name?: string }) {
   const values = toList(c.values);
   const selected = toList(c.index as number | number[]);
   const anchor = useRef(0);
@@ -91,7 +92,7 @@ export function ListBox({ id, c }: { id: number; c: Component }) {
 
   return (
     <ul
-      ref={box} className={`ui-list${c.isWrap ? ' is-wrap' : ''}${isDisabled ? ' is-disabled' : ''}`} role="listbox" tabIndex={isDisabled ? -1 : 0} aria-multiselectable={c.isMultiple} aria-activedescendant={selected.length > 0 ? `item-${id}-${getFocus(selected, focus.current)}` : undefined} data-ui={id}
+      ref={box} className={`ui-list${c.isWrap ? ' is-wrap' : ''}${isDisabled ? ' is-disabled' : ''}`} role="listbox" aria-label={name} tabIndex={isDisabled ? -1 : 0} aria-multiselectable={c.isMultiple} aria-activedescendant={selected.length > 0 ? `item-${id}-${getFocus(selected, focus.current)}` : undefined} data-ui={id}
       onMouseDown={(e) => e.shiftKey && e.preventDefault()}
       onClick={(e) => onMouse(e, 1)}
       onContextMenu={(e) => {
@@ -102,12 +103,12 @@ export function ListBox({ id, c }: { id: number; c: Component }) {
     >
       {values.map((item, i) => {
         // The clusters and the events have a color, and the name of the hotkey
-        const color = item.color && `rgb(${item.color.join(' ')})`;
+        const { color } = item;
         const isBadge = c.renderer === 'BstClusterListRenderer' || c.renderer === 'BstColorListRenderer';
         return (
           <li key={i} id={`item-${id}-${i}`} role="option" aria-selected={selected.includes(i)} data-index={i}>
-            {color && isBadge && <span className="ui-badge" style={{ background: color }} />}
-            <span className="ui-list-text" style={!isBadge && color ? { color } : undefined}>{/^\s*<html>/i.test(item.text) ? <Label text={item.text} /> : item.text}</span>
+            {color && isBadge && <span className="ui-badge" style={{ background: css(color) }} />}
+            <span className="ui-list-text" style={!isBadge && color ? { color: textColor(color) } : undefined}>{/^\s*<html>/i.test(item.text) ? <Label text={item.text} /> : item.text}</span>
             {item.comment && <span className="ui-list-note">{item.comment}</span>}
           </li>
         );

@@ -267,8 +267,8 @@ a.button:hover {
   grid-template:
     'explorer s1 tools   s3 desk' minmax(0, 1fr)
     's2       s2 s2      s3 desk' 5px
-    'process  process process s3 desk' var(--process)
-    / minmax(120px, var(--explorer)) 5px minmax(150px, var(--tools)) 5px minmax(min(320px, 30vw), 1fr);
+    'process  process process s3 desk' min(var(--process), 50vh)
+    / minmax(120px, min(var(--explorer), 38vw)) 5px minmax(150px, min(var(--tools), 30vw)) 5px minmax(min(320px, 30vw), 1fr);
 }
 
 .explorer {
@@ -415,9 +415,7 @@ a.button:hover {
 }
 
 .menu-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .menu-end {
@@ -699,8 +697,17 @@ a.button:hover {
   font-weight: 600;
 }
 
+/* Always at the same place, also when the tabs are on several lines */
+.tabs:has(> .tab-add) {
+  position: relative;
+  padding-right: 26px;
+}
+
 .tabs .tab-add {
-  flex: 0 0 auto;
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 24px;
 }
 
 .tabs button:disabled {
@@ -1388,6 +1395,19 @@ input[type='range']::-moz-range-thumb {
   padding-left: 4px;
 }
 
+/* A column of buttons higher than the list beside it (Scout, Surface): the panel is scrolled, the buttons are not over the next frame */
+.tool-column :is(.ui-panel, .ui-area, .ui-slot, .ui-segment, .ui-border):has(.ui-toolbar.is-vertical) {
+  min-height: min-content;
+}
+
+.tool-column .ui-border:has(> .is-east > .ui-toolbar.is-vertical) {
+  grid-template-rows: auto minmax(min-content, 1fr) auto;
+}
+
+.tool-column .ui-border:has(> .is-east > .ui-toolbar.is-vertical) > .is-center {
+  contain: size;
+}
+
 .ui-toolbar.is-vertical > .ui-separator {
   width: 18px;
   height: 1px;
@@ -1678,6 +1698,12 @@ input[type='range']::-moz-range-thumb {
   flex: 0 0 6px;
   cursor: ew-resize;
   touch-action: none;
+}
+
+.ui-divider:hover,
+.ui-divider:focus-visible {
+  outline: 0;
+  background: var(--selection);
 }
 
 .ui-split.is-vertical > .ui-divider {
@@ -2102,6 +2128,43 @@ input[type='range']::-moz-range-thumb {
   .figures {
     grid-template-columns: minmax(0, 1fr) !important;
     grid-auto-rows: minmax(280px, 1fr);
+  }
+}
+
+/* ===== HIGH CONTRAST (Windows) ===== */
+@media (forced-colors: active) {
+  /* The color is the information */
+  .ui-badge,
+  .menu-swatch,
+  .legend-box {
+    forced-color-adjust: none;
+  }
+
+  .menu-check.is-checked,
+  input[type='range']::-webkit-slider-runnable-track,
+  input[type='range']::-webkit-slider-thumb {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  input[type='range']::-moz-range-track {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .menu-item.is-current,
+  .tabs [aria-selected='true'],
+  button[aria-pressed='true'],
+  [role='option'][aria-selected='true'],
+  .tree-row.is-selected {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .splitter:focus-visible,
+  .ui-divider:focus-visible {
+    background: Highlight;
   }
 }
 

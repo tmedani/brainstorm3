@@ -3,7 +3,7 @@
 // Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
 // Authors: Takfarinas Medani, 2026
 
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { useStore } from '../state/store';
 import { plainText } from '../text/parse_label';
 import { ComponentView } from './ComponentView';
@@ -36,6 +36,7 @@ function Window({ id, order }: { id: number; order: number }) {
   const [shift, setShift] = useState<[number, number]>([0, 0]);
   const start = useRef<{ x: number; y: number; shift: [number, number] } | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const isShown = c !== undefined && c.visible !== false;
   // A window that becomes larger stays inside the page: its buttons must be visible
   useLayoutEffect(() => {
@@ -49,8 +50,17 @@ function Window({ id, order }: { id: number; order: number }) {
     });
     observer.observe(window_);
     // The keyboard is for the new window: Escape closes it
+    if (!window_.contains(document.activeElement)) opener.current = document.activeElement as HTMLElement | null;
     if (!window_.contains(document.activeElement)) window_.focus({ preventScroll: true });
     return () => observer.disconnect();
+  }, [isShown]);
+  // The window is closed (this runs after its removal): the keyboard returns to the control that opened it
+  useEffect(() => {
+    if (!isShown) return;
+    const previous = opener.current;
+    return () => {
+      if (previous?.isConnected && (document.activeElement === document.body || document.activeElement === null)) previous.focus({ preventScroll: true });
+    };
   }, [isShown]);
   if (!isShown) return null;
   const close = () => sendEvent(id, 'close');

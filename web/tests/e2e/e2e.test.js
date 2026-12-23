@@ -181,6 +181,13 @@ test('two pages show the same time and the same figures', async () => {
   const n = await nFigures();
   await page2.waitForFunction((k) => document.querySelectorAll('.figure').length === k, n, { timeout: 20000 });
   await page2.waitForFunction(() => Number(document.querySelector('[title^="Current time"]:is(input)')?.value) === 250);
+  // Two sizes: the figures have the size of the page in front
+  const isFull = () => [...document.querySelectorAll('.figure-content')].every((e) => Math.abs(e.clientWidth - e.querySelector('canvas').clientWidth) <= 1);
+  await page2.setViewportSize({ width: 1150, height: 760 });
+  await page2.waitForFunction(isFull, null, { timeout: 10000 });
+  await page.waitForFunction((f) => !eval(f)(), String(isFull), { timeout: 10000 });
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await page.waitForFunction(isFull, null, { timeout: 10000 });
   await page.bringToFront();
   await setTime(300);
   await page2.waitForFunction(() => Number(document.querySelector('[title^="Current time"]:is(input)').value) === 300, null, { timeout: 5000 });
@@ -309,7 +316,9 @@ test('MRI viewer: click in a slice, wheel, keys', async () => {
 });
 
 test('preferences: the window of the desktop version', async () => {
-  await page.getByRole('button', { name: 'Edit preferences' }).click();
+  // With the keyboard: Safari does not give the focus to a button after a click
+  await page.getByRole('button', { name: 'Edit preferences' }).focus();
+  await page.keyboard.press('Enter');
   await popup().getByText('Display GFP over time series').waitFor();
   assert.equal(await popup().getByText('OpenGL rendering').count(), 0);
   // The keyboard stays in this window
@@ -319,6 +328,8 @@ test('preferences: the window of the desktop version', async () => {
   }
   await popup().getByRole('button', { name: 'Cancel' }).click();
   await page.waitForFunction(() => document.querySelectorAll('.ui-window').length === 0);
+  // Then it returns to the button
+  await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'Edit preferences');
   await page.getByTitle('Functional data (sorted by subjects)').click();
   await row('Subject01').waitFor();
 });
