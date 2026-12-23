@@ -56,7 +56,11 @@ methods
         n = length(this.Values);
     end
     function item = getElementAt(this, i)
-        item = this.Values{i + 1};
+        % Outside of the list: null, as in Java
+        item = [];
+        if (i >= 0) && (i < length(this.Values))
+            item = this.Values{i + 1};
+        end
     end
     function addItem(this, item)
         this.Values{end+1} = item;
@@ -83,7 +87,7 @@ methods
         n = length(this.Values);
     end
     function item = getItemAt(this, i)
-        item = this.Values{i + 1};
+        item = this.getElementAt(i);
     end
     function i = getSelectedIndex(this)
         i = this.iCurrent;

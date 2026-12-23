@@ -237,7 +237,7 @@ test('file path: copied by the page, or displayed if the browser refuses', async
     await page.keyboard.press('Escape');
     return;
   }
-  const field = page.getByTitle('Filter the files to process');
+  const field = page.locator('.process-panel').getByPlaceholder('Filter files (names)');
   await field.click();
   await page.keyboard.press('ControlOrMeta+v');
   assert.match(await field.inputValue(), /Subject01.*\.mat$/);
