@@ -108,6 +108,7 @@ Seen in the web version or read in the code:
 - `process_bandpass.m:145`: no clear message when both frequencies are 0.
 - `bst_webread.m`: the second download method damages binary files.
 - `channel_add_loc.m:152`: sensor without position. `export_channel.m:192`: three formats of the list are not written.
+- `view_fem_tensors.m:144`, `import_femlayers.m:78`: called from a script with all the options (the menus work).
 - `bst_figures.m:2053`: new cluster in a figure without channels. `figure_timefreq.m:708`: figure already closed.
 
 ## How to continue this log
