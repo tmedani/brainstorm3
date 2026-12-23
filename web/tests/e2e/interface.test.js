@@ -335,7 +335,8 @@ test('processes: filter of the files, search in the menu, process that does not 
   await popup().getByRole('button', { name: 'Cancel' }).click();
   await popup().waitFor({ state: 'detached' });
   // Without files: the process stays in the list, with an error
-  await panel.locator('.ui-files:visible li').first().click();
+  // MATLAB disables the list for a moment when the window closes, as on the desktop
+  await panel.locator('.ui-files:visible:not(.is-disabled) li').first().click();
   await page.keyboard.press('Delete');
   await panel.filter({ hasText: 'Data [0]' }).waitFor();
   await panel.getByTitle('Start').click();

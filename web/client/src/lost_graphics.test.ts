@@ -6,11 +6,12 @@
 // The graphics card stops. WebGL is simulated.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
-const gpu = vi.hoisted(() => ({ lost: (() => {}) as () => void, dispose: vi.fn(), created: 0, isLost: false, lostInDrawing: false }));
+const gpu = vi.hoisted(() => ({ lost: (() => {}) as () => void, dispose: vi.fn(), created: 0, isLost: false, lostInDrawing: false, isRefused: false }));
 vi.mock('three', async (importOriginal) => ({
   ...(await importOriginal<typeof import('three')>()),
   WebGLRenderer: class {
     constructor() {
+      if (gpu.isRefused) throw new Error('Web page caused context loss and was blocked');
       gpu.created++;
       gpu.isLost = false;
     }
@@ -52,7 +53,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   drawImage.mockClear();
   gpu.dispose.mockClear();
-  Object.assign(gpu, { isLost: false, lostInDrawing: false });
+  Object.assign(gpu, { isLost: false, lostInDrawing: false, isRefused: false });
   const ctx = { setTransform: vi.fn(), fillRect: vi.fn(), save: vi.fn(), restore: vi.fn(), drawImage };
   vi.stubGlobal('document', { fonts: { ready: Promise.resolve() }, createElement: () => ({ getContext: () => ctx, toDataURL: () => 'data:image/png;base64,picture' }) });
 });
@@ -103,4 +104,19 @@ test('a new canvas replaces the lost one: the old one is released', () => {
   isWebGL();
   expect(gpu.created).toBe(created + 1);
   expect(gpu.dispose).toHaveBeenCalledTimes(1);
+});
+
+test('the browser refuses a new canvas after a loss: the page tries again, and does not say that there are no 3D graphics', async () => {
+  isWebGL();
+  gpu.isLost = true;
+  gpu.isRefused = true;
+  gpu.lost();
+  vi.advanceTimersByTime(2000);
+  expect(isWebGL()).toBe(true);
+  const refused = takePicture(graphics, 1, 1).catch((err: Error) => err.message);
+  await vi.advanceTimersByTimeAsync(9000);
+  expect(await refused).toMatch(/do not work now/);
+  gpu.isRefused = false;
+  await vi.advanceTimersByTimeAsync(11000);
+  expect(await takePicture(graphics, 1, 1)).toBe('picture');
 });

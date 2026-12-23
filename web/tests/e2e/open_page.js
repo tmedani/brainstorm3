@@ -16,6 +16,7 @@ const webDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 
 
 /**
  * Environment variables: BST_TEST_MATLAB (program), BST_TEST_HOME (folder made by create_test_database.m),
+ * BST_TEST_ARGS (options of Chromium. Drawing without graphics card: --use-angle=swiftshader --enable-unsafe-swiftshader),
  * BST_TEST_PICTURES (folder), BST_TEST_ENGINE: chromium (Chrome, Edge), firefox, or webkit (Safari), BST_TEST_BROWSER (other program)
  */
 export async function openPage({ isLocal = true } = {}) {
@@ -32,7 +33,7 @@ export async function openPage({ isLocal = true } = {}) {
   });
   const browser = await playwright[engine].launch({
     executablePath: process.env.BST_TEST_BROWSER,
-    args: engine === 'chromium' ? ['--use-angle=gl-egl', '--ignore-gpu-blocklist'] : [],
+    args: engine === 'chromium' ? (process.env.BST_TEST_ARGS ?? '--use-angle=gl-egl --ignore-gpu-blocklist').split(' ') : [],
   });
   console.log(`Browser: ${engine} ${browser.version()}`);
   const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();

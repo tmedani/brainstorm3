@@ -298,6 +298,10 @@ interface SharedUniforms {
 // ===== GRAPHICS CARD =====
 let renderer: WebGLRenderer | null | undefined;
 let onRestored: () => void = () => {};
+/** After a loss, the browser can refuse a new canvas for some time: try again later (milliseconds) */
+const RETRY = 10000;
+let hasWorked = false;
+let nextTry = 0;
 /** Identifier of the newest program (shader) of three.js that was already used */
 let lastProgram = -1;
 const onePixel = new Uint8Array(4);
@@ -313,15 +317,16 @@ function release(material: ShaderMaterial): void {
 /** The graphics card can stop: called when the figures must be drawn again. */
 export const onGraphicsRestored = (callback: () => void) => void (onRestored = callback);
 
-/** One for all the figures: the web browsers limit their number. Null: this computer has no 3D graphics. */
+/** One for all the figures: the web browsers limit their number. Null: no 3D graphics on this computer, or not now. */
 function getRenderer(): WebGLRenderer | null {
-  if (renderer === undefined) {
+  if (renderer === undefined && Date.now() >= nextTry) {
     try {
       renderer = new WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: true, powerPreference: 'high-performance' });
       renderer.outputColorSpace = LinearSRGBColorSpace;
       renderer.setPixelRatio(1);
       renderer.autoClear = false;
       renderer.sortObjects = true;
+      hasWorked = true;
       const current = renderer;
       kept.clear();
       current.domElement.addEventListener('webglcontextrestored', () => {
@@ -338,12 +343,17 @@ function getRenderer(): WebGLRenderer | null {
         onRestored();
       }, 2000));
     } catch {
-      renderer = null;
+      if (hasWorked) {
+        renderer = undefined;
+        nextTry = Date.now() + RETRY;
+        setTimeout(() => onRestored(), RETRY);
+      } else renderer = null;
     }
   }
-  return renderer;
+  return renderer ?? null;
 }
-export const isWebGL = (): boolean => getRenderer() !== null;
+/** False: this browser has no 3D graphics. True: it has, but maybe they do not work now. */
+export const isWebGL = (): boolean => getRenderer() !== null || hasWorked;
 
 /** All the scenes of the page */
 const scenes = new Set<Scene3D>();

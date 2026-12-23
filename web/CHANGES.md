@@ -57,15 +57,23 @@ Not corrected, on purpose: a lock for two programs on the same database, and saf
 | Ctrl+C in the terminal stopped MATLAB immediately: the last changes were lost, and the next start was refused. MATLAB now has its own group of processes, and closes as with the button Quit | Tested with the real MATLAB on Linux (`closing.test.js`). Not tested on macOS and Windows |
 | MATLAB interrupted in the middle of a message: the connection is closed, and the next messages are not blocked | Error tested (`test_components.m`), interruption only read |
 | Short commands: the explorer is sent only at the end. Before, a folder could close again after a change of view. Error of a previous correction, found by the tests | Tested (`test_components.m` and browsers) |
+| 3D figures: when the browser refuses a new 3D drawing after a crash of its graphics, the page said that there are no 3D graphics, and never tried again. Now it tries every 10 seconds | Tested (page, and Chromium with a crash made on purpose) |
 | Text that is not validated stays when the other page changes the same field. Units of the Record panel. First letters in the long lists | Units and letters tested, text only read |
 
 ### Results of the tests, last code of 2026-12-23
-- 46 tests with the real MATLAB: all pass in R2024a and R2026b. R2025b: 45, then one test fails sometimes, because this MATLAB crashes when it exits, also without Brainstorm.
-- 38 tests of the page: all pass in Chromium, Firefox, WebKit and Google Chrome. Windows, macOS and the real Safari are not tested.
+- 47 tests with the real MATLAB (`tests/api`), and `test_sync.m`, `test_components.m`: all pass in R2024a and R2026b. R2025b was tested only with the code before the fourth review.
+- 97 tests without MATLAB: 65 of the page, 32 of the gateway. All pass.
+- 39 tests in a web browser: all pass in Firefox, WebKit, and Chromium with software drawing. Windows, macOS and the real Safari are not tested. Google Chrome was tested only with the code before the fourth review.
+- Seen one time in WebKit, not explained: a new name typed in the explorer was not saved. Not repeated in 1864 attempts.
+- Chromium of the tests with the NVIDIA card of our computer: its graphics part crashes about 121 seconds after its start, also when no figure was open during the first 85 seconds. Not seen with software drawing, in Firefox or in WebKit. The test that is running at this moment can fail: use the option BST_TEST_ARGS of `tests/e2e/open_page.js`.
 
 ## Commits of 2026-12-23
 | Commit | Change |
 |---|---|
+| 029622ea | Ctrl+C in the terminal, explorer that stays open |
+| e63a9166 | a message is never sent in the middle of another one |
+| 996b40f7 | corrections after the fifth review |
+| ebabd78d | corrections after the fourth review |
 | d6549775 | list position outside of its limits, test of the file path |
 | 36846a5b | corrections after the third review |
 | 2dbff180 | safety document corrected after the second review |
