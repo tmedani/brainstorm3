@@ -59,6 +59,9 @@ function receive(event: ServerEvent): void {
     case 'link':
       openLink(event.url);
       break;
+    case 'clipboard':
+      void copyText(event.text);
+      break;
     case 'tree':
       void refreshTree();
       break;
@@ -104,6 +107,17 @@ function receive(event: ServerEvent): void {
       break;
     default:
       break;
+  }
+}
+
+/** The browser can refuse to write in the clipboard: then, show the text. Only the page in front can do it. */
+async function copyText(text: string): Promise<void> {
+  if (!document.hasFocus()) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast('Copied to the clipboard');
+  } catch {
+    setState({ text: { title: 'Copy this text', text } });
   }
 }
 

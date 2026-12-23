@@ -259,6 +259,7 @@ export type ServerEvent =
   | { event: 'error'; title: string; message: string; details: string }
   | { event: 'text'; title: string; text: string }
   | { event: 'link'; url: string }
+  | { event: 'clipboard'; text: string }
   | { event: 'tree'; revision: number }
   | { event: 'tree.marked'; ids: List<string>; bad: List<string> }
   | { event: 'tree.edit'; id: string }

@@ -193,6 +193,27 @@ test('time box and shortcuts of the recordings', async () => {
   assert.equal(Number(await time()), 123);
 });
 
+test('file path: copied by the page, or displayed if the browser refuses', async () => {
+  await row('Sim ERP').click({ button: 'right' });
+  await page.locator('.menu-item', { hasText: /^File$/ }).hover();
+  await page.locator('.menu-item', { hasText: 'Copy file path to clipboard' }).click();
+  const isCopied = await Promise.any([
+    page.getByText('Copied to the clipboard').waitFor({ timeout: 10000 }).then(() => true),
+    dialog().getByText('Copy this text').waitFor({ timeout: 10000 }).then(() => false)]);
+  console.log(`Clipboard: ${isCopied ? 'copied' : 'refused, the text is displayed'}`);
+  if (!isCopied) {
+    assert.match(await dialog().innerText(), /data_\S*\.mat/);
+    await page.keyboard.press('Escape');
+    return;
+  }
+  const field = page.getByLabel(/^Current time/);
+  await field.click();
+  await field.fill('');
+  await page.keyboard.press('ControlOrMeta+v');
+  assert.match(await field.inputValue(), /Subject01.*\.mat$/);
+  await page.keyboard.press('Escape');
+});
+
 test('preferences: button of the toolbar, help of the options', async () => {
   await page.getByRole('button', { name: 'Edit preferences' }).click();
   await dialog().getByText('Preferences').first().waitFor();

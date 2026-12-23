@@ -162,6 +162,11 @@ test('menus: send to the process box, bad channels, and windows that are not ava
   await readTree();
   assert.deepEqual(toList(tree.bad).map((k) => tree.ids[k]), [trial]);
   assert.deepEqual(toList((await run('data', 'Accept trial')).find((e) => e.event === 'tree.marked').bad), []);
+  // The clipboard belongs to the page, not to MATLAB
+  const file = toList(tree.files)[tree.ids.indexOf(trial)];
+  const copied = (await run('data', 'Copy file path to clipboard')).filter((e) => e.event === 'clipboard');
+  assert.equal(copied.length, 1);
+  assert.ok(copied[0].text.replaceAll('\\', '/').endsWith(file), copied[0].text);
   // Figures that are not available: a message, and no figure without its content
   const isMissing = async (type, name) => {
     const events = await run(type, name);
