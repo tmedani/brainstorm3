@@ -95,21 +95,26 @@ All the other code is in new files (`web`, `toolbox/web`).
 
 ## Errors of Brainstorm itself, found and not changed
 Repeated on the desktop:
+- **Important**: `out_figure_timeseries.m:60`: "Export to database" with a montage. Most montages give an error. With a magnetometer figure and the montage "MEG GRAD2" or "MEG GRAD3", the gradiometer signals are saved under the names of the magnetometers, without a message.
+- **Important**: `out_channel_ascii.m:77`: EEG positions of a file with MEG and EEG cannot be exported in most text formats. The MEG sensors are read as NIRS pairs.
+- **Important**: `tess_normals.m:45`: the server mode uses another method for the normals. The constrained sources are different.
 - `figure_3d.m:4992`, `bst_navigator.m:384`, `panel_channel_editor.m:732`: keys Space, F2, Shift+Escape in some figures.
 - `view_noisecov.m:65`: noise covariance "MEG (interactive)" with GRAD and MAG sensors.
 - `panel_surface.m:1549`: statistic on the scalp, `Colormap` must be `ColormapType`.
 - `view_histogram.m:158`: histogram of complex values.
+- `process_bandpass.m:145`: no clear message when both frequencies are 0.
+- `channel_add_loc.m:152`: sensor without position. `bst_figures.m:2053`: new cluster in a figure without channels.
+- `export_channel.m:192`: three formats of the list are not written. `out_channel_megdraw.m:44`: only one measure of the fiducials.
+- `out_fopen_brainamp.m`: channels without position. `out_data_snirf.m`, `out_channel_bids.m`: no NIRS channels.
+- `in_mri_nii.m:150`: Analyze volume. `out_tess_obj.m`, `in_tess_wftobj.m`: OBJ surface written by Brainstorm.
+- From a script only: `view_fem_tensors.m:144`, `import_femlayers.m:78`, `export_label.m` (field `TessNbVertices`), `process_timefreq.m:97` (PSD without the option `edit`, server mode).
 
 Seen in the web version or read in the code:
 - **Important**: `bst_save.m:107`: when a file cannot be written, "Retry" deletes the old file, and "Cancel" returns as if it was saved.
 - `panel_process_select.m:3414`: variable `sInputsB` does not exist.
-- `out_figure_timeseries.m:188`, `gui_figure_data.m:158`: "Export to database" with a montage.
 - `panel_surface.m:725`: one 3D view option on a figure without surface.
-- `process_bandpass.m:145`: no clear message when both frequencies are 0.
 - `bst_webread.m`: the second download method damages binary files.
-- `channel_add_loc.m:152`: sensor without position. `export_channel.m:192`: three formats of the list are not written.
-- `view_fem_tensors.m:144`, `import_femlayers.m:78`: called from a script with all the options (the menus work).
-- `bst_figures.m:2053`: new cluster in a figure without channels. `figure_timefreq.m:708`: figure already closed.
+- `figure_timefreq.m:708`: figure already closed. `bst_userstat.m:68`: no network.
 
 ## How to continue this log
 For each change: date, what the user sees, files, how it was tested. Write "not tested" when it is not tested.
