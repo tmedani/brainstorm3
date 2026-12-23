@@ -1,8 +1,6 @@
-classdef BoxLayout
-% BOXLAYOUT: Name of javax.swing.BoxLayout when MATLAB runs without Java (web interface).
-%
-% Empty class. It exists only because a MATLAB file that contains "import javax.swing.BoxLayout"
-% cannot be read at all if the name is unknown.
+classdef BoxLayout < handle
+% BOXLAYOUT: Stand-in for javax.swing.BoxLayout when MATLAB runs without Java (web interface).
+% Components in one line or in one column.
 
 % @=============================================================================
 % This function is part of the Brainstorm software:
@@ -24,4 +22,20 @@ classdef BoxLayout
 %
 % Authors: Takfarinas Medani, 2026
 
+properties
+    Axis = 0;
+end
+properties (Constant)
+    X_AXIS    = 0;
+    Y_AXIS    = 1;
+    LINE_AXIS = 2;
+    PAGE_AXIS = 3;
+end
+methods
+    function this = BoxLayout(jPanel, axis) %#ok<INUSL>
+        if (nargin >= 2)
+            this.Axis = axis;
+        end
+    end
+end
 end

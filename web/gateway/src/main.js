@@ -25,6 +25,7 @@ Usage: node web/gateway/src/main.js [options]
   --home <folder>   Other home folder, for the tests
   --no-open         Do not open the web browser
   --keep            Do not stop when all the pages are closed
+  --log <file>      Write all the messages of MATLAB in this file, to report a problem
   --help            This text
 `;
 const IDLE_MINUTES = 10;
@@ -35,6 +36,7 @@ const { values: options } = parseArgs({
     port: { type: 'string', default: '0' },
     local: { type: 'boolean', default: false },
     home: { type: 'string' },
+    log: { type: 'string' },
     'no-open': { type: 'boolean', default: false },
     keep: { type: 'boolean', default: false },
     help: { type: 'boolean', default: false },
@@ -56,7 +58,7 @@ try {
 }
 
 const key = randomBytes(24).toString('hex');
-const matlab = new Matlab({ brainstormDir, matlab: options.matlab, isLocal: options.local, home: options.home });
+const matlab = new Matlab({ brainstormDir, matlab: options.matlab, isLocal: options.local, home: options.home, logFile: options.log, hasPages: () => server.countPages() > 0 });
 const commands = Object.keys(JSON.parse(readFileSync(path.join(webDir, 'contract', 'commands.json'), 'utf8')));
 const server = createServer({ matlab, key, commands, pageDir, onQuit: stop });
 
@@ -91,7 +93,10 @@ async function stop(isForced = false) {
     console.log('Brainstorm stops at the end of the computation. To stop now: Ctrl+C again.');
   }
   isStopping = true;
-  await matlab.quit({ isForced });
+  if (!(await matlab.quit({ isForced }))) {
+    isStopping = false;
+    return;
+  }
   server.closeAllConnections();
   server.close();
   process.exit(0);

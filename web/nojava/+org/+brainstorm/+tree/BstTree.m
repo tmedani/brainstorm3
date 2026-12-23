@@ -3,6 +3,9 @@ classdef BstTree < javax.swing.JComponent
 %
 % The database explorer (panel_protocols.m) writes in this object. The web browser reads it with
 % bst_web_tree.m. The object is also its own model: getModel() returns the object itself.
+%
+% The lists of files to process (panel_nodelist.m) are also trees: they are displayed as the other controls,
+% see bst_web_panel.m.
 
 % @=============================================================================
 % This function is part of the Brainstorm software:
@@ -32,6 +35,12 @@ properties
     isMarked  = false;   % True if the marked nodes changed
     Reveal    = [];      % Node that the browser has to expand, or []
     isEdit    = false;   % True if the browser has to edit the name of the selected node
+    Expand    = '';      % 'all' or 'none' if the browser has to open or close all the folders
+end
+properties (Constant)
+    SINGLE_TREE_SELECTION        = 1;
+    CONTIGUOUS_TREE_SELECTION    = 2;
+    DISCONTIGUOUS_TREE_SELECTION = 4;
 end
 methods
     function this = BstTree(varargin)
@@ -55,6 +64,29 @@ methods
     function reload(this, varargin)
         this.Revision  = this.Revision + 1;
         this.isChanged = true;
+        this.touch();
+    end
+    function refresh(this)
+        this.reload();
+        this.fire('TreeStructureChangedCallback');
+    end
+    function updateUI(this)
+        this.touch();
+    end
+    function nodes = getNodes(this)
+        nodes = [this.Root.Children{:}];
+    end
+    function removeAllNodes(this)
+        this.Root.removeAllChildren();
+        this.SelNodes = [];
+        this.refresh();
+    end
+    function removeSelectedNodes(this)
+        for i = 1:length(this.SelNodes)
+            this.SelNodes(i).removeFromParent();
+        end
+        this.SelNodes = [];
+        this.refresh();
     end
     function nodes = getPathToRoot(~, node)
         nodes = node.getPath();
@@ -64,6 +96,10 @@ methods
     end
 
     % ===== SELECTION =====
+    % The object is also its own selection model
+    function model = getSelectionModel(this)
+        model = this;
+    end
     function paths = getSelectionPaths(this)
         paths = [];
         for i = 1:length(this.SelNodes)
@@ -77,6 +113,13 @@ methods
         end
     end
     function setSelectionPath(this, path)
+        if isempty(path)
+            if ~isempty(this.SelNodes)
+                this.SelNodes = [];
+                this.touch();
+            end
+            return;
+        end
         this.SelNodes  = path.getLastPathComponent();
         this.Reveal    = this.SelNodes;
         this.isChanged = true;
@@ -89,14 +132,35 @@ methods
 
     % ===== DISPLAY: DONE BY THE BROWSER =====
     function expandPath(this, path)
-        this.Reveal    = path.getLastPathComponent();
+        node = path.getLastPathComponent();
+        % Same as in protocolTreeExpand_Callback: the content of the folders is read when they are opened
+        if ismember(node.Type, {'condition', 'rawcondition', 'studysubject', 'study', 'defaultstudy'}) && (node.StudyIndex ~= 0)
+            panel_protocols('CreateStudyNode', node);
+        end
+        this.Reveal    = node;
         this.isChanged = true;
     end
     function collapsePath(~, varargin),        end
     function scrollPathToVisible(~, varargin), end
     function setCursor(~, varargin),           end
+    % Only used to open or close all the folders, see panel_protocols('ExpandAll')
     function n = getRowCount(~)
-        n = 0;
+        n = 1;
+    end
+    function expandRow(this, varargin)
+        this.Expand    = 'all';
+        this.isChanged = true;
+    end
+    function collapseRow(this, varargin)
+        this.Expand    = 'none';
+        this.isChanged = true;
+    end
+    function setSelectionMode(~, varargin),    end
+    function setEditable(~, varargin),         end
+    function setRowHeight(~, varargin),        end
+    function setToggleClickCount(~, varargin), end
+    function jEditor = getCellEditor(~)
+        jEditor = javax.swing.JTextField();
     end
     function res = isEditing(~)
         res = false;

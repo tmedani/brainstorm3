@@ -205,13 +205,6 @@ if isempty(Modality)
 end
 
 %% ===== CREATE FIGURE =====
-% Interface in a web browser
-if bst_isweb()
-    hFig = [];
-    iFig = [];
-    bst_web_figure('ViewSurfaceData', iDS, SurfaceFile, OverlayFile, Modality, NewFigure);
-    return;
-end
 % Try to get an existing figure with the same figures and data
 if ~isempty(hFigOld)
     % Get existing figure handles

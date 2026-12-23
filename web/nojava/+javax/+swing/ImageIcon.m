@@ -1,4 +1,4 @@
-classdef ImageIcon < handle
+classdef ImageIcon < javax.swing.Icon
 % IMAGEICON: Stand-in for javax.swing.ImageIcon when MATLAB runs without Java (web interface).
 % Only keeps the name of the file: the browser displays web/client/public/icons/<name>.svg
 
@@ -30,6 +30,8 @@ methods
         if (nargin >= 1)
             this.FileName = fileName;
         end
+    end
+    function this = getImage(this)
     end
 end
 end

@@ -1,8 +1,5 @@
-classdef MouseEvent
-% MOUSEEVENT: Name of java.awt.event.MouseEvent when MATLAB runs without Java (web interface).
-%
-% Empty class. It exists only because a MATLAB file that contains "import java.awt.event.MouseEvent"
-% cannot be read at all if the name is unknown.
+classdef MouseEvent < java.awt.event.ActionEvent
+% MOUSEEVENT: Same as java.awt.event.MouseEvent when MATLAB runs without Java (web interface).
 
 % @=============================================================================
 % This function is part of the Brainstorm software:
@@ -24,4 +21,9 @@ classdef MouseEvent
 %
 % Authors: Takfarinas Medani, 2026
 
+methods
+    function this = MouseEvent(source, id, when, modifiers, x, y, clickCount, varargin) %#ok<INUSL>
+        this@java.awt.event.ActionEvent(source, struct('Button', 1, 'ClickCount', clickCount, 'X', x, 'Y', y, 'Modifiers', modifiers));
+    end
+end
 end

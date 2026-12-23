@@ -82,6 +82,10 @@ for iProtocol = 1:length(GlobalData.DataBase.ProtocolInfo)
     if ~GlobalData.DataBase.isProtocolModified(iProtocol)
         continue;
     end
+    % Web interface: this protocol was saved by another Brainstorm, ask the user later
+    if bst_isweb() && bst_web_sync('IsConflict', iProtocol)
+        continue;
+    end
     % Create protocol matrix
     ProtocolMat.ProtocolInfo      = GlobalData.DataBase.ProtocolInfo(iProtocol);
     ProtocolMat.ProtocolSubjects  = GlobalData.DataBase.ProtocolSubjects(iProtocol);
@@ -102,6 +106,9 @@ for iProtocol = 1:length(GlobalData.DataBase.ProtocolInfo)
         disp(['BST> Error: Cannot save file "' ProtocolFile '".']);
         continue;
     end
+    if bst_isweb()
+        bst_web_sync('Saved', iProtocol);
+    end
     % Unload all the protocols that are not currently used
     if (iProtocol ~= GlobalData.DataBase.iProtocol)
         GlobalData.DataBase.ProtocolSubjects(iProtocol) = db_template('ProtocolSubjects');
@@ -115,8 +122,15 @@ end
 %disp('BST> Saving user preferences...');
 % Get brainstorm database filename
 BrainstormDbFile = bst_get('BrainstormDbFile');
+% Web interface: keep the preferences saved by another Brainstorm
+if bst_isweb()
+    BstMat = bst_web_sync('Merge', BstMat);
+end
 % Save file
 bst_save(BrainstormDbFile, BstMat, 'v7');
+if bst_isweb()
+    bst_web_sync('Merged', BstMat);
+end
 % Record current time
 GlobalData.DataBase.LastSavedTime = tic();
 % Close progress bar

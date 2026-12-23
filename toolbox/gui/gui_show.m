@@ -46,10 +46,6 @@ global GlobalData;
 panelContainer = [];
 % Headless mode: exit
 if (GlobalData.Program.GuiLevel == -1)
-    % Interface in a web browser
-    if bst_isweb()
-        bst_web('NotAvailable', 'This window');
-    end
     return
 end
 

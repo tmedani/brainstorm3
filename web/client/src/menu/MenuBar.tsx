@@ -6,7 +6,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MenuItem } from '../api/types';
 import { editPreferences } from '../state/actions';
-import { unloadAll } from '../state/figures';
+import { call } from '../api/connection';
+import { run } from '../state/messages';
 import { getState, setState, useStore } from '../state/store';
 import { toggleTheme, useTheme } from '../state/theme';
 import { Icon } from '../text/Icon';
@@ -75,7 +76,7 @@ export function MenuBar() {
         <button type="button" className="tool-button" onClick={toggleTheme} title={theme === 'light' ? 'Dark theme' : 'Light theme'} aria-label={theme === 'light' ? 'Dark theme' : 'Light theme'}>
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.3" /><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" /></svg>
         </button>
-        <button type="button" className="tool-button" onClick={() => void unloadAll()} title="Close all figures and clear memory" aria-label="Close all figures and clear memory"><Icon name="iconDelete" /></button>
+        <button type="button" className="tool-button" onClick={() => void run(call('memory.unload'))} title="Close all figures and clear memory" aria-label="Close all figures and clear memory"><Icon name="iconDelete" /></button>
       </div>
       {open && <Menu key={open.index} items={open.items} place={open.place} onClose={close} onLeft={() => show(open.index - 1)} onRight={() => show(open.index + 1)} />}
     </header>

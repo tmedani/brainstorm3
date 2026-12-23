@@ -66,6 +66,13 @@ methods
     function setUserObject(this, value), this.UserObject = value;          end
     function setMarked(this, value),     this.Marked     = logical(value); end
 
+    % ===== COPY: WITHOUT PARENT AND CHILDREN =====
+    function node = clone(this)
+        node = org.brainstorm.tree.BstNode(this.Type, this.Comment, this.FileName, this.ItemIndex, this.StudyIndex, this.Modifier);
+        node.Marked     = this.Marked;
+        node.UserObject = this.UserObject;
+    end
+
     % ===== PARENT AND CHILDREN =====
     function node = add(this, varargin)
         % add(node), or add(type, comment, fileName, iItem, iStudy, modifier)

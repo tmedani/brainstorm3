@@ -6,6 +6,9 @@
 import { toList } from '../api/decode';
 import type { TreeAnswer } from '../api/types';
 
+/** Files moved with the mouse */
+export const DRAG_TYPE = 'application/x-brainstorm-nodes';
+
 export interface TreeNode {
   id: string;
   type: string;

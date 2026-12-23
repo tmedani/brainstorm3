@@ -3,89 +3,7 @@
 // Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
 // Authors: Takfarinas Medani, 2026
 
-import type { MatlabArray } from './decode';
-
 // Messages of toolbox/web/bst_web*.m
-
-export interface Figure {
-  id: number;
-  kind: 'timeseries' | 'surface';
-  title: string;
-  file: string;
-  dataFile: string;
-  surfaceFile: string;
-  modality: string;
-  /** Protocol of this figure */
-  context?: number;
-  isStatic: boolean;
-  isRaw: boolean;
-  nTime: number;
-  timeStart: number;
-  timeStop: number;
-  fullStart: number;
-  fullStop: number;
-  factor: number;
-  units: string;
-  /** Display options kept by MATLAB: empty for a new figure */
-  view?: object;
-  // Only for the surfaces
-  surfaceType?: string;
-  nVertices?: number;
-  nFaces?: number;
-  surfAlpha?: number;
-  /** RGB of the sulci, then of the gyri */
-  anatomyColor?: [number[], number[]];
-  showSulci?: boolean;
-  smooth?: number;
-  dataThreshold?: number;
-  dataAlpha?: number;
-  dataMinMax?: [number, number] | [];
-  colormapType?: string;
-  viewRotation?: number[][];
-}
-
-export interface TimeseriesAnswer {
-  figure: Figure;
-  channels: string | string[];
-  isGFP: boolean;
-  values: MatlabArray<Float32Array>;
-}
-
-/** Limits and units of a source map. In a continuous file, the limits are different for each page. */
-export interface MapScale {
-  dataMinMax: [number, number];
-  factor: number;
-  units: string;
-}
-
-export interface MapAnswer extends MapScale {
-  first: number;
-  last: number;
-  values: MatlabArray<Float32Array>;
-  /** One value for each scout: a scout can be covered by another one, but its value counts for the limits of the colormap */
-  scouts?: MatlabArray<Float32Array>;
-}
-
-export interface SurfaceAnswer {
-  file: string;
-  vertices: MatlabArray<Float32Array>;
-  faces: MatlabArray<Uint32Array>;
-  sulci: MatlabArray<Uint8Array>;
-  /** 1: left, 2: right, 0: unknown */
-  hemisphere: MatlabArray<Uint8Array>;
-}
-
-export interface Colormap {
-  type: string;
-  name: string;
-  isAbsoluteValues: boolean;
-  isRealMin: boolean;
-  maxMode: string;
-  minValue: number | null;
-  maxValue: number | null;
-  displayColorbar: boolean;
-  colors: MatlabArray<Float32Array>;
-}
 
 export type List<T> = T | T[];
 
@@ -107,6 +25,10 @@ export interface TreeAnswer {
   iProtocols: List<number>;
   iProtocol: number;
   isReadOnly: boolean;
+  /** Open or close all the folders */
+  expand: 'all' | 'none' | '';
+  searches: List<string>;
+  iSearch: number;
 }
 export type ExplorerMode = 'Subjects' | 'StudiesSubj' | 'StudiesCond';
 
@@ -126,6 +48,7 @@ export interface MenuItem {
   min?: number;
   max?: number;
   step?: number;
+  isSlider?: boolean;
   /** Items added by the page */
   run?: () => void;
   load?: () => Promise<MenuItem[]>;
@@ -135,29 +58,165 @@ export interface SessionInfo {
   version: { Name: string; Version: string; Date: string };
   matlab: string;
   isJava: boolean;
-  isFlipY: boolean;
-  isZeroLine: boolean;
-  displayMode: string;
-  isUniform: boolean;
-  link: LinkState;
-  figures: Figure[];
 }
 
-/** State shared by all the figures. Empty lists: not defined */
-export interface LinkState {
-  time: number | [];
-  page: List<number>;
-  channels: List<string>;
+// ===== FIGURES =====
+/** Changes of the figures and of the panels, see bst_web_draw.m */
+export interface DrawMessage {
+  /** Each message has a number: the messages older than the copy of the page are ignored */
+  number: number;
+  objects: List<ObjectChange>;
+  axes: List<AxesInfo>;
+  deleted: List<number>;
+  /** Figure in front of the others, 0: none */
+  current?: number;
+  ui?: UiChanges;
 }
 
-/** The value of a list of choices is an index, first = 1 */
-export type FormField = { name: string; label: string; help?: string } & (
-  | { kind: 'section' }
-  | { kind: 'text'; value: string }
-  | { kind: 'path'; value: string; target: 'files' | 'dirs' }
-  | { kind: 'check'; value: boolean }
-  | { kind: 'radio' | 'select'; choices: List<string>; value: number }
-);
+export interface ObjectChange {
+  h: number;
+  type: string;
+  parent: number;
+  set: Record<string, unknown>;
+  children?: List<number>;
+  /** Component with the controls */
+  panel?: number;
+}
+
+/** Values computed by MATLAB from the content of the axes */
+export interface AxesInfo {
+  h: number;
+  xlim: [number, number];
+  ylim: [number, number];
+  zlim?: [number, number];
+  clim: [number, number];
+  is3D: boolean;
+  camera?: Camera;
+  /** What the left button of the mouse does in a 3D view */
+  drag?: 'rotate' | 'pan' | 'none' | 'matlab';
+  isWheel?: boolean;
+  xtick?: List<number>;
+  ytick?: List<number>;
+  xticklabel?: List<string>;
+  yticklabel?: List<string>;
+}
+
+export interface Camera {
+  position: number[];
+  target: number[];
+  up: number[];
+  /** Half of the smallest side of the axes, in the units of the data */
+  half: number;
+  /** Different scales in the horizontal and in the vertical directions: the content uses all the space. [1 1] = same scale */
+  stretch?: [number, number];
+}
+
+// ===== PANELS =====
+export interface UiChanges {
+  roots?: Record<string, number>;
+  /** Windows that are visible, the last one is in front */
+  windows?: List<number>;
+  changed?: List<UiDescription>;
+}
+
+/** Control of Brainstorm, see bst_web_panel.m. The properties with their default value are not sent. */
+export interface UiDescription {
+  id: number;
+  kind: string;
+  text?: string;
+  tooltip?: string;
+  enabled?: false;
+  visible?: false;
+  selected?: boolean;
+  icon?: string;
+  color?: number[];
+  background?: number[];
+  /** 0: center, 2 or 10: left, 4 or 11: right */
+  align?: number;
+  size?: [number, number];
+  maxSize?: [number, number];
+  bold?: boolean;
+  border?: { type: string; title: string; insets: number[]; titleColor?: number[]; color?: number[] };
+  on?: List<string>;
+  layout?: UiLayout;
+  position?: UiPosition;
+  children?: List<UiDescription>;
+  menuBar?: UiDescription;
+  // Text
+  editable?: boolean;
+  columns?: number | List<TableColumn>;
+  isHtml?: boolean;
+  // Values
+  value?: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  isVertical?: boolean;
+  isInverted?: boolean;
+  isTicks?: boolean;
+  tick?: number;
+  isIndeterminate?: boolean;
+  // Lists
+  values?: List<UiItem>;
+  index?: number | List<number>;
+  edited?: string;
+  isMultiple?: boolean;
+  isWrap?: boolean;
+  /** Item to show */
+  reveal?: number;
+  renderer?: string;
+  rows?: number | List<List<string | boolean>>;
+  // Containers
+  titles?: List<string>;
+  isBottom?: boolean;
+  /** Color of the title of each tab */
+  colors?: number[][];
+  /** Files to process */
+  nodes?: List<{ type: string; name: string; file: string; isBad: boolean }>;
+  icons?: List<string>;
+  weight?: number;
+  title?: string;
+  isModal?: boolean;
+  isGlue?: boolean;
+  isHorizontal?: boolean;
+}
+
+export interface UiItem {
+  text: string;
+  type?: string;
+  comment?: string;
+  color?: number[];
+}
+
+export interface TableColumn {
+  title: string;
+  width: number;
+  editor: 'text' | 'integer' | 'none' | 'array' | 'list' | 'check';
+  values?: List<string>;
+  isCheck?: boolean;
+}
+
+export interface UiLayout {
+  type: string;
+  gaps?: number[];
+  insets?: number[];
+  isVertical?: boolean;
+  rows?: number;
+  cols?: number;
+  current?: string;
+}
+
+export type UiPosition = string | {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  weightx: number;
+  weighty: number;
+  fill: number;
+  anchor: number;
+  insets?: number[];
+};
 
 export interface FileQuestion {
   title: string;
@@ -176,8 +235,10 @@ export interface FileAnswer {
 
 export interface Question extends FileQuestion {
   id: number;
-  type: 'confirm' | 'question' | 'input' | 'checkbox' | 'radio' | 'combo' | 'color' | 'hotkey' | 'file' | 'form';
-  fields?: List<FormField>;
+  type: 'confirm' | 'question' | 'input' | 'checkbox' | 'radio' | 'combo' | 'color' | 'hotkey' | 'file' | 'picture';
+  /** Picture of a figure: number of this figure, pixels of the picture for one pixel of the page */
+  figure?: number;
+  ratio?: number;
   message?: string;
   labels?: List<string>;
   buttons?: List<string>;
@@ -194,50 +255,6 @@ export interface Progress {
   start: number;
   stop: number;
   value: number;
-}
-
-export type FileType = 'data' | 'results' | 'timefreq' | 'matrix';
-export type FilesAnswer = Record<FileType, List<string>>;
-
-export interface ProcessInfo {
-  name: string;
-  comment: string;
-  group: List<string>;
-  index: number;
-  isSeparator: boolean;
-  /** Why this process cannot be used. Empty: it can be used. */
-  reason: string;
-  path?: string;
-}
-
-export interface ProcessOption {
-  name: string;
-  kind: 'label' | 'separator' | 'text' | 'textarea' | 'value' | 'range' | 'checkbox' | 'radio' | 'radioline' | 'select' | 'list' | 'button' | 'names' | 'file' | 'unsupported';
-  choices?: List<string>;
-  dialog?: FileQuestion;
-  group: 'input' | 'process' | 'output';
-  comment: string;
-  class: string;
-  controller: string | Record<string, string> | [];
-  value?: unknown;
-  units?: string;
-  hasAll?: boolean;
-  isAll?: boolean;
-  labels?: List<string>;
-  values?: List<string | number>;
-}
-
-export interface ProcessForm {
-  name: string;
-  comment: string;
-  help: string;
-  options: List<ProcessOption>;
-}
-
-export interface ProcessResult {
-  nOutputs: number;
-  errors: List<string>;
-  warnings: List<string>;
 }
 
 export interface FolderAnswer {
@@ -263,11 +280,5 @@ export type ServerEvent =
   | { event: 'tree'; revision: number; reveal: string }
   | { event: 'tree.marked'; ids: List<string>; bad: List<string> }
   | { event: 'tree.edit'; id: string }
-  | { event: 'process.add'; ids: List<string> }
-  | { event: 'process.reset' }
-  | { event: 'figure'; figure: Figure; time: number | []; isFront: boolean }
-  | { event: 'figure.closed'; id: number }
-  | { event: 'figures.closed' }
-  | { event: 'colormaps' }
-  | { event: 'data'; file: string }
-  | ({ event: 'sync' } & LinkState);
+  | ({ event: 'draw' } & DrawMessage)
+  | { event: 'popup'; items: List<MenuItem>; component?: number };

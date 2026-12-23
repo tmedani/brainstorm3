@@ -1,4 +1,4 @@
-classdef Dimension
+classdef Dimension < handle
 % DIMENSION: Stand-in for java.awt.Dimension when MATLAB runs without Java (web interface).
 
 % @=============================================================================
@@ -22,15 +22,21 @@ classdef Dimension
 % Authors: Takfarinas Medani, 2026
 
 properties
-    width = 0;
+    width  = 0;
     height = 0;
 end
 methods
     function this = Dimension(width, height)
         if (nargin >= 2)
-            this.width = width;
-            this.height = height;
+            this.width  = double(width);
+            this.height = double(height);
         end
+    end
+    function value = getWidth(this)
+        value = this.width;
+    end
+    function value = getHeight(this)
+        value = this.height;
     end
 end
 end

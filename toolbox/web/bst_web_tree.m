@@ -43,18 +43,10 @@ end
 
 
 %% ===== CREATE =====
-% Same controls as in panel_protocols('CreatePanel')
+% The browser draws the tree: only the functions of the panel are used
 function Create() %#ok<DEFNU>
     global GlobalData;
-    jTree   = org.brainstorm.tree.BstTree();
-    jSearch = javax.swing.JTabbedPane();
-    jSearch.addTab('Database');
-    sControls = struct(...
-        'jTreeProtocols', jTree, ...
-        'jContainer',     javax.swing.JPanel(), ...
-        'jScrollPaneNew', javax.swing.JPanel(), ...
-        'jTabpaneSearch', jSearch);
-    GlobalData.Program.GUI.panels = BstPanel('Protocols', javax.swing.JPanel(), sControls);
+    GlobalData.Program.GUI.panels = panel_protocols('CreatePanel');
     panel_protocols('UpdateTree');
 end
 
@@ -165,6 +157,12 @@ function result = Get() %#ok<DEFNU>
         result.reveal = jTree.Reveal.WebId;
         jTree.Reveal  = [];
     end
+    result.expand = jTree.Expand;
+    jTree.Expand  = '';
+    % Searches: one tab for each of them, first = all the files
+    ctrl = bst_get('PanelControls', 'Protocols');
+    result.searches = ctrl.jTabpaneSearch.Titles;
+    result.iSearch  = max(0, ctrl.jTabpaneSearch.getSelectedIndex());
     % Protocols, sorted by name
     result.mode = bst_get('Layout', 'ExplorationMode');
     names = {GlobalData.DataBase.ProtocolInfo.Comment};
@@ -301,6 +299,28 @@ end
 function CheckReadOnly()
     if bst_get('ReadOnly')
         error('BstWeb:ReadOnly', 'This protocol is open in read-only mode.');
+    end
+end
+
+
+%% ===== SEARCH =====
+function Search(action, iTab) %#ok<DEFNU>
+    ctrl  = bst_get('PanelControls', 'Protocols');
+    jTabs = ctrl.jTabpaneSearch;
+    if ~strcmp(action, 'menu') && ((iTab < 0) || (iTab >= jTabs.getTabCount()))
+        error('This search does not exist anymore.');
+    end
+    switch (action)
+        case 'menu'
+            panel_protocols('MainPopupMenu', javax.swing.JButton());
+        case 'select'
+            jTabs.setSelectedIndex(iTab);
+        case 'close'
+            panel_protocols('CloseDatabaseTab', iTab);
+        case 'tabmenu'
+            jTabs.setSelectedIndex(iTab);
+            fcn = java_getcb(jTabs, 'MouseClickedCallback');
+            bst_call(fcn, jTabs, java.awt.event.ActionEvent(jTabs, struct('Button', 3)));
     end
 end
 

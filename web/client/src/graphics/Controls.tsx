@@ -1,0 +1,125 @@
+// This file is part of the Brainstorm software: https://neuroimage.usc.edu/brainstorm
+// Copyright (c) University of Southern California & McGill University
+// Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
+// Authors: Takfarinas Medani, 2026
+
+import { useEffect, useState, type CSSProperties } from 'react';
+import { toList } from '../api/decode';
+import { graphics, sendFigureEvent } from '../state/drawing';
+import { ComponentView } from '../swing/ComponentView';
+import { hasIcon, Icon } from '../text/Icon';
+import { Text } from '../text/Label';
+import { plainText } from '../text/parse_label';
+import { css } from './colors';
+import { getDash, getLineWidth } from './canvas2d';
+import { getBox, getFigureSize, getFontSize, type Box } from './layout';
+import { getLegend } from './legend';
+import type { GraphicObject } from './objects';
+
+const place = ({ x, y, width, height }: Box): CSSProperties => ({ left: x, top: y, width, height });
+
+/** Buttons, texts, panels and legends in front of the drawing. */
+export function Controls({ figure }: { figure: GraphicObject }) {
+  const list: GraphicObject[] = [];
+  const add = (parent: GraphicObject) => {
+    for (let i = parent.children.length - 1; i >= 0; i--) {
+      const child = graphics.get(parent.children[i]!);
+      if (!child?.isVisible) continue;
+      if (child.type === 'uipanel') add(child);
+      else if (['uicontrol', 'hgjavacomponent', 'legend'].includes(child.type)) list.push(child);
+    }
+  };
+  add(figure);
+  const { height } = getFigureSize(figure);
+  return list.map((object) => {
+    const box = getBox(graphics, object);
+    if (object.type === 'legend') return <Legend key={object.h} figure={figure} legend={object} />;
+    // Not placed yet
+    if (box.width < 2 || box.height < 2) return null;
+    if (object.type === 'hgjavacomponent') return <div key={object.h} className="figure-panel" style={place(box)}><ComponentView id={object.panel} /></div>;
+    return <Control key={object.h} figure={figure} control={object} box={box} figureHeight={height} />;
+  });
+}
+
+function Control({ figure, control, box, figureHeight }: { figure: GraphicObject; control: GraphicObject; box: Box; figureHeight: number }) {
+  const value = control.get('string');
+  const text = Array.isArray(value) ? value.join('\n') : String(value ?? '');
+  const [draft, setDraft] = useState<string | null>(null);
+  useEffect(() => setDraft(null), [text]);
+  const send = (next?: unknown) => sendFigureEvent(figure.h, 'control', { object: control.h, ...(next === undefined ? {} : { value: next }) });
+  const color = control.rgb('foregroundcolor') ?? [0, 0, 0];
+  const background = control.rgb('backgroundcolor');
+  const isBlack = Math.max(...color) < 0.02;
+  const isLight = background !== null && Math.min(...background) > 0.8;
+  const style: CSSProperties = {
+    ...place(box), fontSize: Math.min(13, getFontSize(control, figureHeight) * 1.1), fontWeight: control.str('fontweight') === 'bold' ? 600 : undefined,
+    // Black on light gray: colors of the page
+    color: isBlack && isLight ? undefined : css(color), background: isLight || !background ? undefined : css(background), textAlign: control.str('horizontalalignment') as 'left',
+  };
+  const isDisabled = control.str('enable') !== 'on';
+  const title = plainText(control.str('tooltip') || control.str('tooltipstring')).trim() || undefined;
+  const icon = control.str('icon');
+  const common = { style, title, disabled: isDisabled, 'data-control': control.h };
+  const label = <Text text={text} />;
+  switch (control.str('style')) {
+    case 'text': return <span className="figure-control is-text" style={style} title={title}>{label}</span>;
+    case 'edit': return (
+      <input type="text" className="figure-control ui-text" {...common} value={draft ?? text} onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => draft !== null && draft !== text && send(draft)} onKeyDown={(e) => e.key === 'Enter' && send(draft ?? text)} />
+    );
+    case 'checkbox': case 'radiobutton': return (
+      <label className="figure-control ui-check" style={style} title={title}>
+        <input type={control.str('style') === 'checkbox' ? 'checkbox' : 'radio'} checked={control.num('value') === control.num('max')} disabled={isDisabled}
+          onChange={(e) => send(e.target.checked ? control.num('max') : control.num('min'))} />{label}
+      </label>
+    );
+    case 'slider': return (
+      <input type="range" className="figure-control ui-slider" {...common} value={control.num('value')} min={control.num('min')} max={control.num('max')} step="any" onChange={(e) => send(Number(e.target.value))} />
+    );
+    case 'popupmenu': return (
+      <select className="figure-control ui-combo" {...common} value={control.num('value')} onChange={(e) => send(Number(e.target.value))}>
+        {toList(value as string | string[]).map((item, i) => <option key={i} value={i + 1}>{item}</option>)}
+      </select>
+    );
+    case 'togglebutton': case 'pushbutton': {
+      const isToggle = control.str('style') === 'togglebutton';
+      const isOn = control.num('value') === control.num('max');
+      // Buttons of a dark figure: no frame
+      return (
+        <button type="button" className={`figure-control ui-button${isLight ? '' : ' is-flat'}`} {...common} aria-pressed={isToggle ? isOn : undefined} aria-label={title}
+          onClick={() => send(isToggle ? (isOn ? control.num('min') : control.num('max')) : undefined)}>
+          {icon && hasIcon(icon) ? <Icon name={icon} /> : label}
+        </button>
+      );
+    }
+    default: return null;
+  }
+}
+
+// ===== LEGEND =====
+function Legend({ figure, legend }: { figure: GraphicObject; legend: GraphicObject }) {
+  const place = getLegend(graphics, figure, legend);
+  if (!place) return null;
+  const { left, right, top, bottom, maxHeight, fontSize } = place;
+  const style: CSSProperties = { left, right, top, bottom, maxHeight, fontSize, translate: place.isCentered ? '-50% 0' : undefined, flexDirection: place.isRow ? 'row' : 'column' };
+  return (
+    <div className={`figure-legend${legend.str('box') === 'off' ? ' is-flat' : ''}`} style={style}>
+      {place.items.map(({ name, plot }, i) => (
+        <button key={i} type="button" className={plot && !plot.isVisible ? 'is-off' : undefined} onClick={() => sendFigureEvent(figure.h, 'legend', { object: legend.h, item: i + 1 })}>
+          <Sample plot={plot} />{name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Sample({ plot }: { plot: GraphicObject | undefined }) {
+  if (!plot) return null;
+  if (plot.type !== 'line') return <span className="legend-box" style={{ background: css(plot.rgb('facecolor') ?? [0.5, 0.5, 0.5]) }} />;
+  const width = Math.min(4, getLineWidth(plot));
+  return (
+    <svg width="22" height="10" aria-hidden="true">
+      <line x1="0" x2="22" y1="5" y2="5" stroke={css(plot.rgb('color') ?? [0, 0, 0])} strokeWidth={width} strokeDasharray={getDash(plot.str('linestyle'), width).join(' ')} />
+    </svg>
+  );
+}

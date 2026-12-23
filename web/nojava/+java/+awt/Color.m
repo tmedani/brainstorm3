@@ -24,11 +24,30 @@ classdef Color
 properties
     RGB = [0 0 0];   % Values between 0 and 1
 end
+properties (Constant)
+    white     = java.awt.Color(1, 1, 1);
+    black     = java.awt.Color(0, 0, 0);
+    red       = java.awt.Color(1, 0, 0);
+    yellow    = java.awt.Color(1, 1, 0);
+    gray      = java.awt.Color(.5, .5, .5);
+    lightGray = java.awt.Color(.75, .75, .75);
+end
 methods
-    function this = Color(r, g, b)
+    function this = Color(r, g, b, varargin)
         if (nargin >= 3)
             this.RGB = double([r, g, b]);
+        elseif (nargin == 1)
+            this.RGB = double(reshape(r, 1, []));
         end
+    end
+    function value = getRed(this)
+        value = round(255 * this.RGB(1));
+    end
+    function value = getGreen(this)
+        value = round(255 * this.RGB(2));
+    end
+    function value = getBlue(this)
+        value = round(255 * this.RGB(3));
     end
 end
 end

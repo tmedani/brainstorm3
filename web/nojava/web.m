@@ -1,4 +1,4 @@
-function web(url, varargin)
+function varargout = web(url, varargin)
 % WEB: Open a link, for Brainstorm in a web browser: the page opens the link.
 %
 % USAGE:  web(url, '-browser')
@@ -29,4 +29,9 @@ if (nargin < 1) || isempty(regexp(url, '^https?://', 'once'))
     bst_web('NotAvailable', 'This link');
 else
     bst_web('Send', 'link', struct('url', url));
+end
+% status = 0: the page was opened
+if (nargout >= 1)
+    varargout = {0, [], url};
+    varargout = varargout(1:nargout);
 end

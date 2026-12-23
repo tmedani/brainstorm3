@@ -461,8 +461,8 @@ function SliderCallback(hObject, event, target)
             for ix = 1 : length(hFigs)
                 [iSurface, TessInfo] = GetSurface(hFigs(ix), isosurfFile, []);
                 colorBak = TessInfo(iSurface).AnatomyColor;
-                TessInfo(iSurface).hPatch.Vertices = Vertices;
-                TessInfo(iSurface).hPatch.Faces    = Faces;
+                set(TessInfo(iSurface).hPatch, 'Vertices', Vertices);
+                set(TessInfo(iSurface).hPatch, 'Faces',    Faces);
                 TessInfo(iSurface).nVertices       = nVertices;
                 TessInfo(iSurface).nFaces          = nFaces;
                 TessInfo(iSurface).SurfIsoValue    = newIsoValue;

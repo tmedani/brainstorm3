@@ -1,8 +1,6 @@
-classdef Box
-% BOX: Name of javax.swing.Box when MATLAB runs without Java (web interface).
-%
-% Empty class. It exists only because a MATLAB file that contains "import javax.swing.Box"
-% cannot be read at all if the name is unknown.
+classdef Box < javax.swing.JComponent
+% BOX: Stand-in for javax.swing.Box when MATLAB runs without Java (web interface).
+% Empty space between the components.
 
 % @=============================================================================
 % This function is part of the Brainstorm software:
@@ -24,4 +22,29 @@ classdef Box
 %
 % Authors: Takfarinas Medani, 2026
 
+properties
+    Glue = false;
+end
+methods (Static)
+    function jBox = createHorizontalGlue()
+        jBox = javax.swing.Box();
+        jBox.Glue = true;
+    end
+    function jBox = createVerticalGlue()
+        jBox = javax.swing.Box();
+        jBox.Glue = true;
+    end
+    function jBox = createHorizontalStrut(n)
+        jBox = javax.swing.Box();
+        jBox.Size = java.awt.Dimension(n, 1);
+    end
+    function jBox = createVerticalStrut(n)
+        jBox = javax.swing.Box();
+        jBox.Size = java.awt.Dimension(1, n);
+    end
+    function jBox = createRigidArea(jSize)
+        jBox = javax.swing.Box();
+        jBox.Size = jSize;
+    end
+end
 end

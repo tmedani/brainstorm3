@@ -174,7 +174,7 @@ for iAxes = 1:length(Handles)
     % Get title for these axes
     FigData.AxesTitle{iAxes} = get(get(Handles(iAxes).hAxes, 'Title'), 'String');
     % Get legend of these axes (newer matlab create legend if does not exist: avoided with this test)
-    if (bst_get('MatlabVersion') >= 903) && isempty(Handles(iAxes).hAxes.Legend)
+    if (bst_get('MatlabVersion') >= 903) && isempty(get(Handles(iAxes).hAxes, 'Legend'))
         hLegend = [];
     else
         hLegend = legend(Handles(iAxes).hAxes);

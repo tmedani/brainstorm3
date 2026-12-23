@@ -5,6 +5,11 @@
 
 import { parseLabel } from './parse_label';
 
+/** Same as in Java: the tags are used only if the text starts with <HTML>. */
+export function Text({ text }: { text: string }) {
+  return /^\s*<html>/i.test(text) ? <Label text={text} /> : <>{text}</>;
+}
+
 /** Text of Brainstorm, with its simple tags (bold, italic, color, new line). */
 export function Label({ text }: { text: string }) {
   return parseLabel(text).map((parts, i) => (

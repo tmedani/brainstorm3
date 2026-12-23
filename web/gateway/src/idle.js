@@ -9,7 +9,8 @@ export function watchIdle({ isUsed, delay, onIdle, interval = 10000 }) {
   const timer = setInterval(() => {
     if (isUsed()) lastUse = Date.now();
     else if (Date.now() - lastUse > delay) {
-      clearInterval(timer);
+      // The user can come back and cancel
+      lastUse = Date.now();
       onIdle();
     }
   }, interval);

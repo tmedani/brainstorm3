@@ -1,0 +1,442 @@
+// This file is part of the Brainstorm software: https://neuroimage.usc.edu/brainstorm
+// Copyright (c) University of Southern California & McGill University
+// Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
+// Authors: Takfarinas Medani, 2026
+
+import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { call } from '../api/connection';
+import { toList } from '../api/decode';
+import type { MenuItem } from '../api/types';
+import { Menu, type Place } from '../menu/Menu';
+import { hasIcon, Icon } from '../text/Icon';
+import { Text } from '../text/Label';
+import { plainText } from '../text/parse_label';
+import { components, getKey, getModifiers, sendEvent, useComponent, type Component } from './components';
+import { FileList } from './FileList';
+import { ListBox } from './ListBox';
+import { renderChildren } from './layout';
+import { Table } from './Table';
+
+interface ViewProps {
+  id: number;
+  c: Component;
+}
+
+/** The panels with a black background (MRI viewer) use the colors of Brainstorm, and not the ones of the page. */
+const DarkContext = createContext(false);
+
+const getLight = (rgb: number[]) => 0.3 * rgb[0]! + 0.59 * rgb[1]! + 0.11 * rgb[2]!;
+const isGray = (rgb: number[]) => Math.max(...rgb) - Math.min(...rgb) < 12;
+const css = (rgb: number[]) => `rgb(${rgb.join(' ')})`;
+
+/** One control of Brainstorm, with its content. */
+export function ComponentView({ id }: { id: number }) {
+  const c = useComponent(id);
+  const isDark = useContext(DarkContext);
+  if (!c || c.visible === false) return null;
+  const isDarkPanel = c.background !== undefined && getLight(c.background) < 60 && c.children.length > 0;
+  const view = <View id={id} c={c} />;
+  return isDarkPanel !== isDark && isDarkPanel ? <DarkContext value>{view}</DarkContext> : view;
+}
+
+function View(props: ViewProps) {
+  switch (props.c.kind) {
+    case 'JLabel': return <LabelView {...props} />;
+    case 'JButton': case 'JToggleButton': return <ButtonView {...props} />;
+    case 'JCheckBox': case 'JRadioButton': return <CheckView {...props} />;
+    case 'JTextField': return <TextView {...props} />;
+    case 'JTextArea': return <TextView {...props} isArea />;
+    case 'JEditorPane': return <EditorView {...props} />;
+    case 'JSpinner': return <SpinnerView {...props} />;
+    case 'JSlider': return <SliderView {...props} />;
+    case 'JComboBox': return <ComboView {...props} />;
+    case 'JList': return <ListBox {...props} />;
+    case 'BstTree': return <FileList {...props} />;
+    case 'JTable': return <Table {...props} />;
+    case 'JProgressBar': return <progress className="ui-progress" max={(props.c.max ?? 100) - (props.c.min ?? 0)} value={props.c.isIndeterminate ? undefined : (props.c.value ?? 0) - (props.c.min ?? 0)} />;
+    case 'JSeparator': return <div className="ui-separator" role="separator" />;
+    case 'Box': return <span className={props.c.isGlue ? 'ui-glue' : 'ui-strut'} style={getSize(props.c, true)} />;
+    case 'JMenu': return <MenuView {...props} />;
+    case 'JTabbedPane': return <TabsView {...props} />;
+    case 'JSplitPane': return <SplitView {...props} />;
+    default: return <PanelView {...props} />;
+  }
+}
+
+const render = (id: number): ReactNode => <ComponentView key={id} id={id} />;
+
+// ===== STYLE =====
+/** Preferred size: the texts of the page can need more space than the ones of Java. */
+function getSize({ size }: Component, isExact = false): CSSProperties {
+  if (!size) return {};
+  const [width, height] = size;
+  return isExact ? { width, height } : { minWidth: width > 0 ? `min(${width}px, 100%)` : undefined, minHeight: height > 0 ? height : undefined };
+}
+
+function useColors(c: Component): CSSProperties {
+  const isDark = useContext(DarkContext);
+  const isOwnDark = c.background !== undefined && getLight(c.background) < 60;
+  const style: CSSProperties = {};
+  if (c.color && (isDark || isOwnDark || !isGray(c.color))) style.color = css(c.color);
+  // The light gray backgrounds are the ones of the page
+  if (c.background && (isDark || isOwnDark || !isGray(c.background))) style.background = css(c.background);
+  return style;
+}
+
+const getTitle = (c: Component) => (c.tooltip ? plainText(c.tooltip).trim() : undefined);
+/** Names of the fields for the screen readers: the label before the field, in the same panel. */
+const FieldNames = createContext<Record<number, string>>({});
+
+function getFieldNames(children: number[]): Record<number, string> {
+  const names: Record<number, string> = {};
+  let label = '';
+  for (const id of children) {
+    const c = components.get(id);
+    if (!c || c.visible === false) continue;
+    if (c.kind === 'JLabel') label = plainText(c.text ?? '').trim() || label;
+    else if (label) names[id] = label.replace(/\s*:$/, '');
+  }
+  return names;
+}
+
+const useFieldName = (id: number, c: Component): string | undefined => useContext(FieldNames)[id] ?? getTitle(c)?.split('\n')[0];
+
+const getAlign = (align: number | undefined) => (align === 0 ? 'center' : align === 4 || align === 11 ? 'right' : 'left');
+const has = (c: Component, name: string) => toList(c.on).includes(name);
+
+const sendMouse = (id: number, e: MouseEvent, params: Record<string, unknown> = {}) => sendEvent(id, 'mouse', {
+  button: e.button + 1, clicks: Math.max(1, e.detail), x: e.nativeEvent.offsetX, y: e.nativeEvent.offsetY, modifiers: getModifiers(e), ...params,
+});
+
+// ===== TEXTS AND BUTTONS =====
+function LabelView({ id, c }: ViewProps) {
+  const colors = useColors(c);
+  const isActive = ['MouseClicked', 'MousePressed', 'MouseReleased'].some((name) => has(c, name));
+  return (
+    <span
+      className={`ui-label${isActive ? ' is-active' : ''}${c.enabled === false ? ' is-disabled' : ''}`} title={getTitle(c)} data-ui={id}
+      style={{ ...getSize(c), ...colors, textAlign: getAlign(c.align), fontWeight: c.bold ? 600 : undefined }}
+      role={isActive ? 'button' : undefined} tabIndex={isActive && c.enabled !== false ? 0 : undefined}
+      onClick={isActive ? (e) => sendMouse(id, e) : undefined}
+      onKeyDown={isActive ? (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        e.stopPropagation();
+        sendEvent(id, 'mouse', { button: 1, clicks: 1, x: 0, y: 0, modifiers: getModifiers(e) });
+      } : undefined}
+      onContextMenu={isActive ? (e) => {
+        e.preventDefault();
+        sendMouse(id, e, { button: 3 });
+      } : undefined}
+    >
+      {c.icon && hasIcon(c.icon) && <Icon name={c.icon} />}
+      <Text text={c.text ?? ''} />
+    </span>
+  );
+}
+
+function ButtonView({ id, c }: ViewProps) {
+  const colors = useColors(c);
+  const isToggle = c.kind === 'JToggleButton';
+  const hasImage = c.icon !== undefined && hasIcon(c.icon);
+  const isIcon = hasImage && !c.text;
+  const isMenu = c.icon === 'iconMenu';
+  return (
+    <button
+      type="button" className={isIcon ? 'tool-button ui-icon-button' : `button ui-button${isMenu ? ' is-menu' : ''}`} data-ui={id} disabled={c.enabled === false} title={getTitle(c)}
+      aria-pressed={isToggle ? (c.selected ?? false) : undefined} aria-label={isIcon ? getTitle(c)?.split('\n')[0] : undefined}
+      style={{ ...(isIcon ? {} : getSize(c)), ...colors, fontWeight: c.bold ? 600 : undefined }}
+      onClick={() => {
+        if (isToggle) components.change(id, { selected: !c.selected });
+        sendEvent(id, 'click');
+      }}
+      onContextMenu={(e) => {
+        if (!has(c, 'MouseClicked') && !has(c, 'MousePressed')) return;
+        e.preventDefault();
+        sendMouse(id, e, { button: 3 });
+      }}
+    >
+      {hasImage && !isMenu && <Icon name={c.icon!} />}
+      {c.text && <span><Text text={c.text} /></span>}
+      {isMenu && <span className="ui-arrow" />}
+    </button>
+  );
+}
+
+function CheckView({ id, c }: ViewProps) {
+  const colors = useColors(c);
+  const isRadio = c.kind === 'JRadioButton';
+  return (
+    <label className={`ui-check${c.enabled === false ? ' is-disabled' : ''}`} title={getTitle(c)} data-ui={id} style={{ ...getSize(c), ...colors }}>
+      <input
+        type={isRadio ? 'radio' : 'checkbox'} checked={c.selected ?? false} disabled={c.enabled === false}
+        onChange={() => {
+          components.change(id, { selected: isRadio || !c.selected });
+          sendEvent(id, 'click');
+        }}
+      />
+      {c.icon && hasIcon(c.icon) && <Icon name={c.icon} />}
+      {c.text && <span><Text text={c.text} /></span>}
+    </label>
+  );
+}
+
+// ===== VALUES =====
+/** The text is sent when the user validates it: Enter, or another control. */
+function TextView({ id, c, isArea = false }: ViewProps & { isArea?: boolean }) {
+  const colors = useColors(c);
+  const text = c.text ?? '';
+  const name = useFieldName(id, c);
+  const [draft, setDraft] = useState<string | null>(null);
+  // A new value of MATLAB replaces the one of the user
+  useEffect(() => setDraft(null), [c.text]);
+  const send = (type: 'enter' | 'blur' | 'typed', value: string, params = {}) => {
+    if (type !== 'typed') components.change(id, { text: value });
+    sendEvent(id, type, { value, ...params }, type === 'typed' ? 'typed' : undefined);
+  };
+  const isTyped = has(c, 'KeyTyped') || has(c, 'KeyReleased');
+  const props = {
+    className: `ui-text${isArea ? ' is-area' : ''}`, 'data-ui': id, value: draft ?? text, disabled: c.enabled === false, readOnly: c.editable === false, title: getTitle(c),
+    'aria-label': name, spellCheck: false,
+    style: { ...colors, width: c.size && c.size[0] > 0 ? c.size[0] : undefined, minHeight: c.size && c.size[1] > 0 ? c.size[1] : undefined, textAlign: getAlign(c.align) } as CSSProperties,
+    onChange: (e: { target: { value: string } }) => {
+      setDraft(e.target.value);
+      if (isTyped) send('typed', e.target.value, { character: e.target.value.slice(-1) || ' ' });
+    },
+    onBlur: () => {
+      if (draft !== null && draft !== text) send('blur', draft);
+    },
+  };
+  if (isArea) return <textarea {...props} rows={typeof c.rows === 'number' && c.rows > 0 ? c.rows : 4} />;
+  return (
+    <input
+      type="text" {...props}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') send('enter', draft ?? text);
+        else if (e.key === 'Escape' && draft !== null) {
+          e.stopPropagation();
+          setDraft(null);
+        }
+      }}
+    />
+  );
+}
+
+function listenLinks(frame: HTMLIFrameElement, id: number): void {
+  frame.contentDocument?.addEventListener('click', (e) => {
+    const link = (e.target as Element).closest('a[href]');
+    if (!link) return;
+    e.preventDefault();
+    const url = link.getAttribute('href')!;
+    if (url.startsWith('#')) frame.contentDocument!.getElementById(url.slice(1))?.scrollIntoView();
+    else sendEvent(id, 'link', { url });
+  });
+}
+
+/** Text of a report or of the help. Isolated from the page: it cannot run anything. */
+function EditorView({ id, c }: ViewProps) {
+  if (!c.isHtml) return <TextView id={id} c={c} isArea />;
+  // Without "allow-scripts": only the page can read the clicks
+  return <iframe className="ui-html" title={c.tooltip ?? 'Text'} sandbox="allow-same-origin" srcDoc={c.text ?? ''} onLoad={(e) => listenLinks(e.currentTarget, id)} />;
+}
+
+function SpinnerView({ id, c }: ViewProps) {
+  const name = useFieldName(id, c);
+  const [draft, setDraft] = useState<string | null>(null);
+  useEffect(() => setDraft(null), [c]);
+  const send = (text: string) => {
+    const value = Number(text);
+    if (text.trim() !== '' && Number.isFinite(value) && value !== c.value) {
+      components.change(id, { value });
+      sendEvent(id, 'change', { value }, 'spinner');
+    } else setDraft(null);
+  };
+  return (
+    <input
+      type="number" className="ui-text ui-spinner" data-ui={id} value={draft ?? c.value ?? 0} min={c.min} max={c.max} step={c.step} disabled={c.enabled === false} title={getTitle(c)} aria-label={name}
+      style={{ width: c.size && c.size[0] > 0 ? Math.max(48, c.size[0]) : undefined }}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        // Arrows of the control: the text is not being edited
+        if (!(e.nativeEvent as InputEvent).inputType) send(e.target.value);
+      }}
+      onBlur={() => draft !== null && send(draft)}
+      onKeyDown={(e) => e.key === 'Enter' && send(draft ?? String(c.value ?? 0))}
+    />
+  );
+}
+
+function SliderView({ id, c }: ViewProps) {
+  const name = useFieldName(id, c);
+  const isDragging = useRef(false);
+  const { value = 0, min = 0, max = 100 } = c;
+  const send = (next: number, isMoving: boolean) => {
+    components.change(id, { value: next });
+    sendEvent(id, 'change', { value: next, isMoving }, 'slider');
+  };
+  return (
+    <input
+      type="range" className={`ui-slider${c.isVertical ? ' is-vertical' : ''}${c.isInverted ? ' is-inverted' : ''}`} data-ui={id} min={min} max={max} value={value}
+      disabled={c.enabled === false} title={getTitle(c)} aria-label={name}
+      style={{ '--fill': `${(100 * (value - min)) / (max - min || 1)}%` } as CSSProperties}
+      onPointerDown={() => void (isDragging.current = true)}
+      onChange={(e) => send(Number(e.target.value), isDragging.current)}
+      onPointerUp={(e) => {
+        isDragging.current = false;
+        send(Number(e.currentTarget.value), false);
+      }}
+      onContextMenu={(e) => {
+        if (!has(c, 'MouseClicked')) return;
+        e.preventDefault();
+        sendMouse(id, e, { button: 3 });
+      }}
+      onDoubleClick={(e) => has(c, 'MouseClicked') && sendMouse(id, e, { clicks: 2 })}
+    />
+  );
+}
+
+function ComboView({ id, c }: ViewProps) {
+  const name = useFieldName(id, c);
+  const values = toList(c.values);
+  const index = typeof c.index === 'number' ? c.index : -1;
+  const [draft, setDraft] = useState<string | null>(null);
+  useEffect(() => setDraft(null), [c]);
+  const style: CSSProperties = { minWidth: c.size && c.size[0] > 0 ? `min(${c.size[0]}px, 100%)` : undefined };
+  const send = (next: number | string) => {
+    components.change(id, typeof next === 'number' ? { index: next } : { edited: next });
+    sendEvent(id, 'change', { value: next });
+  };
+  if (c.editable) {
+    const text = c.edited ?? values[index]?.text ?? '';
+    const validate = () => draft !== null && draft !== text && send(draft);
+    return (
+      <>
+        <input type="text" className="ui-text" list={`list-${id}`} data-ui={id} value={draft ?? text} disabled={c.enabled === false} title={getTitle(c)} aria-label={name} style={style}
+          onChange={(e) => setDraft(e.target.value)} onBlur={validate} onKeyDown={(e) => e.key === 'Enter' && validate()} />
+        <datalist id={`list-${id}`}>{values.map((v, i) => <option key={i} value={v.text} />)}</datalist>
+      </>
+    );
+  }
+  return (
+    <select className="ui-combo" data-ui={id} value={index} disabled={c.enabled === false} title={getTitle(c)} aria-label={name} style={style} onChange={(e) => send(Number(e.target.value))}>
+      {index < 0 && <option value={-1} />}
+      {values.map((v, i) => <option key={i} value={i}>{plainText(v.text)}</option>)}
+    </select>
+  );
+}
+
+// ===== MENUS =====
+function MenuView({ id, c }: ViewProps) {
+  const [menu, setMenu] = useState<{ place: Place; items: Promise<MenuItem[]> } | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const open = () => {
+    const box = button.current!.getBoundingClientRect();
+    setMenu({ place: { x: box.left, y: box.bottom + 2 }, items: call<{ items: MenuItem[] }>('panel.menu', { id }).then((r) => toList(r.items)) });
+  };
+  return (
+    <>
+      <button
+        type="button" ref={button} className="menubar-button ui-menu" data-ui={id} disabled={c.enabled === false} title={getTitle(c)} aria-haspopup="menu" aria-expanded={menu !== null}
+        onMouseDown={(e) => e.preventDefault()}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          if (menu) setMenu(null);
+          else open();
+        }}
+        onKeyDown={(e) => {
+          if (!['Enter', ' ', 'ArrowDown'].includes(e.key)) return;
+          e.preventDefault();
+          open();
+        }}
+      >
+        {plainText(c.text ?? '')}<span className="ui-arrow" />
+      </button>
+      {menu && <Menu items={menu.items} place={menu.place} onClose={() => setMenu(null)} />}
+    </>
+  );
+}
+
+// ===== CONTAINERS =====
+function PanelView({ id, c }: ViewProps) {
+  const colors = useColors(c);
+  const { border } = c;
+  const isList = ['JScrollPane', 'JToolBar', 'JMenuBar'].includes(c.kind);
+  const content = <FieldNames value={getFieldNames(c.children)}>{isList ? c.children.map(render) : renderChildren(c, render)}</FieldNames>;
+  const classes = [
+    { JToolBar: 'ui-toolbar', JMenuBar: 'ui-menubar', JScrollPane: 'ui-scroll' }[c.kind] ?? 'ui-panel', c.isVertical && c.kind === 'JToolBar' ? 'is-vertical' : '',
+    c.enabled === false ? 'is-disabled' : '',
+  ].join(' ');
+  const style: CSSProperties = { ...colors };
+  if (c.size && c.kind !== 'JToolBar' && c.kind !== 'JMenuBar') Object.assign(style, getSize(c));
+  if (border?.type === 'titled' && border.title.trim() !== '') {
+    return (
+      <fieldset className={`group ui-group ${classes}`} style={style} data-ui={id}>
+        <legend style={border.titleColor && { color: css(border.titleColor) }}>{plainText(border.title)}</legend>
+        {content}
+      </fieldset>
+    );
+  }
+  if (border?.type === 'empty') style.padding = border.insets.map((v) => `${v}px`).join(' ');
+  return <div className={`${classes}${border && border.type !== 'empty' ? ' has-border' : ''}`} style={style} data-ui={id} title={getTitle(c)}>{content}</div>;
+}
+
+/** Black is the color of the page */
+const getTabStyle = (color: number[] | undefined) => (color && color.length === 3 && Math.max(...color) > 0 ? { color: css(color) } : undefined);
+
+function TabsView({ id, c }: ViewProps) {
+  const titles = toList(c.titles);
+  const icons = toList(c.icons);
+  const colors = c.colors ?? [];
+  const index = typeof c.index === 'number' ? c.index : 0;
+  const select = (i: number) => {
+    components.change(id, { index: i });
+    sendEvent(id, 'change', { value: i });
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    const next = index + (step ?? 0);
+    if (!step || next < 0 || next >= titles.length || titles[next] === ' ') return;
+    e.stopPropagation();
+    select(next);
+    (e.currentTarget.children[next] as HTMLElement).focus();
+  };
+  const current = c.children[index];
+  return (
+    <section className={`tools ui-tabs${c.isBottom ? ' is-bottom' : ''}`} data-ui={id}>
+      <div className="tabs" role="tablist" onKeyDown={onKeyDown}>
+        {titles.map((title, i) => (title === ' ' ? (
+          <button key={i} type="button" className="tab-add" title="Add or remove panels" aria-label="Add or remove panels" onClick={() => void call('panel.tabs').catch(() => {})}>+</button>
+        ) : (
+          <button key={i} type="button" role="tab" aria-selected={i === index} tabIndex={i === index ? 0 : -1} onClick={() => select(i)} style={getTabStyle(colors[i])}>
+            {icons[i] && hasIcon(icons[i]) && <Icon name={icons[i]} />}{plainText(title)}
+          </button>
+        )))}
+      </div>
+      <div className="tab-content" role="tabpanel" aria-label={titles[index]}>{current !== undefined && render(current)}</div>
+    </section>
+  );
+}
+
+function SplitView({ id, c }: ViewProps) {
+  const [part, setPart] = useState(c.weight && c.weight > 0.05 && c.weight < 0.95 ? c.weight : 0.5);
+  const box = useRef<HTMLDivElement>(null);
+  const [first, second] = c.children;
+  return (
+    <div className={`ui-split${c.isVertical ? ' is-vertical' : ''}`} ref={box} data-ui={id}>
+      <div style={{ flexGrow: part }}>{first !== undefined && render(first)}</div>
+      <div
+        className="ui-divider" role="separator" aria-orientation={c.isVertical ? 'horizontal' : 'vertical'}
+        onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+        onPointerMove={(e) => {
+          if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+          const r = box.current!.getBoundingClientRect();
+          const next = c.isVertical ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width;
+          setPart(Math.max(0.1, Math.min(0.9, next)));
+        }}
+      />
+      <div style={{ flexGrow: 1 - part }}>{second !== undefined && render(second)}</div>
+    </div>
+  );
+}
+
+export { getKey };

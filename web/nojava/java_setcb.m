@@ -23,6 +23,8 @@ function java_setcb(jObj, varargin)
 %
 % Authors: Takfarinas Medani, 2026
 
-for i = 1:2:length(varargin)
-    jObj.Callbacks.(varargin{i}) = varargin{i+1};
+for iObj = 1:numel(jObj)
+    for i = 1:2:length(varargin)
+        jObj(iObj).Callbacks.(varargin{i}) = varargin{i+1};
+    end
 end

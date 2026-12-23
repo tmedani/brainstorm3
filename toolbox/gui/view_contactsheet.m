@@ -73,7 +73,7 @@ end
 
 % Is 3D figure?
 hFig = bst_figures('GetFigure', hFig);
-is3D = ~strcmpi(hFig.Tag , 'MriViewer');
+is3D = ~strcmpi(get(hFig, 'Tag'), 'MriViewer');
 
 %% ===== GET TIME/VOLUME =====    
 % Get default values for the number of images

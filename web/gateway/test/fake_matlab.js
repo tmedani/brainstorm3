@@ -35,6 +35,17 @@ export function fakeMatlab(commands = {}) {
         // During a question: the command stops, and then Brainstorm closes
         fake.isAsking = false;
         while (fake.running > 0) await wait(5);
+        if (fake.isModified) {
+          // "Save modifications?"
+          fake.answers = [];
+          fake.send({ event: 'question', id: 50, type: 'question', buttons: ['Yes', 'No', 'Cancel'], default: 'Yes' });
+          while (fake.answers.length === 0) await wait(5);
+          fake.choice = fake.answers[0].answer;
+          if (fake.choice === 'Cancel') {
+            fake.send({ event: 'open' });
+            return;
+          }
+        }
         await wait(fake.exitTime ?? 0);
         fake.isSaved = true;
         fake.send({ event: 'closed' });

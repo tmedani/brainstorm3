@@ -1,0 +1,188 @@
+// This file is part of the Brainstorm software: https://neuroimage.usc.edu/brainstorm
+// Copyright (c) University of Southern California & McGill University
+// Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
+// Authors: Takfarinas Medani, 2026
+
+import { describe, expect, test } from 'vitest';
+import type { MatlabArray } from './api/decode';
+import type { Camera, DrawMessage } from './api/types';
+import { getProjection, panCamera, project, rollCamera, rotateCamera, zoomCamera } from './graphics/camera';
+import { getColorIndex, toRgba } from './graphics/colors';
+import { getPatchAlpha } from './graphics/canvas2d';
+import { getMesh } from './graphics/geometry';
+import { ClickCounter, getMatlabKey } from './graphics/keys';
+import { getBox, getScale } from './graphics/layout';
+import { Graphics } from './graphics/objects';
+import { sortTriangles } from './graphics/scene3d';
+import { getTextBox, parseTex, toLines, type TextBlock } from './graphics/text';
+
+const empty: DrawMessage = { number: 1, objects: [], axes: [], deleted: [] };
+const array = (rows: number, values: MatlabArray['values']): MatlabArray => ({ rows, columns: values.length / rows, pages: 1, values });
+const round = (list: number[]) => list.map((v) => Math.round(v * 1e6) / 1e6 + 0);
+
+describe('mouse', () => {
+  test('double-click: same place, same button, short time', () => {
+    const counter = new ClickCounter();
+    expect(counter.press(10, 10, 0, 0)).toBe(1);
+    expect(counter.press(11, 10, 0, 200)).toBe(2);
+    expect(counter.press(11, 10, 0, 300)).toBe(1);
+    expect(counter.press(11, 10, 0, 900)).toBe(1);
+    expect(counter.press(40, 10, 0, 1000)).toBe(1);
+    expect(counter.press(40, 10, 2, 1100)).toBe(1);
+    counter.reset();
+    expect(counter.press(40, 10, 2, 1200)).toBe(1);
+    expect(counter.press(40, 10, 2, 1300)).toBe(2);
+  });
+});
+
+describe('patches and surfaces', () => {
+  const get = (set: Record<string, unknown>, type = 'patch') => {
+    const graphics = new Graphics();
+    graphics.apply({ ...empty, objects: [{ h: 1, type: 'figure', parent: 0, set: {} }, { h: 2, type: 'axes', parent: 1, set: {} }, { h: 3, type, parent: 2, set }] });
+    return { graphics, object: graphics.objects.get(3)! };
+  };
+
+  test('opacity: one value, one per vertex, one per face', () => {
+    const table = array(3, Float64Array.of(0.2, NaN, 0.8));
+    expect(getPatchAlpha(get({ facealpha: 0.5 }).object, 'facealpha', 0, 0, 1)).toBe(0.5);
+    expect(getPatchAlpha(get({ facealpha: 'flat' }).object, 'facealpha', 0, 0, 1)).toBe(1);
+    const { object } = get({ facealpha: 'flat', edgealpha: 'interp', facevertexalphadata: table });
+    expect(getPatchAlpha(object, 'facealpha', 0, 2, 1)).toBe(0.8);
+    expect(getPatchAlpha(object, 'edgealpha', 0, 1, 1)).toBe(1);
+    expect(getPatchAlpha(object, 'facealpha', 0, 2, 3)).toBe(0.2);
+  });
+
+  test('the triangles are computed again only when it is necessary', () => {
+    const { graphics, object } = get({ vertices: array(3, Float64Array.of(0, 1, 0, 0, 0, 1, 0, 0, 0)), faces: array(1, Float64Array.of(1, 2, 3)), edgecolor: 'none' });
+    const mesh = getMesh(object);
+    expect(mesh?.edges).toHaveLength(0);
+    expect(getMesh(object)).toBe(mesh);
+    graphics.apply({ ...empty, number: 2, objects: [{ h: 3, type: 'patch', parent: 2, set: { edgecolor: [0, 0, 0] } }] });
+    expect(getMesh(graphics.objects.get(3)!)?.edges).toHaveLength(6);
+  });
+
+  test('surface: a new YData is visible', () => {
+    const { graphics, object } = get({ xdata: array(1, Float64Array.of(0, 1)), ydata: array(2, Float64Array.of(0, 1)), zdata: array(2, Float64Array.of(0, 0, 0, 0)) }, 'surface');
+    expect(getMesh(object)!.positions[4]).toBe(1);
+    graphics.apply({ ...empty, number: 2, objects: [{ h: 3, type: 'surface', parent: 2, set: { ydata: array(2, Float64Array.of(0, 5)) } }] });
+    expect(getMesh(graphics.objects.get(3)!)!.positions[4]).toBe(5);
+  });
+});
+
+describe('objects of the figures', () => {
+  const make = () => {
+    const graphics = new Graphics();
+    graphics.apply({ ...empty, objects: [
+      { h: 1, type: 'figure', parent: 0, set: { position: [1, 1, 400, 300] } },
+      { h: 2, type: 'axes', parent: 1, set: { units: 'normalized', position: [0.25, 0, 0.5, 1] } },
+      { h: 3, type: 'line', parent: 2, set: { linewidth: 2 } },
+      { h: 4, type: 'line', parent: 2, set: {} },
+    ] });
+    return graphics;
+  };
+  test('the last object is the first child, the order can change', () => {
+    const graphics = make();
+    expect(graphics.get(2)!.children).toEqual([4, 3]);
+    expect([...graphics.apply({ ...empty, number: 2, objects: { h: 2, type: 'axes', parent: 1, set: {}, children: [3, 4] } })!]).toEqual([1]);
+    expect(graphics.get(2)!.children).toEqual([3, 4]);
+  });
+  test('only the properties that changed', () => {
+    const graphics = make();
+    const { version } = graphics.get(3)!;
+    graphics.apply({ ...empty, number: 2, objects: { h: 3, type: 'line', parent: 2, set: { color: [1, 0, 0] } } });
+    expect(graphics.get(3)!.num('linewidth')).toBe(2);
+    expect(graphics.get(3)!.rgb('color')).toEqual([1, 0, 0]);
+    expect(graphics.get(3)!.version).toBeGreaterThan(version);
+    // Older message
+    expect(graphics.apply({ ...empty, number: 2, deleted: 1 })).toBeNull();
+    expect(graphics.get(3)).toBeDefined();
+  });
+  test('the content of a closed figure is deleted', () => {
+    const graphics = make();
+    graphics.apply({ ...empty, number: 2, deleted: [1] });
+    expect(graphics.objects.size).toBe(0);
+    expect(graphics.figures).toEqual([]);
+  });
+  test('position and scale: from the bottom in MATLAB, from the top in the browser', () => {
+    const graphics = make();
+    expect(getBox(graphics, graphics.get(2)!)).toEqual({ x: 100, y: 0, width: 200, height: 300 });
+    graphics.apply({ ...empty, number: 2, axes: { h: 2, xlim: [0, 10], ylim: [-1, 1], clim: [0, 1], is3D: false } });
+    const scale = getScale(graphics, graphics.get(2)!);
+    expect(round([scale.x(0), scale.x(10), scale.y(-1), scale.y(1), scale.y(0)])).toEqual([100, 300, 300, 0, 150]);
+    graphics.apply({ ...empty, number: 3, objects: { h: 2, type: 'axes', parent: 1, set: { ydir: 'reverse', xscale: 'log' } }, axes: { h: 2, xlim: [1, 100], ylim: [0, 1], clim: [0, 1], is3D: false } });
+    const other = getScale(graphics, graphics.get(2)!);
+    expect(round([other.x(10), other.y(0), other.y(1)])).toEqual([200, 0, 300]);
+  });
+});
+
+describe('colors', () => {
+  const map = { size: 4, colors: new Uint8Array([0, 0, 0, 10, 10, 10, 20, 20, 20, 30, 30, 30]) };
+  test('index in the colormap', () => {
+    expect([-1, 0, 0.3, 0.5, 1, 5].map((v) => getColorIndex(v, map, [0, 1], false))).toEqual([0, 0, 1, 2, 3, 3]);
+    // Direct: 1 is the first color, or 0 for the integers
+    expect(getColorIndex(2, map, [0, 1], true)).toBe(1);
+    expect(getColorIndex(2, map, [0, 1], true, true)).toBe(2);
+  });
+  test('values without color are transparent', () => {
+    expect([...toRgba(array(1, new Float64Array([0, NaN, 1])), false, map, [0, 1], false)]).toEqual([0, 0, 0, 255, 0, 0, 0, 0, 30, 30, 30, 255]);
+    expect([...toRgba(array(1, new Float64Array([1, 0.5, 0])), true, map, [0, 1], false)]).toEqual([255, 128, 0, 255]);
+    expect([...toRgba(array(1, new Uint8Array([200, 100, 0])), true, map, [0, 1], false)]).toEqual([200, 100, 0, 255]);
+  });
+});
+
+describe('camera', () => {
+  const box = { x: 0, y: 0, width: 400, height: 200 };
+  // View from the top: X to the right, Y up
+  const camera: Camera = { position: [0, 0, 10], target: [0, 0, 0], up: [0, 1, 0], half: 1 };
+  const see = (c: Camera, ...p: [number, number, number]) => round(project(getProjection(c, box), ...p));
+  test('position of the points in the figure', () => {
+    expect(see(camera, 0, 0, 0)).toEqual([200, 100, 0]);
+    expect(see(camera, 1, 0, 0)).toEqual([300, 100, 0]);
+    expect(see(camera, 0, 1, 2)).toEqual([200, 0, 2]);
+    expect(see({ ...camera, stretch: [1, 1.5] }, 1, 1, 0)).toEqual([400, 33.333333, 0]);
+  });
+  test('movements', () => {
+    // The mouse goes to the right: the content turns to the right
+    const turned = rotateCamera(camera, -90, 0);
+    expect(see(turned, 0, 0, 1)[0]).not.toBe(200);
+    expect(round(turned.position).map(Math.abs)).toEqual([10, 0, 0]);
+    expect(see(panCamera(camera, 30, -20, box), 0, 0, 0)).toEqual([230, 80, 0]);
+    expect(see(zoomCamera(camera, 2), 0.5, 0, 0)).toEqual([300, 100, 0]);
+    expect(Math.hypot(...rollCamera(camera, 30).up)).toBeCloseTo(1);
+  });
+  test('transparent surfaces: triangles from the farthest to the closest', () => {
+    const positions = [0, 0, 5, 1, 0, 5, 0, 1, 5, 0, 0, 1, 1, 0, 1, 0, 1, 1, 0, 0, 3, 1, 0, 3, 0, 1, 3];
+    const out = new Uint32Array(9);
+    sortTriangles(positions, [0, 1, 2, 3, 4, 5, 6, 7, 8], [0, 0, 1], out);
+    expect([...out]).toEqual([3, 4, 5, 6, 7, 8, 0, 1, 2]);
+    sortTriangles(positions, [0, 1, 2, 3, 4, 5, 6, 7, 8], [0, 0, -1], out);
+    expect([...out]).toEqual([0, 1, 2, 6, 7, 8, 3, 4, 5]);
+  });
+});
+
+describe('texts', () => {
+  const parse = (text: string) => parseTex(text, { isBold: false, isItalic: false });
+  test('TeX of MATLAB', () => {
+    expect(parse('\\muV^2/Hz').map((r) => [r.text, r.shift > 0])).toEqual([['μV', false], ['2', true], ['/Hz', false]]);
+    expect(parse('a_{12} \\bfb').map((r) => [r.text, r.shift < 0, r.isBold])).toEqual([['a', false, false], ['12', true, false], [' ', false, false], ['b', false, true]]);
+    expect(parse('C:\\\\x \\unknown').map((r) => r.text).join('')).toBe('C:\\x \\unknown');
+    expect(toLines(['a', 'b\nc'])).toEqual(['a', 'b', 'c']);
+  });
+  test('rectangle of a text with a rotation', () => {
+    const block = { width: 100, height: 20, lines: [], style: { size: 16, isBold: false, isItalic: false } } as TextBlock;
+    expect(getTextBox(block, 'left', 'middle', 0)).toEqual({ left: 0, top: -10, width: 100, height: 20 });
+    const turned = getTextBox(block, 'left', 'middle', Math.PI / 2);
+    expect(round([turned.left, turned.top, turned.width, turned.height])).toEqual([-10, -100, 20, 100]);
+  });
+});
+
+test('keyboard: names of MATLAB, some keys stay with the browser', () => {
+  const press = (key: string, code: string, more = {}) => getMatlabKey({ key, code, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...more });
+  expect(press('ArrowLeft', 'ArrowLeft')).toEqual({ key: 'leftarrow', character: String.fromCharCode(28) });
+  expect(press('A', 'KeyA', { shiftKey: true })).toEqual({ key: 'a', character: 'A' });
+  expect(press('e', 'KeyE', { ctrlKey: true })).toEqual({ key: 'e', character: String.fromCharCode(5) });
+  expect(press('!', 'Digit1', { shiftKey: true })).toEqual({ key: '1', character: '!' });
+  expect(press('+', 'NumpadAdd')!.key).toBe('add');
+  expect(press('F3', 'F3')!.key).toBe('f3');
+  for (const key of ['Tab', 'F5', 'F11', 'F12']) expect(press(key, key)).toBeNull();
+});

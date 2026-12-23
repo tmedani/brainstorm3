@@ -3467,9 +3467,9 @@ function UpdateSurfaceAlpha(hFig, iTess)
         lineWidth = 0.5 + 2.5 * Surface.SurfSmoothValue;
         for iFib = 1:length(Surface.hPatch)
             % Transparency
-            Surface.hPatch(iFib).EdgeAlpha = lineAlpha;
+            set(Surface.hPatch(iFib), 'EdgeAlpha', lineAlpha);
             % Smoothing
-            Surface.hPatch(iFib).LineWidth = lineWidth;
+            set(Surface.hPatch(iFib), 'LineWidth', lineWidth);
         end
         return;
     end

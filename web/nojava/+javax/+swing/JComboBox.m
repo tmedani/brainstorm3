@@ -1,0 +1,142 @@
+classdef JComboBox < javax.swing.JComponent
+% JCOMBOBOX: Stand-in for javax.swing.JComboBox when MATLAB runs without Java (web interface).
+% List with one element selected.
+
+% @=============================================================================
+% This function is part of the Brainstorm software:
+% https://neuroimage.usc.edu/brainstorm
+% 
+% Copyright (c) University of Southern California & McGill University
+% This software is distributed under the terms of the GNU General Public License
+% as published by the Free Software Foundation. Further details on the GPLv3
+% license can be found at http://www.gnu.org/copyleft/gpl.html.
+% 
+% FOR RESEARCH PURPOSES ONLY. THE SOFTWARE IS PROVIDED "AS IS," AND THE
+% UNIVERSITY OF SOUTHERN CALIFORNIA AND ITS COLLABORATORS DO NOT MAKE ANY
+% WARRANTY, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF
+% MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE, NOR DO THEY ASSUME ANY
+% LIABILITY OR RESPONSIBILITY FOR THE USE OF THIS SOFTWARE.
+%
+% For more information type "brainstorm license" at command prompt.
+% =============================================================================@
+%
+% Authors: Takfarinas Medani, 2026
+
+properties
+    Values   = {};          % Text or org.brainstorm.list.BstListItem
+    iCurrent = -1;
+    Editable = false;
+    Edited   = [];          % Text written by the user
+    Renderer = [];
+end
+methods
+    function this = JComboBox(varargin)
+        if (nargin >= 1)
+            this.setValues(varargin{1});
+        end
+    end
+    function setValues(this, values)
+        if isa(values, 'javax.swing.DefaultComboBoxModel')
+            values = values.Values;
+        else
+            values = javax.swing.DefaultComboBoxModel(values).Values;
+        end
+        this.Values   = values;
+        this.iCurrent = -1 + ~isempty(values);
+        this.Edited   = [];
+        this.touch();
+    end
+    function setModel(this, model)
+        this.setValues(model);
+    end
+    function model = getModel(this)
+        model = this;
+    end
+    function n = getSize(this)
+        n = length(this.Values);
+    end
+    function item = getElementAt(this, i)
+        item = this.Values{i + 1};
+    end
+    function addItem(this, item)
+        this.Values{end+1} = item;
+        this.touch();
+        % The first element is selected
+        if (this.iCurrent < 0)
+            this.setSelectedIndex(0);
+        end
+    end
+    function insertItemAt(this, item, i)
+        this.Values = [this.Values(1:i), {item}, this.Values(i+1:end)];
+        if (this.iCurrent >= i)
+            this.iCurrent = this.iCurrent + 1;
+        end
+        this.touch();
+    end
+    function removeAllItems(this)
+        this.Values   = {};
+        this.iCurrent = -1;
+        this.Edited   = [];
+        this.touch();
+    end
+    function n = getItemCount(this)
+        n = length(this.Values);
+    end
+    function item = getItemAt(this, i)
+        item = this.Values{i + 1};
+    end
+    function i = getSelectedIndex(this)
+        i = this.iCurrent;
+        if ~isempty(this.Edited)
+            i = -1;
+        end
+    end
+    function setSelectedIndex(this, i)
+        i = double(i);
+        if (i >= length(this.Values))
+            error('BstWeb:InvalidIndex', 'setSelectedIndex: %d out of bounds', i);
+        end
+        isChanged = (i ~= this.iCurrent) || ~isempty(this.Edited);
+        this.iCurrent = i;
+        this.Edited   = [];
+        if isChanged
+            this.touch();
+            this.fire('ItemStateChangedCallback');
+        end
+        this.fire('ActionPerformedCallback');
+    end
+    function item = getSelectedItem(this)
+        if ~isempty(this.Edited)
+            item = this.Edited;
+        elseif (this.iCurrent < 0)
+            item = [];
+        else
+            item = this.Values{this.iCurrent + 1};
+        end
+    end
+    function list = getSelectedObjects(this)
+        list = {this.getSelectedItem()};
+    end
+    function setSelectedItem(this, item)
+        if ischar(item)
+            i = find(cellfun(@(c)strcmp(char(c), item), this.Values), 1);
+        else
+            i = find(cellfun(@(c)isequal(c, item), this.Values), 1);
+        end
+        if ~isempty(i)
+            this.setSelectedIndex(i - 1);
+        elseif this.Editable
+            this.Edited = char(item);
+            this.touch();
+        end
+    end
+    function setEditable(this, value)
+        this.Editable = logical(value);
+        this.touch();
+    end
+    function setRenderer(this, value)
+        this.Renderer = value;
+    end
+    function setMaximumRowCount(this, varargin), end %#ok<*MANU,*INUSD>
+end
+end

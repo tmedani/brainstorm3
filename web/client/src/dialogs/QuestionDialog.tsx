@@ -6,7 +6,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { sendAnswer } from '../api/connection';
 import { toList } from '../api/decode';
-import type { FileAnswer, FormField, Question } from '../api/types';
+import type { Question } from '../api/types';
 import { run } from '../state/messages';
 import { setState, useStore } from '../state/store';
 import { Label } from '../text/Label';
@@ -28,77 +28,12 @@ export function QuestionDialog() {
     void run(send, plainText(question.title));
   };
   // Other question: new window
-  if (question.type === 'form') return <FormQuestion key={question.id} question={question} onAnswer={answer} />;
   return question.type === 'file' ? <FileDialog key={question.id} question={question} onAnswer={answer} />
     : <SimpleQuestion key={question.id} question={question} onAnswer={answer} />;
 }
 
 function toHex(color: string): [number, number, number] {
   return [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255) as [number, number, number];
-}
-
-/** Several fields in the same window. */
-function FormQuestion({ question, onAnswer }: { question: Question; onAnswer: (value: unknown) => void }) {
-  const fields = toList(question.fields);
-  const [values, setValues] = useState<Record<string, string | number | boolean>>(() =>
-    Object.fromEntries(fields.flatMap((f) => (f.kind === 'section' ? [] : [[f.name, f.value ?? '']]))));
-  const [browsed, setBrowsed] = useState<Extract<FormField, { kind: 'path' }> | null>(null);
-  const change = (name: string, value: string | number | boolean) => setValues((v) => ({ ...v, [name]: value }));
-  const browse = (answer: FileAnswer | null) => {
-    const file = toList(answer?.files)[0];
-    if (browsed && file) change(browsed.name, file);
-    setBrowsed(null);
-  };
-  return (
-    <>
-    <Dialog title={plainText(question.title)} className="is-form" onClose={() => onAnswer(null)} footer={
-      <>
-        <button type="button" className="button" onClick={() => onAnswer(null)}>Cancel</button>
-        <button type="submit" form="question" className="button is-primary">OK</button>
-      </>
-    }>
-      <form id="question" onSubmit={(e) => { e.preventDefault(); onAnswer(values); }}>
-        {fields.map((f, i) => {
-          const value = values[f.name];
-          switch (f.kind) {
-            case 'section':
-              return <h3 key={i}>{f.label}</h3>;
-            case 'check':
-              return <label key={i} className="dialog-choice" title={f.help || undefined}><input type="checkbox" checked={Boolean(value)} onChange={(e) => change(f.name, e.target.checked)} /><span>{f.label}</span></label>;
-            case 'select':
-              return (
-                <label key={i} className="dialog-line"><span>{f.label}</span>
-                  <select value={Number(value)} onChange={(e) => change(f.name, Number(e.target.value))}>
-                    {toList(f.choices).map((c, k) => <option key={c} value={k + 1}>{c}</option>)}
-                  </select>
-                </label>
-              );
-            case 'radio':
-              return (
-                <fieldset key={i} className="dialog-group">
-                  <legend>{f.label}</legend>
-                  {toList(f.choices).map((c, k) => (
-                    <label key={c} className="dialog-choice"><input type="radio" name={f.name} checked={value === k + 1} onChange={() => change(f.name, k + 1)} /><span>{c}</span></label>
-                  ))}
-                </fieldset>
-              );
-            default:
-              return (
-                <div key={i} className="dialog-field">
-                  <label htmlFor={`field-${f.name}`}>{f.label}</label>
-                  <div className="dialog-path">
-                    <input id={`field-${f.name}`} type="text" value={String(value)} onFocus={(e) => e.target.select()} onChange={(e) => change(f.name, e.target.value)} />
-                    {f.kind === 'path' && <button type="button" className="button" aria-label={`Browse: ${f.label}`} title="Browse" onClick={() => setBrowsed(f)}>…</button>}
-                  </div>
-                </div>
-              );
-          }
-        })}
-      </form>
-    </Dialog>
-    {browsed && <FileDialog question={{ title: browsed.label.replace(/:$/, ''), target: browsed.target, path: String(values[browsed.name] ?? ''), filters: ['All files (*.*)'] }} onAnswer={browse} />}
-    </>
-  );
 }
 
 function SimpleQuestion({ question, onAnswer }: { question: Question; onAnswer: (value: unknown) => void }) {

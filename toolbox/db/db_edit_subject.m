@@ -26,17 +26,6 @@ function iSubject = db_edit_subject(varargin)
 
 iSubject  = [];
 
-% Interface in a web browser
-if bst_isweb()
-    if (nargin == 0)
-        bst_web_edit('Subject');
-    else
-        bst_web('NotAvailable', '"Edit subject"');
-    end
-    iSubject = [];
-    return;
-end
-
 %% ===== PARSE INPUTS =====
 % Get ProtocolSubjects structure 
 ProtocolInfo = bst_get('ProtocolInfo');

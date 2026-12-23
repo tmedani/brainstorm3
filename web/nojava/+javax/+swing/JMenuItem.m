@@ -22,7 +22,7 @@ classdef JMenuItem < javax.swing.AbstractButton
 % Authors: Takfarinas Medani, 2026
 
 properties
-    Accelerator = [];   % Keyboard shortcut: {keyCode, modifiers}, see java_keystroke.m
+    Accelerator = [];   % Keyboard shortcut: {keyCode, modifiers}, see KeyStroke.m
 end
 methods
     function this = JMenuItem(text)

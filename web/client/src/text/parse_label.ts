@@ -11,7 +11,7 @@ export interface TextPart {
   color?: string;
 }
 
-const TAGS = /<(\/?)(html|b|i|u|br|p|font|li|ul|center|strong|em|a|h[1-6])(\s[^<>]*)?\/?>/gi;
+const TAGS = /<(\/?)(html|b|i|u|br|p|font|li|ul|center|strong|em|a|h[1-6]|table|tbody|tr|td|th)(\s[^<>]*)?\/?>/gi;
 const ENTITIES: Record<string, string> = { nbsp: ' ', lt: '<', gt: '>', amp: '&', quot: '"', deg: '°' };
 
 /** Undefined if this number is not a character. */
@@ -62,7 +62,12 @@ export function parseLabel(label: string): TextPart[][] {
       if (isEnd) colors.pop();
       else colors.push(/color\s*=\s*["']?(#[0-9a-f]{3,8}|[a-z]+)/i.exec(match[3] ?? '')?.[1]);
     } else if (tag === 'br' || ((tag === 'p' || tag === 'ul') && lines.at(-1)!.length > 0)) lines.push([]);
-    else if (tag === 'li' && !isEnd) {
+    else if (tag === 'tr' || tag === 'table') {
+      if (lines.at(-1)!.length > 0) lines.push([]);
+    } else if (tag === 'td' || tag === 'th') {
+      // Cells of the same row: on the same line
+      if (!isEnd && lines.at(-1)!.length > 0) addText('\u2003');
+    } else if (tag === 'li' && !isEnd) {
       if (lines.at(-1)!.length > 0) lines.push([]);
       addText('• ');
     }

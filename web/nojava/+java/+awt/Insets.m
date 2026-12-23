@@ -22,18 +22,18 @@ classdef Insets
 % Authors: Takfarinas Medani, 2026
 
 properties
-    top = 0;
-    left = 0;
+    top    = 0;
+    left   = 0;
     bottom = 0;
-    right = 0;
+    right  = 0;
 end
 methods
     function this = Insets(top, left, bottom, right)
         if (nargin >= 4)
-            this.top = top;
-            this.left = left;
-            this.bottom = bottom;
-            this.right = right;
+            this.top    = double(top);
+            this.left   = double(left);
+            this.bottom = double(bottom);
+            this.right  = double(right);
         end
     end
 end

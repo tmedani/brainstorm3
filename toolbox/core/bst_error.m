@@ -131,9 +131,8 @@ if (nargout == 0)
     % Interface in a web browser
     if bst_isweb()
         bst_web('Error', errTitle, errMsg, fullErrMsg);
-    end
     % Do not display java dialog in case of server mode
-    if isempty(GlobalData) || ~isfield(GlobalData, 'Program') || ~isfield(GlobalData.Program, 'GuiLevel') || (GlobalData.Program.GuiLevel >= 0)
+    elseif isempty(GlobalData) || ~isfield(GlobalData, 'Program') || ~isfield(GlobalData.Program, 'GuiLevel') || (GlobalData.Program.GuiLevel >= 0)
         % Hide progress bar
         bst_progress('stop');
         % If there are too many lines, truncate the message

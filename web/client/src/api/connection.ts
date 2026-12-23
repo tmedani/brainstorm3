@@ -3,7 +3,7 @@
 // Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
 // Authors: Takfarinas Medani, 2026
 
-import { BrainstormError, decodeAnswer } from './decode';
+import { BrainstormError, decodeAnswer, EventReader } from './decode';
 import type { FolderAnswer, ServerEvent } from './types';
 
 const STORAGE_KEY = 'brainstorm-key';
@@ -104,21 +104,17 @@ export async function listen(onEvent: (event: ServerEvent) => void, onLost: (sta
       if (res.status === 401) onLost('refused');
       else if (res.status === 429) onLost('full');
       else if (res.ok) {
-        const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
-        let text = '';
+        const messages = new EventReader((value) => {
+          const event = value as ServerEvent;
+          if (event.event === 'question') setQuestion(true);
+          else if (event.event === 'question.closed') setQuestion(false);
+          onEvent(event);
+        });
+        const reader = res.body!.getReader();
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
-          text += value;
-          const lines = text.split('\n');
-          text = lines.pop()!;
-          for (const line of lines) {
-            if (!line) continue;
-            const event = JSON.parse(line) as ServerEvent;
-            if (event.event === 'question') setQuestion(true);
-            else if (event.event === 'question.closed') setQuestion(false);
-            onEvent(event);
-          }
+          messages.push(value);
         }
         setQuestion(false);
         onLost('lost');

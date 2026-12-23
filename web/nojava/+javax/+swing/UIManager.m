@@ -1,8 +1,5 @@
 classdef UIManager
-% UIMANAGER: Name of javax.swing.UIManager when MATLAB runs without Java (web interface).
-%
-% Empty class. It exists only because a MATLAB file that contains "import javax.swing.UIManager"
-% cannot be read at all if the name is unknown.
+% UIMANAGER: Colors of the interface, replaces the Java class in the web interface.
 
 % @=============================================================================
 % This function is part of the Brainstorm software:
@@ -24,4 +21,18 @@ classdef UIManager
 %
 % Authors: Takfarinas Medani, 2026
 
+methods (Static)
+    function jColor = getColor(name)
+        switch (name)
+            case {'Panel.background', 'Button.background', 'ToggleButton.background'}
+                jColor = java.awt.Color(.94, .94, .94);
+            case {'Button.select', 'ToggleButton.select'}
+                jColor = java.awt.Color(.72, .81, .9);
+            otherwise
+                jColor = [];
+        end
+    end
+    function put(varargin)
+    end
+end
 end

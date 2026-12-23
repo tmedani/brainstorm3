@@ -39,15 +39,8 @@ switch (commandName)
         result.version    = bst_get('Version');
         result.matlab     = version('-release');
         result.isJava     = logical(bst_hasjava());
-        result.isFlipY    = logical(bst_get('FlipYAxis'));
-        result.isZeroLine = logical(bst_get('ShowZeroLines'));
-        result.displayMode = bst_get('TSDisplayMode');
-        result.isUniform  = logical(bst_get('UniformizeTimeSeriesScales'));
-        result.link       = bst_web_link('GetState');
-        result.figures    = bst_web_figure('GetAll');
     case 'memory.unload'
         bst_memory('UnloadAll', 'Forced');
-        bst_web_figure('CloseAll');
 
     % ===== DATABASE EXPLORER =====
     case 'tree.get'
@@ -72,6 +65,8 @@ switch (commandName)
         panel_protocols('UpdateTree');
     case 'tree.mode'
         bst_web_tree('SetMode', p.mode);
+    case 'tree.search'
+        bst_web_tree('Search', p.action, double(p.index));
     case 'protocol.select'
         bst_web_tree('SetProtocol', p.iProtocol);
 
@@ -89,50 +84,17 @@ switch (commandName)
         end
         bst_web_menu('Run', p.id, value);
 
-    % ===== FIGURES =====
-    case 'figure.timeseries'
-        [result, bin] = bst_web_figure('GetTimeseries', p.id);
-    case 'figure.map'
-        [result, bin] = bst_web_figure('GetMap', p.id, p.first, p.last);
-    case 'figure.page'
-        result = bst_web_figure('SetPage', p.id, p.start);
-    case 'figure.close'
-        bst_web_figure('Close', p.id);
-    case 'surface.get'
-        [result, bin] = bst_web_figure('GetSurface', p.file);
-    case 'surface.smooth'
-        [result, bin] = bst_web_figure('GetSmooth', p.file, p.smooth);
-    case 'colormap.get'
-        [result, bin] = bst_web_figure('GetColormap', p.type);
-    case 'figure.options'
-        bst_web_link('SetOptions', p.id, p.options);
-    case 'figure.uniform'
-        bst_set('UniformizeTimeSeriesScales', double(p.isUniform));
-    case 'time.set'
-        % Used by the functions that work on the current time
-        panel_time('SetCurrentTime', p.time);
-
-    % ===== LINKS BETWEEN THE FIGURES =====
-    case 'channels.select'
-        bst_web_link('SetSelectedRows', ToCell(p.names));
-    case 'channels.view'
-        bst_web_link('ViewSelected', p.id, ToCell(p.names));
-    case 'channels.flag'
-        bst_web_link('SetBad', p.id, ToCell(p.names), p.mode);
-    case 'figure.related'
-        bst_web_link('ViewRelated', p.id, p.target);
-    case 'figure.navigate'
-        bst_web_link('Navigate', p.id, p.action);
-
-    % ===== PROCESSES =====
-    case 'process.files'
-        result = bst_web_process('GetFiles', ToCell(p.ids));
-    case 'process.list'
-        result.processes = bst_web_process('GetList', ToCell(p.files));
-    case 'process.form'
-        result = bst_web_process('GetForm', p.process, ToCell(p.files));
-    case 'process.run'
-        result = bst_web_process('Run', p.process, ToCell(p.files), p.options);
+    % ===== FIGURES AND PANELS OF BRAINSTORM =====
+    case 'draw.get'
+        [result, bin] = bst_web_draw('GetAll');
+    case 'draw.event'
+        bst_web_draw('Event', p);
+    case 'panel.event'
+        bst_web_panel('Event', p);
+    case 'panel.menu'
+        result.items = bst_web_panel('Menu', p.id);
+    case 'panel.tabs'
+        bst_web_main('ShowTabMenu');
     otherwise
         error('BstWeb:UnknownCommand', ['Unknown command: ' commandName]);
 end

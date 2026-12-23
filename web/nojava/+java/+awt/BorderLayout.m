@@ -1,5 +1,6 @@
-classdef BorderLayout
+classdef BorderLayout < handle
 % BORDERLAYOUT: Stand-in for java.awt.BorderLayout when MATLAB runs without Java (web interface).
+% One component in the center and one on each side.
 
 % @=============================================================================
 % This function is part of the Brainstorm software:
@@ -27,5 +28,15 @@ properties (Constant)
     SOUTH  = 'South';
     EAST   = 'East';
     WEST   = 'West';
+end
+properties
+    Gaps = [0 0];
+end
+methods
+    function this = BorderLayout(h, v)
+        if (nargin >= 2)
+            this.Gaps = [h v];
+        end
+    end
 end
 end

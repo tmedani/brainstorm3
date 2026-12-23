@@ -76,10 +76,6 @@ function [hFig, iFig, isNewFig] = CreateFigure(iDS, FigureId, CreateMode, Constr
     if (nargin < 3) || isempty(CreateMode)
         CreateMode = 'Default';
     end
-    % Interface in a web browser: see bst_web_figure.m for the figures that are available
-    if bst_isweb()
-        error('BstWeb:NotAvailable', 'This figure is not available in the browser yet. Use Brainstorm on the desktop for this.');
-    end
     isAlwaysCreate = strcmpi(CreateMode, 'AlwaysCreate');
     isDoLayout = 1;
     
@@ -1310,7 +1306,8 @@ function hNewFig = CloneFigure(hFig)
         if strcmpi(get(hFig, 'Tag'), 'FigHistograms')
             % Histograms are not registered figures but can still be cloned
             % using their UserData
-            hNewFig = view_histogram(hFig.UserData.FileNames, hFig.UserData.forceOld);
+            UserData = get(hFig, 'UserData');
+            hNewFig = view_histogram(UserData.FileNames, UserData.forceOld);
         else
             warning('Brainstorm:FigureNotRegistered','Figure is not registered in Brainstorm.');
         end

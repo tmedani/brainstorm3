@@ -76,6 +76,13 @@ function items = Tree(ids) %#ok<DEFNU>
 end
 
 
+%% ===== MENU OF A FIGURE OR OF A PANEL =====
+function items = Popup(jPopup) %#ok<DEFNU>
+    Register([], 1);
+    items = Convert(jPopup);
+end
+
+
 %% ===== OPEN MENU =====
 function items = Open(id) %#ok<DEFNU>
     jMenu = Register(id);
@@ -90,6 +97,9 @@ function Run(id, value) %#ok<DEFNU>
     if isa(jItem, 'javax.swing.JSpinner')
         jItem.Model.setValue(max(jItem.Model.Minimum, min(jItem.Model.Maximum, double(value))));
         RunCallback(jItem.Model, 'StateChangedCallback');
+        return;
+    elseif isa(jItem, 'javax.swing.JSlider')
+        jItem.setValue(value);
         return;
     end
     if ~jItem.isEnabled()
@@ -130,20 +140,26 @@ function items = Convert(jMenu)
             items{end+1} = struct('kind', 'separator'); %#ok<AGROW>
             continue;
         end
-        % Contrast, brightness: one label and one spinner in a panel
+        % Numbers in a panel (contrast, brightness, size of the labels...): each one follows its label
         if isa(jItem, 'javax.swing.JPanel')
-            isSpinner = cellfun(@(c)isa(c, 'javax.swing.JSpinner'), jItem.Items);
-            isLabel   = cellfun(@(c)isa(c, 'javax.swing.JLabel'), jItem.Items);
-            if any(isSpinner) && any(isLabel)
-                jSpinner = jItem.Items{find(isSpinner, 1)};
-                item = struct('kind', 'spinner', 'id', Register(jSpinner));
-                item.text  = jItem.Items{find(isLabel, 1)}.getText();
-                item.value = jSpinner.Model.Value;
-                item.min   = jSpinner.Model.Minimum;
-                item.max   = jSpinner.Model.Maximum;
-                item.step  = jSpinner.Model.Step;
-                items{end+1} = item; %#ok<AGROW>
+            text = '';
+            for k = 1:length(jItem.Items)
+                jComp = jItem.Items{k};
+                if isa(jComp, 'javax.swing.JSpinner')
+                    items{end+1} = struct('kind', 'spinner', 'id', Register(jComp), 'text', text, 'value', jComp.Model.Value, ...
+                        'min', jComp.Model.Minimum, 'max', jComp.Model.Maximum, 'step', jComp.Model.Step); %#ok<AGROW>
+                elseif isa(jComp, 'javax.swing.JSlider')
+                    items{end+1} = struct('kind', 'spinner', 'id', Register(jComp), 'text', text, 'value', jComp.Value, ...
+                        'min', jComp.Minimum, 'max', jComp.Maximum, 'step', 1, 'isSlider', true); %#ok<AGROW>
+                elseif isa(jComp, 'javax.swing.JLabel') && ((k == 1) || ~isa(jItem.Items{k-1}, 'javax.swing.JSlider'))
+                    % The label after a slider is its value
+                    text = jComp.getText();
+                end
             end
+            continue;
+        end
+        % Tools of the windows of MATLAB
+        if ismember(jItem.getText(), {'Matlab controls', 'Plot edit toolbar', 'Dock figure'})
             continue;
         end
         item = struct();
@@ -183,69 +199,86 @@ end
 
 
 %% ===== KEYBOARD SHORTCUT =====
-% key = {keyCode, modifiers}, see java_keystroke.m
+% key = {keyCode, modifiers}, see KeyStroke.m
 function str = GetShortcut(key)
-    import java.awt.event.KeyEvent;
-    switch (key{1})
-        case KeyEvent.VK_DELETE,  str = 'Delete';
-        case KeyEvent.VK_ENTER,   str = 'Enter';
-        case KeyEvent.VK_ESCAPE,  str = 'Esc';
-        case KeyEvent.VK_F2,      str = 'F2';
-        case KeyEvent.VK_F5,      str = 'F5';
-        otherwise,                str = char(key{1});
+    persistent names;
+    if isempty(names)
+        names = containers.Map({8, 9, 10, 27, 32, 33, 34, 35, 36, 37, 38, 39, 40, 45, 61, 107, 109, 127, 521}, ...
+            {'Backspace', 'Tab', 'Enter', 'Esc', 'Space', 'Page up', 'Page down', 'End', 'Home', 'Left', 'Up', 'Right', 'Down', '-', '=', '+', '-', 'Delete', '+'});
     end
-    if (key{2} == KeyEvent.CTRL_MASK)
+    code = double(key{1});
+    if isKey(names, code)
+        str = names(code);
+    elseif (code >= 112) && (code <= 123)
+        str = sprintf('F%d', code - 111);
+    elseif (code >= 96) && (code <= 105)
+        str = sprintf('Num %d', code - 96);
+    else
+        str = char(code);
+    end
+    % Modifiers: see KeyEvent.m
+    if bitand(key{2}, 1)
+        str = ['Shift+' str];
+    end
+    if bitand(key{2}, 8)
+        str = ['Alt+' str];
+    end
+    if bitand(key{2}, 2)
         str = ['Ctrl+' str];
     end
 end
 
 
 %% ===== MENU BAR =====
-% The menus of gui_brainstorm.m. The windows that are not available in the browser yet are disabled.
+% The menus of gui_brainstorm.m
 function items = Main(menuName) %#ok<DEFNU>
     import org.brainstorm.icon.*;
     Register([], 1);
     jMenu = javax.swing.JPopupMenu();
     switch (menuName)
         case 'File'
-            AddItem(jMenu, 'New protocol', IconLoader.ICON_FOLDER_NEW, @(h,ev)bst_web_edit('Protocol'));
+            AddItem(jMenu, 'New protocol', IconLoader.ICON_FOLDER_NEW, @(h,ev)gui_edit_protocol('create'));
             jSub = AddMenu(jMenu, 'Load protocol', IconLoader.ICON_FOLDER_OPEN);
-                AddItem(jSub, 'Load from folder',       IconLoader.ICON_FOLDER_OPEN, []);
+                AddItem(jSub, 'Load from folder',       IconLoader.ICON_FOLDER_OPEN, @(h,ev)gui_edit_protocol('load'));
                 AddItem(jSub, 'Load from zip file',     IconLoader.ICON_FOLDER_OPEN, @(h,ev)import_protocol());
                 AddItem(jSub, 'Import subject from zip', IconLoader.ICON_SUBJECT_NEW, @(h,ev)import_subject());
                 jSub.addSeparator();
-                AddItem(jSub, 'Import BIDS dataset',    IconLoader.ICON_FOLDER_OPEN, []);
+                AddItem(jSub, 'Import BIDS dataset',    IconLoader.ICON_FOLDER_OPEN, @(h,ev)panel_process_select('ShowPanel', {}, 'process_import_bids'));
                 jSub.addSeparator();
-                AddItem(jSub, 'Change database folder', IconLoader.ICON_EXPLORER, []);
+                AddItem(jSub, 'Change database folder', IconLoader.ICON_EXPLORER, @(h,ev)gui_brainstorm('ChangeDatabaseFolder'));
             jSub = AddMenu(jMenu, 'Export protocol', IconLoader.ICON_SAVE);
-                AddItem(jSub, 'Copy raw files to database', IconLoader.ICON_RAW_DATA, []);
+                AddItem(jSub, 'Copy raw files to database', IconLoader.ICON_RAW_DATA, @(h,ev)gui_brainstorm('MakeProtocolPortable'));
                 AddItem(jSub, 'Export as zip file',         IconLoader.ICON_SAVE, @(h,ev)export_protocol());
             AddItem(jMenu, 'Rename protocol', IconLoader.ICON_EDIT, @(h,ev)db_rename_protocol());
             jSub = AddMenu(jMenu, 'Delete protocol', IconLoader.ICON_DELETE);
                 AddItem(jSub, 'Remove all files',          IconLoader.ICON_DELETE, @(h,ev)db_delete_protocol(1, 1));
                 AddItem(jSub, 'Only detach from database', IconLoader.ICON_DELETE, @(h,ev)db_delete_protocol(1, 0));
             jMenu.addSeparator();
-            AddItem(jMenu, 'New subject', IconLoader.ICON_SUBJECT_NEW, @(h,ev)db_edit_subject());
+            jItem = gui_component('MenuItem', jMenu, [], 'New subject', IconLoader.ICON_SUBJECT_NEW, [], @(h,ev)db_edit_subject());
+            jItem.setEnabled(~bst_get('ReadOnly'));
             jMenu.addSeparator();
-            AddItem(jMenu, 'Report viewer',        IconLoader.ICON_PROCESS, []);
-            AddItem(jMenu, 'Reload last pipeline', IconLoader.ICON_RELOAD, []);
-            AddItem(jMenu, 'Edit preferences',     IconLoader.ICON_PROPERTIES, @(h,ev)bst_web_edit('Preferences'));
+            AddItem(jMenu, 'Report viewer',        IconLoader.ICON_PROCESS, @(h,ev)bst_report('Open', 'current'));
+            AddItem(jMenu, 'Reload last pipeline', IconLoader.ICON_RELOAD, @(h,ev)bst_report('Recall', 'current'));
+            AddItem(jMenu, 'Edit preferences',     IconLoader.ICON_PROPERTIES, @(h,ev)bst_web_options());
             jMenu.addSeparator();
             jSub = AddMenu(jMenu, 'Digitize', IconLoader.ICON_CHANNEL);
-                AddItem(jSub, 'Digitizer',  IconLoader.ICON_CHANNEL, []);
-                AddItem(jSub, '3D scanner', IconLoader.ICON_SNAPSHOT, []);
-            AddItem(jMenu, 'Batch MRI fiducials', IconLoader.ICON_LOBE, []);
+                AddItem(jSub, 'Digitizer',  IconLoader.ICON_CHANNEL, @(h,ev)panel_digitize('Start'));
+                AddItem(jSub, '3D scanner', IconLoader.ICON_SNAPSHOT, @(h,ev)panel_digitize('Start', '3DScanner'));
+            AddItem(jMenu, 'Batch MRI fiducials', IconLoader.ICON_LOBE, @(h,ev)bst_batch_fiducials());
         case 'Colormaps'
             bst_colormaps('CreateAllMenus', jMenu, [], 1);
         case 'Update'
-            AddItem(jMenu, 'Update Brainstorm', IconLoader.ICON_RELOAD, []);
+            jItem = gui_component('MenuItem', jMenu, [], 'Update Brainstorm', IconLoader.ICON_RELOAD);
+            % The update replaces all the files of this program, and the official version does not include the web interface yet
+            jItem.setEnabled(0);
+            jItem.setToolTipText('Not possible from the web interface: update your copy of the source code');
             jMenu.addSeparator();
             jSub = AddMenu(jMenu, 'Reproducibility', IconLoader.ICON_PROCESS);
-                AddItem(jSub, 'Export software environment', IconLoader.ICON_SAVE, []);
+                AddItem(jSub, 'Export software environment', IconLoader.ICON_SAVE, @(h,ev)bst_plugin('Archive'));
         case 'Plugins'
             CreatePluginMenu(jMenu);
         case 'Help'
-            AddItem(jMenu, 'Usage statistics', IconLoader.ICON_TS_DISPLAY, []);
+            AddItem(jMenu, 'Usage statistics', IconLoader.ICON_TS_DISPLAY, @(h,ev)bst_userstat());
             AddItem(jMenu, 'System info',      IconLoader.ICON_SCREEN1, @(h,ev)view_text(bst_systeminfo(), 'System info'));
             jMenu.addSeparator();
             AddItem(jMenu, 'License',          IconLoader.ICON_EDIT, @(h,ev)bst_web('ShowText', 'License', ReadLicense()));
@@ -253,10 +286,12 @@ function items = Main(menuName) %#ok<DEFNU>
                 bst_fullfile(bst_get('BrainstormDocDir'), 'updates.txt'), ...
                 bst_fullfile(bst_get('BrainstormDocDir'), 'updates_2020.txt')}, 'Release notes', 1));
             jMenu.addSeparator();
-            AddItem(jMenu, 'Workshop preparation', IconLoader.ICON_SCREEN1, []);
+            AddItem(jMenu, 'Workshop preparation', IconLoader.ICON_SCREEN1, @(h,ev)brainstorm('workshop'));
             jMenu.addSeparator();
             jSub = AddMenu(jMenu, 'Guidelines', IconLoader.ICON_FOLDER_OPEN);
-                AddItem(jSub, 'Epileptogenicity maps', IconLoader.ICON_EDIT, []);
+                AddItem(jSub, 'Epileptogenicity maps', IconLoader.ICON_EDIT, @(h,ev)gui_brainstorm('ShowGuidelines', 'epileptogenicity'));
+                jSub.addSeparator();
+                AddItem(jSub, 'Close panel', IconLoader.ICON_EDIT, @(h,ev)gui_hide('Guidelines'));
         otherwise
             error(['Unknown menu: ' menuName]);
     end
@@ -268,11 +303,7 @@ function jSub = AddMenu(jMenu, text, icon)
 end
 
 function AddItem(jMenu, text, icon, fcn)
-    jItem = gui_component('MenuItem', jMenu, [], text, icon, [], fcn);
-    if isempty(fcn)
-        jItem.setEnabled(0);
-        jItem.setToolTipText('Not available in the browser yet');
-    end
+    gui_component('MenuItem', jMenu, [], text, icon, [], fcn);
 end
 
 % Same functions as on the desktop. The menu is created again each time: it includes the new user defined plugins.
@@ -285,13 +316,7 @@ function CreatePluginMenu(jMenu)
     GlobalData.Program.GUI.pluginMenus = bst_plugin('MenuCreate', jMenu, [], [], []);
     % All the menus exist already: with an empty menu, this only updates their status
     bst_plugin('MenuUpdate', javax.swing.JPopupMenu(), []);
-    jPlugs = GlobalData.Program.GUI.pluginMenus;
     GlobalData.Program.GUI.pluginMenus = prevMenus;
-    for i = 1:length(jPlugs)
-        % MATLAB figure
-        jPlugs(i).usage.setEnabled(0);
-        jPlugs(i).usage.setToolTipText('Not available in the browser yet');
-    end
 end
 
 % The license is a HTML file: keep only the text

@@ -22,11 +22,39 @@ classdef AbstractButton < javax.swing.JComponent
 %
 % Authors: Takfarinas Medani, 2026
 
+properties
+    Group = [];     % javax.swing.ButtonGroup
+end
 methods
-    function this = AbstractButton(text)
-        if (nargin >= 1) && ischar(text)
-            this.Text = text;
+    function this = AbstractButton(varargin)
+        for i = 1:nargin
+            if ischar(varargin{i})
+                this.Text = varargin{i};
+            elseif isa(varargin{i}, 'javax.swing.ImageIcon')
+                this.Icon = varargin{i};
+            elseif islogical(varargin{i}) || isnumeric(varargin{i})
+                this.Selected = logical(varargin{i});
+            end
         end
     end
+    function setSelected(this, value)
+        if ~isempty(this.Group)
+            % Same as in Java: the selected button of a group is unselected only when another one is selected
+            if ~value && this.Selected && ~this.Group.IsClearing
+                return;
+            elseif value
+                this.Group.unselect(this);
+            end
+        end
+        setSelected@javax.swing.JComponent(this, value);
+    end
+    function setLabel(this, value)
+        this.setText(value);
+    end
+    function doClick(this)
+        this.fire('ActionPerformedCallback');
+    end
+    function setActionCommand(this, varargin), end %#ok<*MANU,*INUSD>
+    function setMnemonic(this, varargin),      end
 end
 end

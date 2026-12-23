@@ -4171,7 +4171,7 @@ function XYZ = GetCrosshairLoc(cs)
     XYZ = [];
     % Get figures
     hFig = bst_figures('GetCurrentFigure');
-    switch lower(hFig.Tag)
+    switch lower(get(hFig, 'Tag'))
         case '3dviz'
             XYZ = figure_3d('GetLocation', cs, hFig);
         case 'mriviewer'

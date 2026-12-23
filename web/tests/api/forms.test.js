@@ -3,15 +3,14 @@
 // Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
 // Authors: Takfarinas Medani, 2026
 
-// Tests of the forms with the real MATLAB: preferences, new protocol, new subject, import processes. See web/README.md
+// Tests of the forms with the real MATLAB: preferences, new protocol, new subject, process without files. See web/README.md
 import assert from 'node:assert/strict';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { openSession } from './session.js';
+import { openSession, toList } from './session.js';
 
-const toList = (x) => (x === undefined || x === null ? [] : Array.isArray(x) ? x : [x]);
 const dbDir = path.join(process.env.BST_TEST_HOME, '.brainstorm', 'local_db');
 const folder = mkdtempSync(path.join(tmpdir(), 'bst-forms-'));
 let session;
@@ -22,176 +21,208 @@ before(async () => {
 }, { timeout: 120000 });
 after(() => session?.quit());
 
-/** Click on an item of the menu File, with answers to the questions. Returns the events. */
-async function click(name, answers = []) {
-  const item = toList((await session.call('menu.main', { name: 'File' })).items).find((i) => i.text === name);
-  assert.ok(item, name);
+const messages = (events) => events.filter((e) => e.event === 'message' || e.event === 'error').map((e) => e.message).join('\n');
+/** Field number k of the window in front. */
+const field = (k) => {
+  let n = 0;
+  return (c) => c.kind === 'JTextField' && n++ === k;
+};
+const click = (text) => session.use('window', text);
+/** Clicks on a button that asks questions. Returns the events. */
+async function save(button = 'Save', answers = []) {
   session.take();
   session.answers.push(...answers);
-  await session.call('menu.run', { id: item.id });
-  await session.waitEvents();
+  await click(button);
   assert.equal(session.answers.length, 0, 'All the questions were asked');
   return session.take();
 }
-const questions = (events) => events.filter((e) => e.event === 'question');
-const messages = (events) => events.filter((e) => e.event === 'message' || e.event === 'error').map((e) => e.message).join('\n');
-/** Values of a form, with some changes. */
-const fill = (changes) => (q) => ({ ...getValues(q), ...changes });
-const getValues = (q) => Object.fromEntries(toList(q.fields).filter((f) => f.kind !== 'section').map((f) => [f.name, f.value]));
+/** Options of the window: text of the option => state, and the texts. */
+const getOptions = () => {
+  const controls = session.drawing.getControls(session.drawing.windows.at(-1));
+  return {
+    checks: Object.fromEntries(controls.filter((c) => c.kind === 'JCheckBox').map((c) => [c.text, c.selected ?? false])),
+    texts: controls.filter((c) => c.kind === 'JTextField').map((c) => c.text ?? ''),
+  };
+};
+const openPreferences = () => session.runItem('File', 'Edit preferences');
+const GFP = 'Display GFP over time series';
+const DOWNSAMPLE = 'Downsample recordings for faster display';
+
+test('preferences: same options as on the desktop, except the ones without effect in a browser', async () => {
+  await openPreferences();
+  const names = Object.keys(getOptions().checks);
+  for (const name of ['Automatic updates', DOWNSAMPLE, GFP, 'Force mat-files compression (slower)', 'Ignore memory warnings', 'Show process path as tooltip in Pipeline editor',
+    'Use Signal Processing Toolbox (Matlab)', 'Try to use GPU with container engine']) assert.ok(names.includes(name), name);
+  assert.ok(!names.some((name) => /smooth|Java/i.test(name)), String(names));
+  assert.equal(session.getControl('window', (c) => c.kind === 'JRadioButton' || c.kind === 'JSlider'), undefined);
+  for (const name of ['Reset', 'Empty', 'Cancel', 'Save']) assert.ok(session.getControl('window', name), name);
+  await click('Cancel');
+  assert.equal(session.drawing.windows.length, 0);
+});
 
 test('preferences: cancel, save, read again', async () => {
-  let first;
-  await click('Edit preferences', [(q) => {
-    first = getValues(q);
-    return null;
-  }]);
-  const changes = { DisplayGFP: !first.DisplayGFP, ShowProcessTooltip: !first.ShowProcessTooltip, BlockSize: '250' };
-  await click('Edit preferences', [(q) => {
-    assert.deepEqual(getValues(q), first, 'Cancel: nothing was saved');
-    return fill(changes)(q);
-  }]);
-  let second;
-  await click('Edit preferences', [(q) => {
-    second = getValues(q);
-    return fill(first)(q);
-  }]);
-  assert.deepEqual(second, { ...first, ...changes });
+  await openPreferences();
+  const first = getOptions();
+  const change = async () => {
+    await click(GFP);
+    await click(DOWNSAMPLE);
+  };
+  await change();
+  assert.notDeepEqual(getOptions(), first);
+  await click('Cancel');
+  await openPreferences();
+  assert.deepEqual(getOptions(), first, 'Cancel: nothing was saved');
+  await change();
+  await session.use('window', field(3), 'blur', { value: '250' });
+  await click('Save');
+  await openPreferences();
+  const second = getOptions();
+  assert.deepEqual(second.checks, { ...first.checks, [GFP]: !first.checks[GFP], [DOWNSAMPLE]: !first.checks[DOWNSAMPLE] });
+  assert.equal(second.texts[3], '250');
+  await change();
+  await session.use('window', field(3), 'blur', { value: first.texts[3] });
+  await click('Save');
+  await openPreferences();
+  assert.deepEqual(getOptions(), first);
+  await click('Cancel');
 });
 
 test('preferences: wrong values are not saved', async () => {
-  let old;
-  const events = await click('Edit preferences', [(q) => {
-    old = getValues(q);
-    return fill({ BlockSize: 'abc', BrainstormTmpDir: dbDir, BrainSuiteDir: folder, PythonExe: path.join(folder, 'none') })(q);
-  }]);
-  const text = messages(events);
-  for (const part of [/block size/, /must be different/, /BrainSuite/, /Python/]) assert.match(text, part);
-  await click('Edit preferences', [(q) => {
-    assert.deepEqual(getValues(q), old);
-    return null;
-  }]);
+  await openPreferences();
+  const old = getOptions();
+  await session.use('window', field(0), 'blur', { value: dbDir });
+  await session.use('window', field(1), 'blur', { value: folder });
+  await session.use('window', field(3), 'blur', { value: '-1' });
+  const text = messages(await save());
+  for (const part of [/must be different/, /BrainSuite/]) assert.match(text, part);
+  await openPreferences();
+  assert.deepEqual(getOptions(), old);
+  await click('Cancel');
 });
 
-test('preferences: the temporary files are deleted only after a confirmation, never those of a new folder', async () => {
-  const [one, two] = ['one', 'two'].map((name) => path.join(folder, name));
-  mkdirSync(one);
-  mkdirSync(two);
-  let old;
-  await click('Edit preferences', [(q) => {
-    old = q.fields.find((f) => f.name === 'BrainstormTmpDir').value;
-    return fill({ BrainstormTmpDir: one })(q);
+test('preferences: the temporary files are deleted only after a confirmation', async () => {
+  const temp = path.join(folder, 'temp');
+  mkdirSync(temp);
+  await openPreferences();
+  const old = getOptions().texts[0];
+  await session.use('window', field(0), 'blur', { value: temp });
+  await click('Save');
+  writeFileSync(path.join(temp, 'a.txt'), 'a');
+  await openPreferences();
+  assert.equal(getOptions().texts[0], temp);
+  let question;
+  await save('Empty', [(q) => {
+    question = q;
+    return 'No';
   }]);
-  writeFileSync(path.join(one, 'a.txt'), 'a');
-  writeFileSync(path.join(two, 'keep.txt'), 'b');
-  let events = await click('Edit preferences', [fill({ EmptyTempFolder: true }), 'No']);
-  assert.match(questions(events)[1].message, /1 file\(s\)[\s\S]*a\.txt/);
-  assert.ok(existsSync(path.join(one, 'a.txt')));
-  events = await click('Edit preferences', [fill({ EmptyTempFolder: true, BrainstormTmpDir: two }), 'Yes']);
-  assert.ok(!existsSync(path.join(one, 'a.txt')));
-  assert.ok(existsSync(path.join(two, 'keep.txt')));
-  await click('Edit preferences', [fill({ BrainstormTmpDir: old })]);
+  assert.match(question.message, /1 file\(s\)[\s\S]*a\.txt/);
+  assert.ok(existsSync(path.join(temp, 'a.txt')));
+  await save('Empty', ['Yes']);
+  assert.ok(!existsSync(path.join(temp, 'a.txt')));
+  await session.use('window', field(0), 'blur', { value: old });
+  await click('Save');
 });
 
-test('new protocol: wrong names, warning, then created and selected', async () => {
-  const events = await click('New protocol', [
-    fill({ name: 'WebTest' }), fill({ name: 'a/b c' }), fill({ name: '' }), fill({ name: 'WebNew', channel: 3 }), 'Cancel', fill({ name: 'WebNew', anatomy: 2, channel: 1 }),
-  ]);
-  const text = messages(events);
-  assert.match(text, /already exists/);
-  assert.match(text, /Use only letters/);
-  assert.match(text, /must specify a protocol name/);
-  assert.match(questions(events)[4].message, /do not recommend/);
-  const tree = await session.call('tree.get');
-  const protocols = toList(tree.protocols);
-  assert.ok(protocols.includes('WebNew'));
-  assert.equal(protocols[toList(tree.iProtocols).indexOf(tree.iProtocol)], 'WebNew');
+test('new protocol: wrong names, then created and selected', async () => {
+  await session.runItem('File', 'New protocol');
+  const setName = (value) => session.use('window', field(0), 'typed', { value, character: value.slice(-1) || ' ' });
+  await setName('');
+  assert.match(messages(await save('Create')), /must specify a protocol name/);
+  await setName('WebTest');
+  assert.match(messages(await save('Create')), /not empty/);
+  await setName('WebNew');
+  assert.deepEqual(getOptions().texts.slice(1), ['anat', 'data'].map((name) => path.join(dbDir, 'WebNew', name)), 'The folders have the same name');
+  await click("Yes, use protocol's default anatomy");
+  await click('Create');
+  assert.equal(session.drawing.windows.length, 0);
+  const tree = await session.readTree();
+  assert.ok(tree.protocols.includes('WebNew'));
+  assert.equal(tree.protocols[tree.iProtocols.indexOf(tree.iProtocol)], 'WebNew');
   assert.ok(existsSync(path.join(dbDir, 'WebNew', 'anat', '@default_subject')));
 });
 
-test('new subject, and import processes without files', async () => {
-  const events = await click('New subject', [fill({ name: 'S 1' }), fill({ name: 'S1' })]);
-  assert.match(messages(events), /Use only letters/);
+test('new subject, and process without files', async () => {
+  await session.runItem('File', 'New subject');
+  await session.use('window', field(0), 'blur', { value: 'S1' });
+  await click('Save');
+  assert.equal(session.drawing.windows.length, 0);
   await session.call('tree.mode', { mode: 'Subjects' });
-  let tree = await session.call('tree.get');
-  assert.ok(toList(tree.names).includes('S1'));
-  await click('New subject', [fill({ name: 'S1' }), null]);
+  assert.ok((await session.readTree()).names.includes('S1'));
+  // The same name again
+  await session.runItem('File', 'New subject');
+  await session.use('window', field(0), 'blur', { value: 'S1' });
+  assert.match(messages(await save()), /already/);
+  assert.equal(session.drawing.windows.length, 0);
 
-  const list = toList((await session.call('process.list', { files: [] })).processes);
-  assert.ok(list.length > 20);
-  const form = await session.call('process.form', { process: 'process_simulate_matrix', files: [] });
-  const subject = toList(form.options).find((o) => o.name === 'subjectname');
-  assert.equal(subject.kind, 'names');
-  assert.ok(toList(subject.choices ?? subject.values).includes('S1'));
-  const options = Object.fromEntries(toList(form.options).filter((o) => o.value !== undefined).map((o) => [o.name, o.value]));
-  const result = await session.call('process.run', { process: 'process_simulate_matrix', files: [], options: { ...options, subjectname: 'S1', condition: 'Simulation' } });
-  assert.deepEqual([result.nOutputs, toList(result.errors)], [1, []]);
   await session.call('tree.mode', { mode: 'StudiesSubj' });
-  for (let i = 0; i < 2; i++) {
-    tree = await session.call('tree.get');
-    for (const k of toList(tree.lazy)) await session.call('tree.expand', { id: toList(tree.ids)[k] });
-  }
-  tree = await session.call('tree.get');
-  assert.ok(toList(tree.types).includes('matrix'), toList(tree.names).join());
+  await session.openPipeline([], 'Simulate', 'Simulate generic signals');
+  const subject = session.getControl('window', (c) => c.kind === 'JComboBox' && toList(c.values).some((v) => v.text === 'S1'));
+  assert.ok(subject, 'List of the subjects');
+  await session.use('window', (c) => c.id === subject.id, 'change', { value: toList(subject.values).findIndex((v) => v.text === 'S1') });
+  const events = await save('Run');
+  assert.equal(messages(events), '');
+  const tree = await session.readTree();
+  assert.ok(tree.types.includes('matrix'), tree.names.join());
 });
 
 test('protocol changed in another page: nothing is done in the new protocol', async () => {
-  const readTree = async () => {
-    await session.call('tree.mode', { mode: 'StudiesSubj' });
-    let tree = await session.call('tree.get');
-    for (let i = 0; i < 2; i++) {
-      for (const k of toList(tree.lazy)) await session.call('tree.expand', { id: toList(tree.ids)[k] });
-      tree = await session.call('tree.get');
-    }
-    return tree;
-  };
-  const find = (tree, type) => toList(tree.ids)[toList(tree.types).indexOf(type)];
-  const old = await readTree();
+  const find = (tree, type) => tree.ids[tree.types.indexOf(type)];
+  const old = await session.readTree();
   const matrix = find(old, 'matrix');
-  const file = toList(old.files)[toList(old.types).indexOf('matrix')];
+  const file = old.files[old.types.indexOf('matrix')];
   const { items } = await session.call('menu.tree', { ids: [matrix] }, old.context);
-  const rename = toList(items).flatMap((i) => [i, ...toList(i.items)]).find((i) => i.text === 'Rename' || i.text === 'Delete');
+  const rename = (await session.getItems(items)).find((i) => i.text === 'Rename' || i.text === 'Delete');
   assert.ok(rename, 'Item Rename or Delete');
   // Same subject and same file in the two protocols
   const copy = path.join(dbDir, 'WebTest', 'data', file);
-  const other = toList(old.iProtocols)[toList(old.protocols).indexOf('WebTest')];
-  await session.call('protocol.select', { iProtocol: other });
-  const tree = await readTree();
+  await session.call('protocol.select', { iProtocol: old.iProtocols[old.protocols.indexOf('WebTest')] });
+  const tree = await session.readTree();
   assert.notEqual(tree.context, old.context);
   mkdirSync(path.dirname(copy), { recursive: true });
   copyFileSync(path.join(dbDir, 'WebNew', 'data', file), copy);
   const before = readFileSync(copy);
-  const isOther = { identifier: 'BstWeb:OtherProtocol' };
   const data = find(tree, 'data');
   for (const [command, params] of [
     ['tree.delete', { ids: [data] }], ['tree.rename', { id: data, name: 'x' }], ['tree.copy', { ids: [data] }], ['tree.open', { id: data }], ['menu.tree', { ids: [data] }],
-    ['process.run', { process: 'process_delete', files: [file], options: { target: 1 } }], ['surface.get', { file: '@default_subject/tess_head.mat' }],
-    ['time.set', { time: 0 }], ['channels.select', { names: ['Cz'] }],
-  ]) await assert.rejects(session.call(command, params, old.context), isOther, command);
+  ]) await assert.rejects(session.call(command, params, old.context), { identifier: 'BstWeb:OtherProtocol' }, command);
   // The menu also: with the new number, but opened in the other protocol
   await assert.rejects(session.call('menu.run', { id: rename.id }, tree.context), { identifier: 'BstWeb:OldMenu' });
   assert.deepEqual(readFileSync(copy), before);
-  assert.deepEqual((await readTree()).ids, tree.ids);
+  assert.deepEqual((await session.readTree()).ids, tree.ids);
   rmSync(path.join(dbDir, 'WebTest', 'data', file.split('/')[0]), { recursive: true });
   // Commands without files, and the same protocol again
   await session.call('menu.main', { name: 'File' }, old.context);
   await session.call('tree.click', { id: data }, tree.context);
 });
 
-test('read-only protocol: no new subject, no process', async () => {
+test('read-only protocol: no new subject', { skip: process.platform === 'win32' }, async () => {
   const protocol = path.join(dbDir, 'WebNew', 'data');
   const select = async (name) => {
-    const tree = await session.call('tree.get');
-    await session.call('protocol.select', { iProtocol: toList(tree.iProtocols)[toList(tree.protocols).indexOf(name)] });
-    return session.call('tree.get');
+    const tree = await session.readTree();
+    await session.call('protocol.select', { iProtocol: tree.iProtocols[tree.protocols.indexOf(name)] });
+    return session.readTree();
   };
   await select('WebTest');
   chmodSync(protocol, 0o555);
   assert.equal((await select('WebNew')).isReadOnly, true);
   const item = toList((await session.call('menu.main', { name: 'File' })).items).find((i) => i.text === 'New subject');
-  if (item.enabled) assert.match(messages(await click('New subject')), /read-only/);
-  assert.ok(!existsSync(path.join(dbDir, 'WebNew', 'anat', 'Subject02')));
-  await assert.rejects(session.call('process.run', { process: 'process_simulate_matrix', files: [], options: {} }), /read-only/);
+  assert.equal(item.enabled, false);
   await select('WebTest');
   chmodSync(protocol, 0o775);
   assert.equal((await select('WebNew')).isReadOnly, false);
+});
+
+test('reset: only after a confirmation, then Brainstorm closes without its preferences', async () => {
+  const file = path.join(dbDir, '..', 'brainstorm.mat');
+  await openPreferences();
+  await save('Reset', ['No']);
+  assert.equal(session.matlab.state, 'ready');
+  assert.ok(existsSync(file));
+  const stopped = new Promise((resolve) => session.matlab.once('stopped', resolve));
+  session.answers.push('Yes');
+  await click('Reset').catch(() => {});
+  await stopped;
+  assert.equal(session.matlab.state, 'stopped');
+  assert.ok(!existsSync(file));
+  assert.ok(existsSync(path.join(dbDir, 'WebTest', 'data', 'protocol.mat')), 'The protocols are not deleted');
 });

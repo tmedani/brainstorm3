@@ -22,16 +22,38 @@ classdef Font
 %
 % Authors: Takfarinas Medani, 2026
 
+properties (Constant)
+    PLAIN  = 0;
+    BOLD   = 1;
+    ITALIC = 2;
+end
 properties
-    Name = 'Arial';
-    Size = 11;
+    Name  = 'Arial';
+    Style = 0;
+    Size  = 11;
 end
 methods
-    function this = Font(name, style, fontSize) %#ok<INUSL>
+    function this = Font(name, style, fontSize)
         if (nargin >= 3)
-            this.Name = name;
-            this.Size = fontSize;
+            this.Name  = char(name);
+            this.Style = style;
+            this.Size  = fontSize;
         end
+    end
+    function value = getFamily(this)
+        value = this.Name;
+    end
+    function value = getFontName(this)
+        value = this.Name;
+    end
+    function value = getName(this)
+        value = this.Name;
+    end
+    function value = getSize(this)
+        value = this.Size;
+    end
+    function value = getStyle(this)
+        value = this.Style;
     end
 end
 end

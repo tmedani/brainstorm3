@@ -1,5 +1,6 @@
 classdef JSpinner < javax.swing.JComponent
 % JSPINNER: Stand-in for javax.swing.JSpinner when MATLAB runs without Java (web interface).
+% Number with two arrows.
 
 % @=============================================================================
 % This function is part of the Brainstorm software:
@@ -23,12 +24,41 @@ classdef JSpinner < javax.swing.JComponent
 
 properties
     Model = [];   % javax.swing.SpinnerNumberModel
+    Editor = [];  % The callbacks of the text are executed when the value is changed in the browser
 end
 methods
     function this = JSpinner(model)
-        if (nargin >= 1)
-            this.Model = model;
+        if (nargin < 1)
+            model = javax.swing.SpinnerNumberModel();
         end
+        this.setModel(model);
     end
+    function setModel(this, model)
+        this.Model  = model;
+        model.Owner = this;
+        this.touch();
+    end
+    function model = getModel(this)
+        model = this.Model;
+    end
+    function value = getValue(this)
+        value = this.Model.Value;
+    end
+    function setValue(this, value)
+        this.Model.setValue(value);
+    end
+    function editor = getEditor(this)
+        editor = this;
+    end
+    function list = getComponents(this)
+        if isempty(this.Editor)
+            this.Editor = javax.swing.JFormattedTextField();
+        end
+        list = this.Editor;
+    end
+    function format = getFormat(this)
+        format = this;
+    end
+    function setGroupingSize(this, varargin), end %#ok<*MANU,*INUSD>
 end
 end

@@ -304,7 +304,7 @@ function [hFig, hAxes] = fig_report(x, y, isMarkers, XLim, YLim, wTitle, xLabel,
     YTick = get(hAxes, 'YTick');
     YTick = setdiff(YTick, 0);
     if (bst_get('MatlabVersion') > 900)
-        hAxes.YAxis.Exponent = 0;
+        set(get(hAxes, 'YAxis'), 'Exponent', 0);
     end
     % Plot horizontal grid
     for i = 1:length(YTick)

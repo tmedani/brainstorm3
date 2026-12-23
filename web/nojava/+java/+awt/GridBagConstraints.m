@@ -1,8 +1,6 @@
 classdef GridBagConstraints
-% GRIDBAGCONSTRAINTS: Name of java.awt.GridBagConstraints when MATLAB runs without Java (web interface).
-%
-% Empty class. It exists only because a MATLAB file that contains "import java.awt.GridBagConstraints"
-% cannot be read at all if the name is unknown.
+% GRIDBAGCONSTRAINTS: Stand-in for java.awt.GridBagConstraints when MATLAB runs without Java (web interface).
+% Position in a grid. This is a value: each component keeps its own copy.
 
 % @=============================================================================
 % This function is part of the Brainstorm software:
@@ -24,4 +22,30 @@ classdef GridBagConstraints
 %
 % Authors: Takfarinas Medani, 2026
 
+properties (Constant)
+    NONE       = 0;
+    BOTH       = 1;
+    HORIZONTAL = 2;
+    VERTICAL   = 3;
+    CENTER     = 10;
+    NORTH      = 11;
+    EAST       = 13;
+    SOUTH      = 15;
+    WEST       = 17;
+    RELATIVE   = -1;
+    REMAINDER  = 0;
+end
+properties
+    gridx      = -1;
+    gridy      = -1;
+    gridwidth  = 1;
+    gridheight = 1;
+    weightx    = 0;
+    weighty    = 0;
+    anchor     = 10;
+    fill       = 0;
+    insets     = [];
+    ipadx      = 0;
+    ipady      = 0;
+end
 end

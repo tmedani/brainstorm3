@@ -1,4 +1,4 @@
-classdef Rectangle
+classdef Rectangle < handle
 % RECTANGLE: Stand-in for java.awt.Rectangle when MATLAB runs without Java (web interface).
 
 % @=============================================================================
@@ -30,11 +30,23 @@ end
 methods
     function this = Rectangle(x, y, width, height)
         if (nargin >= 4)
-            this.x      = x;
-            this.y      = y;
-            this.width  = width;
-            this.height = height;
+            this.x      = double(x);
+            this.y      = double(y);
+            this.width  = double(width);
+            this.height = double(height);
         end
+    end
+    function value = getX(this)
+        value = this.x;
+    end
+    function value = getY(this)
+        value = this.y;
+    end
+    function value = getWidth(this)
+        value = this.width;
+    end
+    function value = getHeight(this)
+        value = this.height;
     end
 end
 end

@@ -27,13 +27,14 @@ properties
     Maximum   = Inf;
     Step      = 1;
     Callbacks = struct();
+    Owner     = [];         % javax.swing.JSpinner
 end
 methods
     function this = SpinnerNumberModel(value, minimum, maximum, step)
         if (nargin == 4)
             this.Value   = double(value);
-            this.Minimum = double(minimum);
-            this.Maximum = double(maximum);
+            if ~isempty(minimum), this.Minimum = double(minimum); end
+            if ~isempty(maximum), this.Maximum = double(maximum); end
             this.Step    = double(step);
         end
     end
@@ -41,7 +42,36 @@ methods
         value = this.Value;
     end
     function setValue(this, value)
-        this.Value = double(value);
+        value = double(value);
+        if isequal(this.Value, value)
+            return;
+        end
+        this.Value = value;
+        if ~isempty(this.Owner)
+            this.Owner.touch();
+            this.Owner.fire('StateChangedCallback');
+        end
+    end
+    function value = getMinimum(this)
+        value = this.Minimum;
+    end
+    function value = getMaximum(this)
+        value = this.Maximum;
+    end
+    function value = getStepSize(this)
+        value = this.Step;
+    end
+    function setMinimum(this, value)
+        this.Minimum = double(value);
+        if ~isempty(this.Owner), this.Owner.touch(); end
+    end
+    function setMaximum(this, value)
+        this.Maximum = double(value);
+        if ~isempty(this.Owner), this.Owner.touch(); end
+    end
+    function setStepSize(this, value)
+        this.Step = double(value);
+        if ~isempty(this.Owner), this.Owner.touch(); end
     end
 end
 end

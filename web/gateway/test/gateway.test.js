@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import { after, test } from 'node:test';
 import { buildPage, getPageState, getSourceHash } from '../src/build_page.js';
 import { watchIdle } from '../src/idle.js';
 import { Matlab } from '../src/matlab.js';
 import { MessageReader, toHead, toLine } from '../src/messages.js';
+import { findOwner, isSameUser } from '../src/peer.js';
 import { createServer } from '../src/server.js';
 import { fakeMatlab } from './fake_matlab.js';
 
@@ -21,7 +24,8 @@ async function open(commands, setup = {}) {
   const pageDir = mkdtempSync(path.join(tmpdir(), 'bst-page-'));
   writeFileSync(path.join(pageDir, 'index.html'), '<p>page</p>');
   writeFileSync(path.join(path.dirname(pageDir), 'secret.txt'), 'secret');
-  const server = createServer({ matlab, key: KEY, commands: ['echo', 'slow', 'ask', 'fail', 'array'], pageDir, onQuit: () => {} });
+  const server = createServer({ matlab, key: KEY, commands: ['echo', 'slow', 'ask', 'fail', 'array'], pageDir, onQuit: () => {}, maxPending: setup.maxPending, checkUser: setup.checkUser });
+  matlab.options.hasPages = () => server.countPages() > 0;
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   opened.push({ server, matlab });
   await matlab.start();
@@ -50,12 +54,19 @@ async function readEvents(url, isLast) {
   const controller = new AbortController();
   const res = await fetch(`${url}/api/events`, { headers: { 'X-Brainstorm-Key': KEY }, signal: controller.signal });
   const events = [];
-  let text = '';
+  let buffer = Buffer.alloc(0);
   for await (const chunk of res.body) {
-    text += Buffer.from(chunk).toString('utf8');
-    const lines = text.split('\n');
-    text = lines.pop();
-    for (const line of lines) events.push(JSON.parse(line));
+    buffer = Buffer.concat([buffer, chunk]);
+    while (buffer.length >= 4) {
+      const length = buffer.readUInt32LE(0);
+      const start = Math.ceil((4 + length) / 8) * 8;
+      if (buffer.length < start) break;
+      const event = JSON.parse(buffer.subarray(4, 4 + length).toString('utf8'));
+      const end = start + (event.bytes ?? 0);
+      if (buffer.length < end) break;
+      events.push(event.bytes ? { ...event, binary: buffer.subarray(start, end) } : event);
+      buffer = buffer.subarray(end);
+    }
     if (events.some(isLast)) break;
   }
   controller.abort();
@@ -228,8 +239,12 @@ test('commands: the queue has a limit, the pages that were closed can leave comm
   } });
   const slow = call(url, 'slow');
   while (!matlab.isWorking()) await new Promise((resolve) => setTimeout(resolve, 5));
-  const answers = Array.from({ length: 30 }, () => call(url, 'echo'));
-  await Promise.race(answers);
+  let nRefused = 0;
+  const answers = Array.from({ length: 30 }, () => call(url, 'echo').then((answer) => {
+    if (!answer.ok) nRefused++;
+    return answer;
+  }));
+  while (nRefused < 10) await new Promise((resolve) => setTimeout(resolve, 5));
   isBusy = false;
   assert.equal((await slow).result, 'done');
   const list = await Promise.all(answers);
@@ -311,7 +326,7 @@ test('no page is open: Brainstorm stops, even during a question, but not during 
   assert.ok(fake.isSaved);
   assert.equal((await asked).error.message, 'Brainstorm is closing.');
   await new Promise((resolve) => setTimeout(resolve, 150));
-  assert.equal(nCalls, 1);
+  assert.ok(nCalls >= 1);
 });
 
 test('question: the other commands do not keep a connection, not more than 4 pages', async () => {
@@ -347,8 +362,21 @@ test('question: the other commands do not keep a connection, not more than 4 pag
   controllers.forEach((c) => c.abort());
 });
 
+test('events: the binary data follow their event', async () => {
+  const { url, fake, server } = await open();
+  const events = readEvents(url, (e) => e.event === 'last');
+  while (server.countPages() < 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  const bytes = Buffer.from(new Float64Array([1.5, -2]).buffer);
+  fake.send({ event: 'draw', number: 1, bytes: bytes.length }, bytes);
+  fake.send({ event: 'draw', number: 2, bytes: 0 });
+  fake.send({ event: 'last' });
+  const drawings = (await events).filter((e) => e.event === 'draw');
+  assert.deepEqual(drawings.map((e) => e.number), [1, 2]);
+  assert.deepEqual(drawings[0].binary, bytes);
+});
+
 test('events: a page that does not read them is disconnected, the other one continues', async () => {
-  const { url, port, matlab, server } = await open();
+  const { url, port, matlab, server } = await open({}, { maxPending: 4 * 1024 * 1024 });
   const blocked = net.connect(port, '127.0.0.1');
   blocked.on('error', () => {});
   blocked.write(`GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nX-Brainstorm-Key: ${KEY}\r\n\r\n`);
@@ -468,6 +496,83 @@ test('quit: MATLAB has the time to save the database', async () => {
   await forced.matlab.quit({ isForced: true });
   assert.ok(!forced.fake.isSaved);
   assert.equal(forced.matlab.state, 'stopped');
+});
+
+test('quit with modifications: the user can cancel, or save, and the work is not lost if no page is open', async () => {
+  const { matlab, fake, url } = await open({}, { isModified: true });
+  // Page that answers
+  const answers = ['Cancel', 'No'];
+  const events = [];
+  const controller = new AbortController();
+  const page = await fetch(`${url}/api/events`, { headers: { 'X-Brainstorm-Key': KEY }, signal: controller.signal });
+  matlab.on('event', (event) => {
+    events.push(event.event);
+    if (event.event === 'question') setTimeout(() => void post(`${url}/api/answer`, { id: event.id, answer: answers.shift() }), 300);
+  });
+  assert.equal(await matlab.quit(), false);
+  assert.equal(matlab.state, 'ready');
+  assert.equal((await call(url, 'echo', { n: 2 })).result.n, 2);
+  // The time for the answer is not limited
+  assert.equal(await matlab.quit(), true);
+  assert.equal(fake.choice, 'No');
+  assert.ok(fake.isSaved);
+  controller.abort();
+  await page.body.cancel().catch(() => {});
+
+  const alone = await open({}, { isModified: true });
+  await call(alone.url, 'echo');
+  assert.equal(await alone.matlab.quit(), true);
+  assert.equal(alone.fake.choice, 'Yes');
+  assert.ok(alone.fake.isSaved);
+
+  // The last page is closed during the question
+  const closed = await open({}, { isModified: true });
+  const last = new AbortController();
+  await call(closed.url, 'echo');
+  await fetch(`${closed.url}/api/events`, { headers: { 'X-Brainstorm-Key': KEY }, signal: last.signal });
+  const end = closed.matlab.quit();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(closed.fake.choice, undefined);
+  last.abort();
+  assert.equal(await end, true);
+  assert.equal(closed.fake.choice, 'Yes');
+});
+
+test('security: the other users of the computer are refused', async () => {
+  const table = '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n'
+    + '   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1 1\n'
+    + '   1: 0100007F:C001 0100007F:1F90 01 00000000:00000000 00:00000000 00000000  1007        0 2 1\n';
+  assert.equal(findOwner(table, 0xc001, 0x1f90), 1007);
+  assert.equal(findOwner(table, 0xc002, 0x1f90), null);
+  const same = await open({}, { checkUser: isSameUser });
+  assert.equal((await fetch(same.url)).status, 200);
+  if (process.platform === 'linux') {
+    const other = await open({}, { checkUser: (socket) => isSameUser(socket, () => 99999) });
+    assert.equal((await fetch(other.url)).status, 403);
+    assert.equal((await post(`${other.url}/api/call`, { command: 'echo' })).status, 403);
+    // Same address, written for an IPv6 program
+    const ask = (port) => new Promise((resolve, reject) => {
+      http.get({ host: '::ffff:127.0.0.1', port, headers: { host: `127.0.0.1:${port}` } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      }).on('error', reject);
+    });
+    assert.equal(await ask(other.port), 403);
+    assert.equal(await ask(same.port), 200);
+  }
+});
+
+test('security: only the user can read the file of messages, also if it exists already', { skip: process.platform === 'win32' }, async () => {
+  const logFile = path.join(mkdtempSync(path.join(tmpdir(), 'bst-log-')), 'messages.log');
+  writeFileSync(logFile, 'old\n', { mode: 0o644 });
+  const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), kill() {}, exitCode: 0 });
+  const matlab = new Matlab({ logFile, start: () => child });
+  await matlab.start();
+  child.stdout.write('new');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(readFileSync(logFile, 'utf8'), 'old\nnew');
+  assert.equal(statSync(logFile).mode & 0o777, 0o600);
+  await matlab.quit();
 });
 
 test('security: a program that connects without the secret cannot stay or send a lot of data', async () => {

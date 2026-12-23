@@ -1621,30 +1621,31 @@ end
 % when user clicks on a link
 function LinkButtonDownFcn(src, ~)
     global GlobalData;
+    UserData = get(src, 'UserData');
     hFig = GlobalData.FigConnect.Figure;
     clickAction = getappdata(hFig, 'clickAction');
     AllNodes = getappdata(hFig, 'AllNodes');
 
-    Index = src.UserData(1);
-    IsDirectional = src.UserData(2);
-    IsMeasureLink = src.UserData(3);    
+    Index = UserData(1);
+    IsDirectional = UserData(2);
+    IsMeasureLink = UserData(3);    
     % Store globally for access when mouse click is released
-    GlobalData.FigConnect.ClickedLinkIndex = src.UserData(1);
-    GlobalData.FigConnect.ClickedNode1Index = src.UserData(4); 
-    GlobalData.FigConnect.ClickedNode2Index = src.UserData(5); 
+    GlobalData.FigConnect.ClickedLinkIndex = UserData(1);
+    GlobalData.FigConnect.ClickedNode1Index = UserData(4); 
+    GlobalData.FigConnect.ClickedNode2Index = UserData(5); 
 
     if (strcmpi(clickAction, 'SingleClick'))    
         % increase size on button down click
-        CurSize = src.LineWidth;
+        CurSize = get(src, 'LineWidth');
         set(src, 'LineWidth', 2.0*CurSize);
         
         % make node labels larger and bold
         % node indices are stored in UserData
-        Node1 = AllNodes(src.UserData(4));
+        Node1 = AllNodes(UserData(4));
         Label1 = Node1.TextLabel;
-        Node2 = AllNodes(src.UserData(5));
+        Node2 = AllNodes(UserData(5));
         Label2 = Node2.TextLabel;
-        CurLabelSize = Label1.FontSize;
+        CurLabelSize = get(Label1, 'FontSize');
         set(Label1, 'FontWeight', 'bold');
         set(Label2, 'FontWeight', 'bold');
         set(Label1, 'FontSize', CurLabelSize + 2);
@@ -1705,7 +1706,7 @@ function LinkClickEvent(hFig, LinkIndex, LinkType, IsDirectional, Node1Index, No
     Node2 = AllNodes(Node2Index);
     Label1 = Node1.TextLabel;
     Label2 = Node2.TextLabel;
-    CurLabelSize = Label1.FontSize;
+    CurLabelSize = get(Label1, 'FontSize');
     
     set(Label1, 'FontWeight', 'normal');
     set(Label2, 'FontWeight', 'normal');
@@ -1855,27 +1856,28 @@ end
 function ArrowButtonDownFcn(src, ~)
 
     global GlobalData;
+    UserData = get(src, 'UserData');
     hFig = GlobalData.FigConnect.Figure;
     clickAction = getappdata(hFig, 'clickAction');
     AllNodes = getappdata(hFig, 'AllNodes');
     
-    Index = src.UserData(1);
-    IsMeasureLink = src.UserData(2);
-    GlobalData.FigConnect.ClickedArrowIndex = src.UserData(1);
-    GlobalData.FigConnect.ClickedNode1Index = src.UserData(3); 
-    GlobalData.FigConnect.ClickedNode2Index = src.UserData(4);
+    Index = UserData(1);
+    IsMeasureLink = UserData(2);
+    GlobalData.FigConnect.ClickedArrowIndex = UserData(1);
+    GlobalData.FigConnect.ClickedNode1Index = UserData(3); 
+    GlobalData.FigConnect.ClickedNode2Index = UserData(4);
     
     if (strcmpi(clickAction, 'SingleClick')) 
         
         % size of the selected arrow
-        CurSize = src.LineWidth;  
+        CurSize = get(src, 'LineWidth');  
         
         % increase size of the node labels and make them bold
-        Node1 = AllNodes(src.UserData(3));
+        Node1 = AllNodes(UserData(3));
         Label1 = Node1.TextLabel;
-        Node2 = AllNodes(src.UserData(4));
+        Node2 = AllNodes(UserData(4));
         Label2 = Node2.TextLabel;
-        CurLabelSize = Label1.FontSize;
+        CurLabelSize = get(Label1, 'FontSize');
         set(Label1, 'FontWeight', 'bold');
         set(Label2, 'FontWeight', 'bold');
         set(Label1, 'FontSize', CurLabelSize + 2);
@@ -1935,7 +1937,7 @@ function ArrowClickEvent(hFig, ArrowIndex, LinkType, Node1Index, Node2Index)
     Label1 = Node1.TextLabel;
     Node2 = AllNodes(Node2Index);
     Label2 = Node2.TextLabel;
-    CurLabelSize = Label1.FontSize;
+    CurLabelSize = get(Label1, 'FontSize');
     
     set(Label1, 'FontWeight', 'normal');
     set(Label2, 'FontWeight', 'normal');
@@ -2071,11 +2073,11 @@ function SetDisplayNodeFilter(hFig, NodeIndex, IsVisible)
     end
     for i = 1:size(Index, 1)
         if DisplayNode(Index(i))
-            AllNodes(Index(i)).NodeMarker.Visible = 'on';
-            AllNodes(Index(i)).TextLabel.Visible = 'on';
+            set(AllNodes(Index(i)).NodeMarker, 'Visible', 'on');
+            set(AllNodes(Index(i)).TextLabel, 'Visible', 'on');
         else
-            AllNodes(Index(i)).NodeMarker.Visible = 'off';
-            AllNodes(Index(i)).TextLabel.Visible = 'off';
+            set(AllNodes(Index(i)).NodeMarker, 'Visible', 'off');
+            set(AllNodes(Index(i)).TextLabel, 'Visible', 'off');
         end
     end
 end
@@ -2089,8 +2091,8 @@ function HideExtraLobeNode(hFig)
         Levels = bst_figures('GetFigureHandleField', hFig, 'Levels');
         Regions = Levels{3};
         for i = 1:length(Regions)
-            AllNodes(Regions(i)).NodeMarker.Visible = 'off';
-            AllNodes(Regions(i)).TextLabel.Visible = 'off';
+            set(AllNodes(Regions(i)).NodeMarker, 'Visible', 'off');
+            set(AllNodes(Regions(i)).TextLabel, 'Visible', 'off');
         end
     end
 end
@@ -2663,9 +2665,9 @@ end
 %% ======== RESET CAMERA DISPLAY ================
     % Resets camera position, target and view angle of the figure
 function DefaultCamera(hFig)
-    hFig.CurrentAxes.CameraViewAngle = 7;
-    hFig.CurrentAxes.CameraPosition = [0 0 60];
-    hFig.CurrentAxes.CameraTarget = [0 0 -2];
+    set(get(hFig, 'CurrentAxes'), 'CameraViewAngle', 7);
+    set(get(hFig, 'CurrentAxes'), 'CameraPosition', [0 0 60]);
+    set(get(hFig, 'CurrentAxes'), 'CameraTarget', [0 0 -2]);
 end
  
 %% ======= ZOOM CAMERA =================
@@ -2673,14 +2675,14 @@ end
     % The greater the angle (0 to 180), the larger the field of view
     % ref: https://www.mathworks.com/help/matlab/ref/matlab.graphics.axis.axes-properties.html#budumk7-CameraViewAngle
 function ZoomCamera(hFig, Factor)
-    angle = hFig.CurrentAxes.CameraViewAngle * Factor;
+    angle = get(get(hFig, 'CurrentAxes'), 'CameraViewAngle') * Factor;
     min = 3; max = 20;
     if (angle > max)
         angle = max;
     elseif (angle < min)
         angle = min;
     end
-    hFig.CurrentAxes.CameraViewAngle = angle;
+    set(get(hFig, 'CurrentAxes'), 'CameraViewAngle', angle);
 end
  
 %% ====== MOVE CAMERA HORIZONTALLY/ VERTIVALLY ===============
@@ -2688,8 +2690,8 @@ end
     % by applying X and Y translation to the CameraPosition and CameraTarget
     % ref: https://www.mathworks.com/help/matlab/ref/matlab.graphics.axis.axes-properties.html#budumk7-CameraTarget
 function MoveCamera(hFig, Translation)
-    hFig.CurrentAxes.CameraPosition = hFig.CurrentAxes.CameraPosition + Translation; 
-    hFig.CurrentAxes.CameraTarget = hFig.CurrentAxes.CameraTarget + Translation;
+    set(get(hFig, 'CurrentAxes'), 'CameraPosition', get(get(hFig, 'CurrentAxes'), 'CameraPosition') + Translation); 
+    set(get(hFig, 'CurrentAxes'), 'CameraTarget', get(get(hFig, 'CurrentAxes'), 'CameraTarget') + Translation);
 end
  
 %% ===========================================================================
@@ -3016,8 +3018,8 @@ function ToggleLobeLabels(hFig)
         % toggle to abbr form and hor angle
         for i = 1:length(AllNodes)
             if (AllNodes(i).IsAgregatingNode)
-                AllNodes(i).TextLabel.String = AllNodes(i).Label;
-                AllNodes(i).TextLabel.Rotation = 0;
+                set(AllNodes(i).TextLabel, 'String', AllNodes(i).Label);
+                set(AllNodes(i).TextLabel, 'Rotation', 0);
             end
         end
         setappdata(hFig, 'LobeFullLabel', 0);
@@ -3025,12 +3027,12 @@ function ToggleLobeLabels(hFig)
         % toggle to full form and radial angle
         for i = 1:length(AllNodes)
             if (AllNodes(i).IsAgregatingNode)
-                AllNodes(i).TextLabel.String = LobeTagToFullTag(AllNodes(i).Label);
+                set(AllNodes(i).TextLabel, 'String', LobeTagToFullTag(AllNodes(i).Label));
                 t = atan2(AllNodes(i).Position(2), AllNodes(i).Position(1));
                 if abs(t) > pi/2
-                    AllNodes(i).TextLabel.Rotation = 180*(t/pi + 1);
+                    set(AllNodes(i).TextLabel, 'Rotation', 180*(t/pi + 1));
                 else
-                    AllNodes(i).TextLabel.Rotation = t*180/pi;
+                    set(AllNodes(i).TextLabel, 'Rotation', t*180/pi);
                 end
             end
         end
@@ -3099,7 +3101,7 @@ function SetBackgroundColor(hFig, BackgroundColor)
             for i = 1:length(AllNodes)
                 % only update text color for selected nodes (keep rest as
                 % grey)
-                if ~isequal(AllNodes(i).TextLabel.Color, [0.5 0.5 0.5])
+                if ~isequal(get(AllNodes(i).TextLabel, 'Color'), [0.5 0.5 0.5])
                     set(AllNodes(i).TextLabel, 'Color', ~BackgroundColor);
                 end
             end
@@ -3197,9 +3199,9 @@ function RefreshTextDisplay(hFig)
         AllNodes = getappdata(hFig, 'AllNodes');
         for i = 1:length(VisibleText)
             if (VisibleText(i) == 1)
-                AllNodes(i).TextLabel.Visible = 'on';
+                set(AllNodes(i).TextLabel, 'Visible', 'on');
             else
-               AllNodes(i).TextLabel.Visible = 'off';
+               set(AllNodes(i).TextLabel, 'Visible', 'off');
             end
         end
         
@@ -3284,8 +3286,8 @@ function ClearAndAddNodes(hFig, V, Names)
     if ~isempty(RowColors)
         for i = 1:size(RowColors,1)
             AllNodes(nAgregatingNodes+i).Color = RowColors(i, :);
-            AllNodes(nAgregatingNodes+i).NodeMarker.Color = RowColors(i, :);
-            AllNodes(nAgregatingNodes+i).NodeMarker.MarkerFaceColor = RowColors(i, :); % set marker fill color
+            set(AllNodes(nAgregatingNodes+i).NodeMarker, 'Color', RowColors(i, :));
+            set(AllNodes(nAgregatingNodes+i).NodeMarker, 'MarkerFaceColor', RowColors(i, :)); % set marker fill color
         end 
     end
     
@@ -3294,8 +3296,8 @@ function ClearAndAddNodes(hFig, V, Names)
         % display abbr form and horizontal angle
         for i = 1:length(AllNodes)
             if (AllNodes(i).IsAgregatingNode)
-                AllNodes(i).TextLabel.String = AllNodes(i).Label;
-                AllNodes(i).TextLabel.Rotation = 0;
+                set(AllNodes(i).TextLabel, 'String', AllNodes(i).Label);
+                set(AllNodes(i).TextLabel, 'Rotation', 0);
             end
         end
     end
@@ -3303,8 +3305,8 @@ function ClearAndAddNodes(hFig, V, Names)
     
     % refresh display extent
     axis image; %fit display to all objects in image
-    ax = hFig.CurrentAxes; %z-axis on default
-    ax.Visible = 'off';
+    ax = get(hFig, 'CurrentAxes'); %z-axis on default
+    set(ax, 'Visible', 'off');
     
     FigureHasText = NumberOfMeasureNode <= 500;
     setappdata(hFig, 'FigureHasText', FigureHasText);    
@@ -3348,22 +3350,22 @@ function Node = CreateNode(hFig, xPos, yPos, Index, Label, IsAgregatingNode, Nod
     
     % Create label as Matlab Text obj 
     Node.TextLabel = text(0, 0, Node.Label, 'Interpreter', 'none', 'Color', [1 1 1], 'ButtonDownFcn', @LabelButtonDownFcn, 'UserData', Index); 
-    Node.TextLabel.Position = 1.05*Node.Position; %need offset factor so label doesn't overlap
-    Node.TextLabel.FontSize = LabelSize;
-    Node.TextLabel.FontWeight = 'normal'; % not bold by default
+    set(Node.TextLabel, 'Position', 1.05*Node.Position); %need offset factor so label doesn't overlap
+    set(Node.TextLabel, 'FontSize', LabelSize);
+    set(Node.TextLabel, 'FontWeight', 'normal'); % not bold by default
     
     % default full labels for lobes (user toggle with 'l' or popup menu)
     if (IsAgregatingNode)
-        Node.TextLabel.String = LobeTagToFullTag(Node.Label);
+        set(Node.TextLabel, 'String', LobeTagToFullTag(Node.Label));
     end    
     
     %rotate and align labels
     t = atan2(Node.Position(2), Node.Position(1));
     if abs(t) > pi/2
-        Node.TextLabel.Rotation = 180*(t/pi + 1);
-        Node.TextLabel.HorizontalAlignment = 'right';
+        set(Node.TextLabel, 'Rotation', 180*(t/pi + 1));
+        set(Node.TextLabel, 'HorizontalAlignment', 'right');
     else
-        Node.TextLabel.Rotation = t*180/pi;
+        set(Node.TextLabel, 'Rotation', t*180/pi);
     end    
     
     % show node as 'selected' as default
@@ -3376,17 +3378,17 @@ function SelectNode(hFig, Node, IsSelected)
     NodeSize = getappdata(hFig, 'NodeSize');
     if IsSelected % node is SELECTED ("ON")
         % return to original node colour, shape, and size
-        Node.NodeMarker.Marker = 'o';
-        Node.NodeMarker.Color = Node.NodeMarker.MarkerFaceColor;
-        Node.NodeMarker.MarkerSize = NodeSize;
-        Node.TextLabel.Color =  ~getappdata(hFig, 'BgColor');
+        set(Node.NodeMarker, 'Marker', 'o');
+        set(Node.NodeMarker, 'Color', get(Node.NodeMarker, 'MarkerFaceColor'));
+        set(Node.NodeMarker, 'MarkerSize', NodeSize);
+        set(Node.TextLabel, 'Color', ~getappdata(hFig, 'BgColor'));
     else % node is NOT selected ("OFF")
         % display as a grey 'X' (slightly bigger/bolded to allow for easier clicking shape)
         % node labels also greyed out
-        Node.NodeMarker.Marker = 'x';
-        Node.NodeMarker.Color =  [0.5 0.5 0.5]; % grey marker
-        Node.NodeMarker.MarkerSize = NodeSize + 1;
-        Node.TextLabel.Color = [0.5 0.5 0.5]; % grey label
+        set(Node.NodeMarker, 'Marker', 'x');
+        set(Node.NodeMarker, 'Color', [0.5 0.5 0.5]); % grey marker
+        set(Node.NodeMarker, 'MarkerSize', NodeSize + 1);
+        set(Node.TextLabel, 'Color', [0.5 0.5 0.5]); % grey label
     end
 end
 
@@ -3396,12 +3398,12 @@ end
 % to do here is store the index of the clicked node
 function NodeButtonDownFcn(src, ~)
     global GlobalData;
-    GlobalData.FigConnect.ClickedNodeIndex = src.UserData;
+    GlobalData.FigConnect.ClickedNodeIndex = get(src, 'UserData');
 end
 
 function LabelButtonDownFcn(src, ~)
     global GlobalData;
-    GlobalData.FigConnect.ClickedNodeIndex = src.UserData;
+    GlobalData.FigConnect.ClickedNodeIndex = get(src, 'UserData');
 end
 
 %% Delete all node structs and associated graphics objs if exist

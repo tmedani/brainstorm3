@@ -3,7 +3,7 @@
 // Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
 // Authors: Takfarinas Medani, 2026
 
-// Main menu while MATLAB is working, and source maps with one value for each scout. The answers are simulated.
+// Main menu while MATLAB is working. The answers are simulated.
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { MenuItem } from './api/types';
 
@@ -11,7 +11,6 @@ const call = vi.hoisted(() => vi.fn());
 const isWorking = vi.hoisted(() => vi.fn());
 vi.mock('./api/connection', () => ({ call, isWorking }));
 
-import { MapLoader } from './figures/map_loader';
 import { loadMainMenu } from './menu/main_menu';
 import { setState } from './state/store';
 
@@ -55,22 +54,5 @@ describe('main menu', () => {
     call.mockRejectedValue(new Error('MATLAB is not running.'));
     expect(texts(await loadMainMenu('File'))).toEqual(['Restart MATLAB', 'Quit']);
     await expect(loadMainMenu('Plugins')).rejects.toThrow('MATLAB is not running.');
-  });
-});
-
-describe('source maps', () => {
-  const answer = { dataMinMax: [0, 10], factor: 1, units: '', values: { rows: 3, columns: 2, values: new Float32Array([2, 2, 4, 3, 3, 5]) } };
-  const load = async (more: object) => {
-    call.mockResolvedValue({ ...answer, ...more });
-    const loader = new MapLoader(1, 3, 2, () => {}, (err) => expect(err).toBeNull());
-    expect(loader.get(1)).toBeNull();
-    await vi.advanceTimersByTimeAsync(0);
-    return loader.get(1)!;
-  };
-  test('limits of the colormap: values of the vertices, or of all the scouts', async () => {
-    const map = await load({});
-    expect([[...map.values], [...map.forLimits]]).toEqual([[3, 3, 5], [3, 3, 5]]);
-    const scouts = await load({ scouts: { rows: 3, columns: 2, values: new Float32Array([10, 2, 4, 11, 3, 5]) } });
-    expect([[...scouts.values], [...scouts.forLimits]]).toEqual([[3, 3, 5], [11, 3, 5]]);
   });
 });

@@ -7,13 +7,15 @@ import { expect, test, vi } from 'vitest';
 import { call, listen, sendAnswer } from './api/connection';
 
 const encoder = new TextEncoder();
-function toAnswer(answer: object): Response {
+/** Format of the answers and of the events */
+function encode(answer: object): Uint8Array<ArrayBuffer> {
   const json = encoder.encode(JSON.stringify(answer));
   const bytes = new Uint8Array(Math.ceil((4 + json.length) / 8) * 8);
   new DataView(bytes.buffer).setUint32(0, json.length, true);
   bytes.set(json, 4);
-  return new Response(bytes);
+  return bytes;
 }
+const toAnswer = (answer: object) => new Response(encode(answer));
 
 test('one command at a time; a question does not block its own answer', async () => {
   const sent: string[] = [];
@@ -22,7 +24,7 @@ test('one command at a time; a question does not block its own answer', async ()
   let endOfCommand = () => {};
   vi.stubGlobal('fetch', async (url: string, options: { body: string }) => {
     if (url === '/api/events') {
-      return new Response(new ReadableStream({ start: (c) => void (sendEvent = (e) => c.enqueue(encoder.encode(JSON.stringify(e) + '\n'))) }));
+      return new Response(new ReadableStream({ start: (c) => void (sendEvent = (e) => c.enqueue(encode(e))) }));
     }
     const body = JSON.parse(options.body) as { command: string };
     sent.push(body.command ?? 'answer');

@@ -24,4 +24,13 @@ classdef KeyStroke
 %
 % Authors: Takfarinas Medani, 2026
 
+methods (Static)
+    % {keyCode, modifiers}, see bst_web_menu.m
+    function jKey = getKeyStroke(keyCode, modifiers)
+        if (nargin < 2)
+            modifiers = 0;
+        end
+        jKey = {keyCode, modifiers};
+    end
+end
 end

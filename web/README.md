@@ -8,7 +8,9 @@ files are the same as in the desktop version. This version does not use Java.
 - `client`: the page
 - `gateway`: connects the page with MATLAB, on this computer only. No other package is necessary.
 - `contract/commands.json`: the commands that the page can send. Each one is in `toolbox/web/bst_web_commands.m`.
-- `nojava`: replaces the Java classes and some functions. It is in the MATLAB path only for this interface.
+- `nojava`: replaces the Java classes and some functions. The panels of Brainstorm run on these virtual controls.
+- `graphics`: replaces the graphics functions of MATLAB. The figures of Brainstorm run on these virtual figures.
+  `nojava` and `graphics` are in the MATLAB path only for this interface.
 - `tests`: tests with the real MATLAB
 - `../toolbox/web`: the MATLAB side
 
@@ -41,13 +43,15 @@ when its source code changed, for example after `git pull`. To build it without 
 10 minutes after the last page is closed (never during a computation). The same Brainstorm can be open in 4 pages: they show
 the same figures, time and selected channels.
 
-Do not open the same database with the desktop version and the browser at the same time.
+The same database can be open in two windows (desktop and browser), but do not work on the same protocol in both: each window has
+its own list of files. The browser version asks before it replaces the work of the other window, the desktop version does not.
 
 ## What is available
 
-Database explorer and its menus, recordings, sources on the cortex, surfaces, figures linked by the time and the
-selected channels, processes, preferences, new protocol, new subject, plugins. For the other functions, the page
-displays "not available in the browser yet".
+The figures and the panels are the ones of the desktop version: the same MATLAB code creates them, and the page draws them.
+Database explorer and searches, recordings, events, montages, sources, surfaces, MRI viewer, channel display and editor, scouts,
+time-frequency, connectivity, statistics, Process1, Process2, pipeline editor, preferences, plugins. The state of the tests is in
+[CHANGES.md](CHANGES.md).
 
 Different from the desktop version:
 - The zoom in time is centered on the mouse.
@@ -59,7 +63,10 @@ Different from the desktop version:
 - The gateway accepts connections from this computer only (127.0.0.1).
 - The page needs a key, different at each start. It is after the `#` in the address: it is never sent to a web site.
   Anyone with this address can use your Brainstorm: do not share it.
+- On Linux, the other users of the computer are refused.
 - The gateway refuses the requests of the other web sites, and the commands that are not in `commands.json`.
+
+More details in simple words: [SAFETY.md](SAFETY.md).
 
 ## Messages
 
@@ -67,7 +74,9 @@ Each message is one line of JSON. The large arrays follow the answer, in binary:
 
 - Command: `{"id": 1, "command": "tree.get", "params": {}}`
 - Answer: `{"id": 1, "ok": true, "result": ..., "bytes": 0}` or `{"id": 1, "ok": false, "error": {message, identifier}}`
-- Event, from MATLAB to all the pages: `{"event": "figure", ...}`. The list is in `client/src/api/types.ts`.
+- Event, from MATLAB to all the pages: `{"event": "progress", ...}`. The list is in `client/src/api/types.ts`.
+- Figures and panels: the event `draw` contains only what changed since the previous one (`bst_web_draw.m`, `bst_web_panel.m`).
+- Closing: `closing`, then `closed`, or `open` when the user canceled.
 - Question of MATLAB: the event `question`. The other commands wait for its answer.
 
 To add a command: `commands.json`, `bst_web_commands.m`, then a test in `tests/api`.
@@ -99,7 +108,8 @@ BST_TEST_HOME=/tmp/bst_test node --test web/tests/api/api.test.js
 | `tests/api/api.test.js` | Explorer, menus, recordings, sources, links between the figures, processes |
 | `tests/api/forms.test.js` | Preferences, new protocol, new subject, read-only protocol |
 | `tests/api/plugins.test.js` | Plugins |
-| `tests/api/values.test.js` | Limits of the maps, bad trials, values that are not finite, save when MATLAB stops |
+| `tests/api/values.test.js` | Values that are not finite, source maps, bad trials, end of the session with changes that are not saved |
+| `tests/api/sync.test.js` | The same database in two Brainstorm |
 | `tests/api/connection.test.js` | Messages of MATLAB, connection that breaks in the middle of a message |
 | `tests/e2e/e2e.test.js` | The page: explorer, figures, links, two pages |
 | `tests/e2e/interface.test.js` | The page: buttons, icons, colors, shortcuts, help, surface options |

@@ -4,22 +4,23 @@
 // Authors: Takfarinas Medani, 2026
 
 // Change of protocol and end of MATLAB, without MATLAB: the answers are simulated
-import { beforeEach, expect, test, vi } from 'vitest';
-import { BrainstormError } from './api/decode';
-import type { Figure, MenuItem, ServerEvent, TreeAnswer } from './api/types';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import type { DrawMessage, MenuItem, ServerEvent, TreeAnswer } from './api/types';
 
 const api = vi.hoisted(() => ({ call: vi.fn(), setContext: vi.fn(), quit: vi.fn(), restart: vi.fn(), listen: vi.fn(), readKey: vi.fn() }));
 vi.mock('./api/connection', () => api);
 
 import { findNext } from './menu/keyboard';
-import { refreshTree, runProcess, start, stopMatlab } from './state/actions';
-import { addFigure, getSurface, getUniformMax, setAmplitude } from './state/figures';
+import { refreshTree, start, stopMatlab } from './state/actions';
+import { forgetDrawings, graphics, readDrawings, receiveDrawing, sendFigureEvent } from './state/drawing';
 import { getState, setState, useStore } from './state/store';
+import { components, sendEvent } from './swing/components';
 
 const answer = (context: number): TreeAnswer => ({
   revision: 1, context, ids: ['r'], parents: [-1], types: ['studydbsubj'], names: ['P'], files: [''], marked: [], bad: [], lazy: [], selected: [],
-  reveal: '', mode: 'StudiesSubj', protocols: ['A', 'B'], iProtocols: [1, 2], iProtocol: context, isReadOnly: false,
+  reveal: '', mode: 'StudiesSubj', protocols: ['A', 'B'], iProtocols: [1, 2], iProtocol: context, isReadOnly: false, expand: '', searches: [], iSearch: 0,
 });
+const noDrawing: DrawMessage = { number: 1, objects: [], axes: [], deleted: [] };
 let context = 1;
 
 beforeEach(() => {
@@ -28,37 +29,30 @@ beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
   api.quit.mockResolvedValue(undefined);
   context = 1;
-  api.call.mockImplementation(async (command: string) => (command === 'tree.get' ? answer(context) : { command }));
+  api.call.mockImplementation(async (command: string) => (command === 'tree.get' ? answer(context) : command === 'draw.get' ? noDrawing : { command }));
+  forgetDrawings();
 });
 
-const openWindow = () => setState({
-  processFiles: { data: ['a.mat'], results: [], timefreq: [], matrix: [] }, processIds: ['x'],
-  processWindow: { files: ['a.mat'], processes: [], form: { name: 'process_delete', comment: 'Delete' } as never },
-});
+/** Starts the page. @returns Function that simulates an event of MATLAB */
+async function startPage(): Promise<(event: ServerEvent) => void> {
+  let send: (event: ServerEvent) => void = () => {};
+  api.readKey.mockResolvedValue(true);
+  api.listen.mockImplementation((onEvent: typeof send) => {
+    send = onEvent;
+    return new Promise(() => {});
+  });
+  await start();
+  return (event) => send(event);
+}
 
-test('other protocol: the process window is closed and the surfaces are read again', async () => {
+test('other protocol: the next commands are for this one', async () => {
   await refreshTree();
-  openWindow();
-  await getSurface('S1/tess.mat', 1);
-  await refreshTree();
-  expect(getState().processWindow).not.toBeNull();
+  expect(api.setContext).toHaveBeenLastCalledWith(1);
+  setState({ editing: 'r' });
   context = 2;
   await refreshTree();
   expect(api.setContext).toHaveBeenLastCalledWith(2);
-  expect(getState()).toMatchObject({ processWindow: null, processIds: [], processFiles: { data: [] }, context: 2 });
-  api.call.mockClear();
-  await getSurface('S1/tess.mat', 2);
-  await getSurface('S1/tess.mat', 2);
-  expect(api.call.mock.calls).toEqual([['surface.get', { file: 'S1/tess.mat' }, 2]]);
-});
-
-test('process refused because of the other protocol: the window does not come back', async () => {
-  for (const [identifier, isBack] of [['BstWeb:OtherProtocol', false], ['Bst:Any', true]] as const) {
-    openWindow();
-    api.call.mockRejectedValueOnce(new BrainstormError('no', identifier));
-    await runProcess({ a: 1 });
-    expect(getState().processWindow !== null).toBe(isBack);
-  }
+  expect(getState()).toMatchObject({ context: 2, editing: null });
 });
 
 test('quit during a computation: confirmation', async () => {
@@ -79,20 +73,14 @@ test('quit during a computation: confirmation', async () => {
 });
 
 test('other page: the folder to show arrives with the event, even if the tree is being read', async () => {
-  let send: (event: ServerEvent) => void = () => {};
-  api.readKey.mockResolvedValue(true);
-  api.listen.mockImplementation((onEvent: typeof send) => {
-    send = onEvent;
-    return new Promise(() => {});
-  });
-  await start();
+  const send = await startPage();
   const withFile: TreeAnswer = { ...answer(1), ids: ['r', 'f', 'd'], parents: [-1, 0, 1], types: ['studydbsubj', 'condition', 'data'], names: ['P', 'F', 'D'], files: ['', 'F', 'D'] };
   const answers = [answer(1), withFile, withFile];
-  api.call.mockImplementation(async (command: string) => (command === 'tree.get' ? answers.shift() : {}));
+  api.call.mockImplementation(async (command: string) => (command === 'tree.get' ? answers.shift() : noDrawing));
   // The first answer is older than the new file
   send({ event: 'tree', revision: 1, reveal: '' });
   send({ event: 'tree', revision: 2, reveal: 'd' });
-  await vi.waitFor(() => expect([...getState().opened]).toEqual(['r', 'f']));
+  await vi.waitFor(() => expect([...getState().opened]).toEqual(['r', 'f', 'd']));
   expect(getState().selection).toEqual(['d']);
   // Only once: the user can close the folder
   setState({ opened: new Set(['r']) });
@@ -100,27 +88,77 @@ test('other page: the folder to show arrives with the event, even if the tree is
   expect([...getState().opened]).toEqual(['r']);
 });
 
-test('figures: the options are forgotten when they are closed, uniform scale', () => {
-  const make = (id: number, modality: string) => ({ id, kind: 'timeseries', modality, units: 'uV', timeStart: 0, timeStop: 1, nTime: 2, isStatic: false }) as unknown as Figure;
-  const figures = [make(1, 'EEG'), make(2, 'EEG'), make(3, 'ECG')];
-  figures.forEach((f, i) => {
-    addFigure(f, 0);
-    setAmplitude(f, [1, 100, 1000][i]!);
+test('search: all the folders are opened, or closed', async () => {
+  const folders: TreeAnswer = { ...answer(1), ids: ['r', 'f', 'd'], parents: [-1, 0, 1], types: ['studydbsubj', 'condition', 'data'], names: ['P', 'F', 'D'], files: ['', 'F', 'D'] };
+  let more: Partial<TreeAnswer> = { expand: 'all', searches: ['Database', 'Famous'], iSearch: 1 };
+  api.call.mockImplementation(async () => ({ ...folders, ...more }));
+  await refreshTree();
+  expect([...getState().opened]).toEqual(['r', 'f']);
+  expect(getState()).toMatchObject({ searches: ['Database', 'Famous'], iSearch: 1 });
+  more = { expand: 'none' };
+  await refreshTree();
+  expect([...getState().opened]).toEqual(['r']);
+});
+
+describe('figures', () => {
+  const figure = (h: number, number: number, set: object = {}): DrawMessage => ({ ...noDrawing, number, objects: { h, type: 'figure', parent: 0, set: { visible: 'on', ...set } }, current: h });
+
+  test('the messages received before the answer of draw.get are applied after it, the older ones are ignored', async () => {
+    let answerDraw: (message: DrawMessage) => void = () => {};
+    api.call.mockReturnValue(new Promise((resolve) => (answerDraw = resolve)));
+    const reading = readDrawings();
+    receiveDrawing(figure(1, 4, { name: 'old' }));
+    receiveDrawing(figure(2, 6));
+    answerDraw(figure(1, 5, { name: 'new' }));
+    await reading;
+    expect(getState()).toMatchObject({ figures: [1, 2], active: 2 });
+    expect(graphics.get(1)!.str('name')).toBe('new');
   });
-  expect(getUniformMax(getState().amplitudes, figures[0]!)).toBe(100);
-  let send: (event: ServerEvent) => void = () => {};
-  api.listen.mockImplementation((onEvent: typeof send) => {
-    send = onEvent;
-    return new Promise(() => {});
+
+  test('closed, hidden, full size', async () => {
+    await readDrawings();
+    receiveDrawing(figure(1, 2));
+    expect(getState()).toMatchObject({ figures: [1], active: 1, maximized: null });
+    setState({ maximized: 1 });
+    // A new figure replaces the one that uses all the space
+    receiveDrawing(figure(2, 3));
+    expect(getState()).toMatchObject({ figures: [1, 2], active: 2, maximized: 2 });
+    receiveDrawing({ ...figure(2, 4, { visible: 'off' }), current: 1 });
+    expect(getState()).toMatchObject({ figures: [1], active: 1, maximized: 1 });
+    receiveDrawing({ ...noDrawing, number: 5, deleted: [1, 2], current: 0 });
+    expect(getState()).toMatchObject({ figures: [], active: null, maximized: null });
   });
-  api.readKey.mockResolvedValue(true);
-  return start().then(() => {
-    send({ event: 'figure.closed', id: 2 });
-    expect(getUniformMax(getState().amplitudes, figures[0]!)).toBe(1);
-    expect(Object.keys(getState().signalOptions)).toEqual(['1', '3']);
-    send({ event: 'figures.closed' });
-    expect(getState()).toMatchObject({ figures: [], signalOptions: {}, amplitudes: {} });
+
+  test('panels: only the controls that changed', () => {
+    components.clear();
+    components.apply({ changed: [{ id: 1, kind: 'JPanel', children: [{ id: 2, kind: 'JButton', text: 'Run' }] }] as never });
+    const panel = components.get(1);
+    expect(components.get(2)!.text).toBe('Run');
+    components.apply({ changed: { id: 2, kind: 'JButton', text: 'Stop' } as never });
+    expect(components.get(2)!.text).toBe('Stop');
+    expect(components.get(1)).toBe(panel);
   });
+});
+
+test('actions of the user: one by one, only the last position of the mouse', async () => {
+  const answers: (() => void)[] = [];
+  api.call.mockImplementation(() => new Promise<void>((resolve) => answers.push(resolve)));
+  sendFigureEvent(5, 'down', { x: 0 });
+  sendFigureEvent(5, 'move', { x: 1 }, 'move');
+  sendFigureEvent(5, 'move', { x: 2 }, 'move');
+  sendFigureEvent(5, 'wheel', { count: 1 }, 'wheel');
+  sendFigureEvent(5, 'wheel', { count: 2 }, 'wheel');
+  sendEvent(7, 'click');
+  sendFigureEvent(5, 'move', { x: 3 }, 'move');
+  for (let i = 0; i < 5; i++) {
+    expect(api.call).toHaveBeenCalledTimes(i + 1);
+    answers[i]!();
+    await vi.waitFor(() => expect(api.call).toHaveBeenCalledTimes(Math.min(5, i + 2)));
+  }
+  expect(api.call.mock.calls).toEqual([
+    ['draw.event', { id: 5, type: 'down', x: 0 }], ['draw.event', { id: 5, type: 'move', x: 2 }], ['draw.event', { id: 5, type: 'wheel', count: 3 }],
+    ['panel.event', { id: 7, type: 'click' }], ['draw.event', { id: 5, type: 'move', x: 3 }],
+  ]);
 });
 
 test('menu: the keyboard goes over the items that cannot be used', () => {

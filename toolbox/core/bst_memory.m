@@ -3201,17 +3201,13 @@ function isCancel = UnloadAll(varargin)
     KeepSurface    = any(strcmpi(varargin, 'KeepSurface')); 
     KeepRegSurface = any(strcmpi(varargin, 'KeepRegSurface'));
     KeepChanEditor = any(strcmpi(varargin, 'KeepChanEditor'));
-    % Interface in a web browser: close the figures
-    if isForced && bst_isweb()
-        bst_web_figure('CloseAll');
-    end
     
     % ===== UNLOAD FUNCTIONAL DATA =====
     % Process all datasets
     iDSToUnload = [];
     for iDS = length(GlobalData.DataSet):-1:1
         % If there are some figures left and if unload is not forced => Ignore DataSet 
-        if (~isempty(GlobalData.DataSet(iDS).Figure) || (bst_isweb() && bst_web_figure('IsUsed', iDS))) && ~isForced
+        if ~isempty(GlobalData.DataSet(iDS).Figure) && ~isForced
             continue
         % Else : Unload dataset
         else

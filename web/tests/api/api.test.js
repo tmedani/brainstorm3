@@ -8,10 +8,9 @@ import assert from 'node:assert/strict';
 import { readdirSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { openSession } from './session.js';
+import { openSession, toList } from './session.js';
 
 const NAME = 'Test <b>é</b> & "µ"';
-const toList = (x) => (x === undefined || x === null ? [] : Array.isArray(x) ? x : [x]);
 const dataDir = path.join(process.env.BST_TEST_HOME, '.brainstorm', 'local_db', 'WebTest', 'data');
 let session;
 let tree;
@@ -21,32 +20,11 @@ before(async () => {
 }, { timeout: 120000 });
 after(() => session?.quit());
 
-/** Reads the tree again, with the content of all the folders. */
-async function readTree() {
-  tree = await session.call('tree.get');
-  for (const k of toList(tree.lazy)) await session.call('tree.expand', { id: tree.ids[k] });
-  tree = await session.call('tree.get');
-  return tree;
-}
+const readTree = async () => (tree = await session.readTree());
 const find = (type, name) => tree.ids.find((_, k) => tree.types[k] === type && (name === undefined || tree.names[k] === name));
+/** Lines of the channels. */
+const getLines = (figure) => session.drawing.getObjects(figure.h, 'line').filter((l) => l.props.tag === 'DataLine');
 const count = (type) => tree.types.filter((t) => t === type).length;
-
-async function open(id) {
-  session.take();
-  await session.call('tree.open', { id });
-  await session.waitEvents();
-  return session.take('figure').map((e) => e.figure);
-}
-
-/** The items of a menu, with all its submenus. */
-async function getItems(items) {
-  const list = [];
-  for (const item of toList(items)) {
-    list.push(item);
-    if (item.kind === 'menu') list.push(...(await getItems(item.items ?? (await session.call('menu.open', { id: item.id })).items)));
-  }
-  return list;
-}
 
 test('tree: database of the tests', async () => {
   await session.call('session.info');
@@ -102,7 +80,7 @@ test('menus: every submenu of the files can be opened', async () => {
   for (const type of ['studydbsubj', 'studysubject', 'condition', 'channel', 'headmodel', 'data', 'results', 'link']) {
     const id = find(type);
     if (!id) continue;
-    const items = await getItems((await session.call('menu.tree', { ids: [id] })).items);
+    const items = await session.getItems((await session.call('menu.tree', { ids: [id] })).items);
     assert.ok(items.length > 3, type);
   }
   for (const name of ['File', 'Colormaps', 'Update', 'Plugins', 'Help']) {
@@ -113,7 +91,7 @@ test('menus: every submenu of the files can be opened', async () => {
 test('menus: view the content of a file, set the number of trials', async () => {
   const id = find('data', 'Sim ERP');
   const run = async (name) => {
-    const item = (await getItems((await session.call('menu.tree', { ids: [id] })).items)).find((i) => i.text === name);
+    const item = (await session.getItems((await session.call('menu.tree', { ids: [id] })).items)).find((i) => i.text === name);
     assert.ok(item, name);
     session.take();
     await session.call('menu.run', { id: item.id });
@@ -134,9 +112,9 @@ test('menus: view the content of a file, set the number of trials', async () => 
   await run('Set number of trials');
 });
 
-test('menus: send to the process box, bad channels, and windows that are not available', async () => {
+test('menus: send to the process box, bad channels, special figures', async () => {
   const run = async (type, name, ...answers) => {
-    const items = await getItems((await session.call('menu.tree', { ids: [find(type, type === 'data' ? 'Sim ERP' : undefined)] })).items);
+    const items = await session.getItems((await session.call('menu.tree', { ids: [find(type, type === 'data' ? 'Sim ERP' : undefined)] })).items);
     const item = items.find((i) => i.text === name);
     assert.ok(item, name);
     session.take();
@@ -148,17 +126,18 @@ test('menus: send to the process box, bad channels, and windows that are not ava
     assert.deepEqual(events.filter((e) => e.event === 'error'), []);
     return events;
   };
-  const added = (await run('data', 'Add to Process1')).find((e) => e.event === 'process.add');
-  assert.deepEqual(toList(added.ids), [find('data', 'Sim ERP')]);
-  const text = (events) => events.filter((e) => e.event === 'message').map((e) => e.message).join();
-  assert.match(text(await run('data', 'Add to Process2(A)')), /"Process2" is not available/);
-  assert.match(text(await run('condition', 'Compute head model')), /is not available/);
+  await run('data', 'Add to Process1');
+  const isTree = (c) => c.kind === 'BstTree' && toList(c.nodes).length > 0;
+  assert.deepEqual(toList(session.getControl('process', isTree).nodes).map((n) => n.name), ['Sim ERP [1]']);
   // Bad channels of all the files of a folder
-  const [figure] = await open(find('data', 'Sim ERP'));
-  const channel = toList((await session.call('figure.timeseries', { id: figure.id })).channels)[0];
-  await run('condition', 'Mark some channels as bad...', [channel]);
-  assert.match((await run('condition', 'View all bad channels')).find((e) => e.event === 'text').text, new RegExp(channel));
+  await run('condition', 'Mark some channels as bad...', ['Cz']);
+  assert.match((await run('condition', 'View all bad channels')).find((e) => e.event === 'text').text, /Cz/);
+  const [signals] = await session.open(find('data', 'Sim ERP'));
+  const n = getLines(signals).length;
   await run('condition', 'Mark all channels as good', 'Yes');
+  await session.closeAll();
+  const [all] = await session.open(find('data', 'Sim ERP'));
+  assert.equal(getLines(all).length, n + 1);
   // Bad trials: the page shows the new icon
   const trial = find('data', 'Sim ERP');
   const bad = (await run('data', 'Reject trial')).find((e) => e.event === 'tree.marked');
@@ -171,17 +150,15 @@ test('menus: send to the process box, bad channels, and windows that are not ava
   const copied = (await run('data', 'Copy file path to clipboard')).filter((e) => e.event === 'clipboard');
   assert.equal(copied.length, 1);
   assert.ok(copied[0].text.replaceAll('\\', '/').endsWith(file), copied[0].text);
-  // Figures that are not available: a message, and no figure without its content
-  const isMissing = async (type, name) => {
-    const events = await run(type, name);
-    assert.match(text(events), /is not available in the browser/, name);
-    assert.equal(events.filter((e) => e.event === 'figure').length, 0, name);
-  };
-  await isMissing('link', 'Display on spheres/squares');
-  await isMissing('noisecov', 'Display as image');
-  await isMissing('headmodel', 'View EEG leadfield vectors');
-  await isMissing('headmodel', 'View EEG leadfield sensitivity');
-  await session.call('memory.unload');
+  const reference = (q) => toList(q.choices)[0];
+  for (const [type, name, ...answers] of [
+    ['link', 'Display on spheres/squares'], ['noisecov', 'Display as image'], ['headmodel', 'View EEG leadfield vectors', reference], ['headmodel', 'View EEG leadfield sensitivity'],
+  ]) {
+    await session.closeAll();
+    await run(type, name, ...answers);
+    assert.equal(session.drawing.figures.length, 1, name);
+  }
+  await session.closeAll();
 });
 
 test('tree: the three views', async () => {
@@ -193,21 +170,19 @@ test('tree: the three views', async () => {
     assert.ok(count(type) > 0, mode);
     assert.equal(new Set(tree.ids).size, tree.ids.length);
     if (mode !== 'Subjects') continue;
-    // Window that is not available: an error, because some processes wait for the alignment
-    const align = (await getItems((await session.call('menu.tree', { ids: [find('cortex')] })).items)).find((i) => i.text === 'innerskull');
-    session.take();
-    const reply = await session.call('menu.run', { id: align.id }).then(() => '', (err) => err.message);
+    // Manual alignment of the surfaces
+    const align = (await session.getItems((await session.call('menu.tree', { ids: [find('cortex')] })).items)).find((i) => i.text === 'innerskull');
+    await session.call('menu.run', { id: align.id });
     await session.waitEvents();
-    const events = session.take();
-    assert.match(reply + events.map((e) => e.message ?? '').join(), /manual alignment is not available in the browser/);
-    assert.equal(events.filter((e) => e.event === 'figure').length, 0);
+    assert.equal(session.drawing.figures.length, 1);
+    await session.closeAll();
   }
 });
 
 test('identifiers: they stay the same when the number of the folders changes', async () => {
   const before = toList(tree.ids);
   assert.equal(new Set(before).size, before.length);
-  const copy = (await getItems((await session.call('menu.tree', { ids: [find('condition', 'Sim')] })).items)).find((i) => i.text === 'Duplicate folder');
+  const copy = (await session.getItems((await session.call('menu.tree', { ids: [find('condition', 'Sim')] })).items)).find((i) => i.text === 'Duplicate folder');
   await session.call('menu.run', { id: copy.id });
   await readTree();
   assert.equal(count('condition'), before.filter((id) => id.startsWith('condition|')).length + 1);
@@ -220,196 +195,124 @@ test('identifiers: they stay the same when the number of the folders changes', a
 });
 
 test('recordings: same values as in the file', async () => {
-  const [figure] = await open(find('data', 'Sim ERP'));
-  assert.equal(figure.kind, 'timeseries');
-  const answer = await session.call('figure.timeseries', { id: figure.id });
-  assert.deepEqual(answer.values.size, [toList(answer.channels).length, 600]);
-  assert.ok(Math.abs(figure.timeStart + 0.1) < 1e-9 && Math.abs(figure.timeStop - 0.499) < 1e-9);
-  const max = answer.values.values.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  const [figure] = await session.open(find('data', 'Sim ERP'));
+  const lines = getLines(figure);
+  assert.equal(lines.length, 63);
+  const { xdata, ydata } = lines[0].props;
+  assert.deepEqual([xdata.size[1], ydata.size[1]], [600, 600]);
+  assert.ok(Math.abs(xdata.values[0] + 0.1) < 1e-6 && Math.abs(xdata.values[599] - 0.499) < 1e-6);
+  const max = Math.max(...lines.map((l) => l.props.ydata.values.reduce((m, v) => Math.max(m, Math.abs(v)), 0)));
   assert.ok(max > 5 && max < 30, `Maximum: ${max} µV`);
-  await session.call('figure.close', { id: figure.id });
-  await assert.rejects(session.call('figure.timeseries', { id: figure.id }));
+  await session.act(figure, 'close');
+  assert.equal(session.drawing.figures.length, 0);
 });
 
-test('sources: map, surface, smooth surface and colormap', async () => {
-  const [figure] = await open(find('link'));
-  assert.equal(figure.kind, 'surface');
-  const all = await session.call('figure.map', { id: figure.id, first: 1, last: 600 });
-  assert.deepEqual(all.values.size, [figure.nVertices, 600]);
-  const one = await session.call('figure.map', { id: figure.id, first: 200, last: 200 });
-  assert.deepEqual([...one.values.values.slice(0, 50)], [...all.values.values.slice(199 * figure.nVertices, 199 * figure.nVertices + 50)]);
-  const max = all.values.values.reduce((m, v) => Math.max(m, v), -Infinity);
-  assert.ok(Math.abs(max / figure.dataMinMax[1] - 1) < 1e-5);
-  const surface = await session.call('surface.get', { file: figure.surfaceFile });
-  assert.deepEqual(surface.vertices.size, [3, figure.nVertices]);
-  assert.ok(surface.faces.values.every((i) => i < figure.nVertices));
-  const smooth = await session.call('surface.smooth', { file: figure.surfaceFile, smooth: 0.5 });
-  assert.notDeepEqual(smooth.vertices.values.slice(0, 9), surface.vertices.values.slice(0, 9));
-  assert.equal((await session.call('colormap.get', { type: figure.colormapType })).colors.size[0], 3);
-  // After the end of the file
-  assert.equal((await session.call('figure.map', { id: figure.id, first: 599, last: 700 })).values.size[1], 2);
+test('sources: map, time, smooth surface', async () => {
+  const [figure] = await session.open(find('link'));
+  const getCortex = () => session.drawing.getObjects(figure.h, 'patch').sort((a, b) => b.props.vertices.size[0] - a.props.vertices.size[0])[0].props;
+  const { vertices, faces, facevertexcdata: first } = getCortex();
+  assert.equal(vertices.size[1], 3);
+  assert.equal(first.size[0], vertices.size[0]);
+  assert.ok(faces.values.every((i) => i >= 1 && i <= vertices.size[0]));
+  await session.use('time', /Current time/, 'enter', { value: '100' });
+  assert.notDeepEqual(getCortex().facevertexcdata.values, first.values);
+  await session.use('tools', 'Smooth surface', 'change', { value: 50 });
+  assert.notDeepEqual(getCortex().vertices.values.slice(0, 9), vertices.values.slice(0, 9));
+  await session.use('tools', 'Smooth surface', 'change', { value: 0 });
+  await session.closeAll();
 });
 
 test('recordings: several files selected', async () => {
   const ids = tree.ids.filter((_, k) => tree.types[k] === 'data').slice(0, 2);
-  const items = await getItems((await session.call('menu.tree', { ids })).items);
+  const items = await session.getItems((await session.call('menu.tree', { ids })).items);
   session.take();
   await session.call('menu.run', { id: items.find((i) => i.text === 'EEG').id });
   await session.waitEvents();
-  const events = session.take();
-  assert.deepEqual(events.filter((e) => e.event === 'error'), []);
-  const figures = events.filter((e) => e.event === 'figure').map((e) => e.figure);
-  assert.deepEqual(figures.map((f) => `data|${f.file}`), ids);
-  for (const { id } of figures) await session.call('figure.close', { id });
+  assert.deepEqual(session.take('error'), []);
+  assert.equal(session.drawing.figures.length, 2);
+  await session.closeAll();
 });
 
-test('links: channels, time and options are the same for all the figures', async () => {
-  const [figure] = await open(find('data', 'Sim ERP'));
-  const names = toList((await session.call('figure.timeseries', { id: figure.id })).channels);
-  await session.call('channels.select', { names: names.slice(0, 2) });
-  await session.waitEvents();
-  assert.deepEqual(session.take('sync').at(-1).channels, names.slice(0, 2));
-  // The state is still there for a new page
-  await session.call('time.set', { time: 0.1 });
-  let info = await session.call('session.info');
-  assert.deepEqual(toList(info.link.channels), names.slice(0, 2));
-  assert.ok(Math.abs(info.link.time - 0.1) < 1e-6);
-  await session.waitEvents();
-  assert.ok(Math.abs(session.take('sync').at(-1).time - 0.1) < 1e-6);
-  // Nothing new: no message
-  await session.call('time.set', { time: 0.1 });
-  await session.waitEvents();
-  assert.equal(session.take('sync').length, 0);
-
-  // Options of the figures: also the default ones of the next figures
-  await session.call('figure.options', { id: figure.id, options: { isColumn: true, isFlipY: true, gain: 2 } });
-  await session.call('figure.uniform', { isUniform: false });
-  info = await session.call('session.info');
-  assert.equal(toList(info.figures).find((f) => f.id === figure.id).view.gain, 2);
-  assert.deepEqual([info.displayMode, info.isFlipY, info.isUniform], ['column', true, false]);
-  await session.call('figure.options', { id: figure.id, options: { isColumn: false, isFlipY: false, gain: 1 } });
-  await session.call('figure.uniform', { isUniform: true });
+test('links: time and selected channels are the same in all the figures', async () => {
+  const [signals] = await session.open(find('data', 'Sim ERP'));
+  const [map] = await session.open(find('link'));
+  const getCursor = () => {
+    const { xdata } = session.drawing.getObjects(signals.h, 'line').find((l) => l.props.tag === 'Cursor').props;
+    return Array.isArray(xdata) ? xdata[0] : xdata.values[0];
+  };
+  await session.use('time', /Current time/, 'enter', { value: '100' });
+  assert.ok(Math.abs(getCursor() - 0.1) < 1e-6);
+  await session.press(map, 'rightarrow');
+  assert.ok(Math.abs(getCursor() - 0.101) < 1e-6);
+  // Click on a line, then Enter: new figure with this channel
+  const line = getLines(signals)[4];
+  const { color } = line.props;
+  for (const type of ['down', 'up']) await session.act(signals, type, { object: line.h });
+  assert.notDeepEqual(line.props.color, color);
+  await session.press(signals, 'return');
+  assert.equal(session.drawing.figures.length, 3);
+  assert.equal(getLines(session.drawing.figures.at(-1)).length, 1);
+  await session.press(signals, 'escape');
+  assert.deepEqual(line.props.color, color);
+  await session.closeAll();
 });
 
-test('links: view the selected channels, bad channels', async () => {
-  const [figure] = await open(find('data', 'Sim ERP'));
-  const getNames = async (id) => toList((await session.call('figure.timeseries', { id })).channels);
-  const names = await getNames(figure.id);
-  await session.call('channels.view', { id: figure.id, names: names.slice(2, 4) });
-  await session.waitEvents();
-  const events = session.take();
-  const part = events.find((e) => e.event === 'figure').figure;
-  assert.notEqual(part.id, figure.id);
-  assert.deepEqual(await getNames(part.id), names.slice(2, 4));
-  assert.deepEqual(toList(events.findLast((e) => e.event === 'sync')?.channels), []);
-
-  await session.call('channels.flag', { id: figure.id, names: names.slice(0, 2), mode: 'bad' });
-  await session.waitEvents();
-  assert.equal(session.take('data').length, 1);
-  assert.deepEqual(await getNames(figure.id), names.slice(2));
-  await session.call('channels.flag', { id: figure.id, names: names.slice(4, 7), mode: 'only' });
-  assert.deepEqual(await getNames(figure.id), names.slice(4, 7));
-  // Never all the channels
-  await session.call('channels.flag', { id: figure.id, names: names.slice(4, 7), mode: 'bad' });
-  assert.deepEqual(await getNames(figure.id), names.slice(4, 7));
-  await session.call('channels.flag', { id: figure.id, names: [], mode: 'good' });
-  assert.deepEqual(await getNames(figure.id), names);
-  await session.call('figure.close', { id: part.id });
-  await session.waitEvents();
-  assert.deepEqual(session.take('figure.closed').map((e) => e.id), [part.id]);
-  assert.deepEqual(await getNames(figure.id), names);
+test('links: next and previous file, the same time', async () => {
+  const [signals] = await session.open(find('data', 'Sim ERP'));
+  await session.use('time', /Current time/, 'enter', { value: '200' });
+  const { name } = signals.props;
+  await session.press(signals, 'f3');
+  assert.notEqual(signals.props.name, name);
+  // The same signals as when this file is opened from the explorer
+  const next = tree.ids.find((_, k) => tree.types[k] === 'data' && signals.props.name.endsWith(`/${tree.names[k]}`));
+  const nLines = getLines(signals).length;
+  assert.equal(session.getControl('time', /Current time/).text, '200.0');
+  await session.press(signals, 'f3', ['shift']);
+  assert.equal(signals.props.name, name);
+  await session.closeAll();
+  const [direct] = await session.open(next);
+  assert.equal(getLines(direct).length, nLines);
+  await session.closeAll();
 });
 
-test('links: recordings, sources, next and previous file', async () => {
+test('process: pipeline editor, options, run', async () => {
+  await session.openPipeline([find('data', 'Sim ERP')], 'Pre-process', 'Band-pass filter');
+  await session.use('window', (c) => c.kind === 'JTextField' && c.text === '40.000', 'enter', { value: '30' });
   await readTree();
   const n = count('data');
-  assert.ok(n > 1);
-  await session.call('memory.unload');
-  const [signals] = await open(find('data', 'Sim ERP'));
-  await session.call('figure.related', { id: signals.id, target: 'results' });
-  await session.waitEvents();
-  const [map] = session.take('figure').map((e) => e.figure);
-  assert.equal(map.kind, 'surface');
-  assert.equal(map.dataFile, signals.dataFile);
-  await session.call('figure.related', { id: map.id, target: 'recordings' });
-  await session.waitEvents();
-  assert.equal(session.take('figure')[0].figure.id, signals.id);
-
-  await session.call('time.set', { time: 0.2 });
   session.take();
-  await session.call('figure.navigate', { id: signals.id, action: 'NextData' });
-  await session.waitEvents();
-  const events = session.take();
-  const moved = events.filter((e) => e.event === 'figure');
-  assert.deepEqual(moved.map((e) => e.figure.id).sort(), [signals.id, map.id].sort());
-  assert.ok(moved.every((e) => !e.isFront && e.figure.dataFile !== signals.dataFile && e.figure.dataFile === moved[0].figure.dataFile));
-  assert.notEqual(moved.find((e) => e.figure.kind === 'surface').figure.file, map.file);
-  assert.ok(Math.abs((await session.call('session.info')).link.time - 0.2) < 1e-6, 'The time does not change');
-  assert.equal((await session.call('figure.map', { id: map.id, first: 1, last: 1 })).values.size[0], map.nVertices);
-  // Last file: nothing changes
-  for (let i = 2; i < n; i++) await session.call('figure.navigate', { id: signals.id, action: 'NextData' });
-  await session.waitEvents();
-  assert.equal(session.take('figure').length, 2 * (n - 2));
-  await session.call('figure.navigate', { id: signals.id, action: 'NextData' });
-  await session.call('figure.navigate', { id: signals.id, action: 'NextSubject' });
-  await session.waitEvents();
-  assert.equal(session.take('figure').length, 0);
-  for (let i = 1; i < n; i++) await session.call('figure.navigate', { id: map.id, action: 'PreviousData' });
-  await session.waitEvents();
-  assert.equal(session.take('figure').at(-1).figure.dataFile, signals.dataFile);
-
-  // The files of a figure are not unloaded when another figure is closed
-  await session.call('figure.close', { id: signals.id });
-  assert.equal((await session.call('figure.map', { id: map.id, first: 5, last: 5 })).values.size[1], 1);
-});
-
-test('process: the list is right about the forms that are not available', async () => {
-  for (const type of ['data', 'results']) {
-    const files = toList((await session.call('process.files', { ids: [find('data', 'Sim ERP')] }))[type]).slice(0, 1);
-    const { processes } = await session.call('process.list', { files });
-    let n = 0;
-    for (const { name, reason } of processes) {
-      if (reason !== '' && reason !== 'Not available in the browser yet') continue;
-      const { options } = await session.call('process.form', { process: name, files });
-      assert.equal(toList(options).some((o) => o.kind === 'unsupported'), reason !== '', name);
-      n++;
-    }
-    assert.ok(n > 20, `${n} forms`);
-  }
-});
-
-test('process: list, form, run and options that are not valid', async () => {
-  const files = toList((await session.call('process.files', { ids: [find('data', 'Sim ERP')] })).data);
-  assert.equal(files.length, 1);
-  const list = (await session.call('process.list', { files })).processes;
-  assert.equal(list.find((p) => p.name === 'process_bandpass').reason, '');
-  const form = await session.call('process.form', { process: 'process_bandpass', files });
-  const values = {};
-  for (const o of toList(form.options)) {
-    if (['label', 'separator', 'button', 'unsupported'].includes(o.kind)) continue;
-    if (o.kind === 'range') values[o.name] = { isAll: o.isAll ?? false, start: toList(o.value)[0], stop: toList(o.value)[1] };
-    else values[o.name] = o.kind === 'list' ? toList(o.value) : o.value;
-  }
-  Object.assign(values, { highpass: '1', lowpass: '30' });
-  const n = count('data');
-  session.take();
-  const result = await session.call('process.run', { process: 'process_bandpass', files, options: values });
-  assert.equal(result.nOutputs, 1);
-  assert.deepEqual(toList(result.errors), []);
+  await session.use('window', 'Run');
   assert.ok(session.take('progress').length > 0);
+  assert.match(session.getReport(), /0 errors and 1 warnings.*process_bandpass/s);
+  await session.use('window', (c) => c.kind === 'JFrame', 'close');
+  assert.equal(session.drawing.windows.length, 0);
   await readTree();
   assert.equal(count('data'), n + 1);
-  assert.ok(tree.names.some((name) => /band\(1-30Hz\)/.test(name)), tree.names.join());
-  // Text in a field for a number
-  const error = await session.call('process.run', { process: 'process_bandpass', files, options: { ...values, lowpass: 'abc' } }).then(() => null, (e) => e);
-  assert.match(error.message, /number/i);
-  assert.equal(count('data'), n + 1);
-  // Remove the new file
-  await session.call('tree.delete', { ids: [tree.ids[tree.names.findIndex((name) => /band\(1-30Hz\)/.test(name))]] });
+  const name = tree.names.find((text) => /low\(30Hz\)/.test(text));
+  assert.ok(name, String(tree.names));
+  session.answers.push('Yes');
+  await session.call('tree.delete', { ids: [tree.ids[tree.names.indexOf(name)]] });
+  await readTree();
+  assert.equal(count('data'), n);
+});
+
+test('process: the errors of the report are displayed', async () => {
+  await session.openPipeline([find('data', 'Sim ERP')], 'Pre-process', 'Band-pass filter');
+  await session.use('window', (c) => c.kind === 'JTextField' && c.text === '30.000', 'enter', { value: '0' });
+  await readTree();
+  const n = count('data');
+  session.take();
+  await session.use('window', 'Run');
+  // Only one file: a message instead of the window of the report
+  const [message] = session.take().filter((e) => e.event === 'message' || e.event === 'error');
+  assert.match(`${message.title} ${message.message}`, /Error report.*process_bandpass/s);
+  assert.equal(session.drawing.windows.length, 0);
+  await readTree();
+  assert.equal(count('data'), n);
 });
 
 test('file removed from the disk: a message, and MATLAB still works', async () => {
-  await session.call('memory.unload');
+  await session.closeAll();
   await readTree();
   const id = find('data', 'Sim ERP');
   const file = path.join(dataDir, id.split('|')[1]);
@@ -422,13 +325,15 @@ test('file removed from the disk: a message, and MATLAB still works', async () =
   } finally {
     renameSync(`${file}.old`, file);
   }
-  assert.equal((await open(id)).length, 1);
+  assert.equal((await session.open(id)).length, 1);
 });
 
 test('commands that are not valid', async () => {
   await assert.rejects(session.call('not.a.command'));
   await assert.rejects(session.call('tree.open', { id: 'data|../../none.mat|1' }));
-  await assert.rejects(session.call('surface.get', { file: '../../../../etc/passwd' }));
+  // Figure or window that was just closed: nothing happens
+  await session.call('panel.event', { id: 999999, type: 'click' });
+  await session.call('draw.event', { id: 999999, type: 'key' });
   await assert.rejects(session.call('menu.run', { id: 999999 }));
   assert.ok((await session.call('tree.get')).ids.length > 1);
 });

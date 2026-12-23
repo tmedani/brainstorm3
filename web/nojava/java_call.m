@@ -1,7 +1,13 @@
-function res = java_call(varargin) %#ok<VANUS>
+function res = java_call(obj, objMethod, methodProto, varargin)
 % JAVA_CALL: Replaces toolbox/gui/java_call.m when MATLAB runs without Java (web interface).
 %
-% Brainstorm uses this function only for the display of Java objects: there is nothing to do.
+% USAGE:  res = java_call(obj, objMethod)
+%         res = java_call(obj, objMethod, methodProto, varargin)
+%
+% INPUT:
+%    - obj         : Object of web/nojava, or name of the class for the static methods
+%    - objMethod   : Name of the method
+%    - methodProto : Not used here (types of the parameters)
 
 % @=============================================================================
 % This function is part of the Brainstorm software:
@@ -23,4 +29,15 @@ function res = java_call(varargin) %#ok<VANUS>
 %
 % Authors: Takfarinas Medani, 2026
 
-res = [];
+if ischar(obj)
+    obj = [obj '.' objMethod];
+    if (nargout == 0)
+        feval(obj, varargin{:});
+    else
+        res = feval(obj, varargin{:});
+    end
+elseif (nargout == 0)
+    obj.(objMethod)(varargin{:});
+else
+    res = obj.(objMethod)(varargin{:});
+end

@@ -22,11 +22,29 @@ classdef ButtonGroup < handle
 % Authors: Takfarinas Medani, 2026
 
 properties
-    Buttons = {};
+    Buttons    = {};
+    IsClearing = false;
 end
 methods
     function add(this, jButton)
         this.Buttons{end+1} = jButton;
+        jButton.Group = this;
+    end
+    function unselect(this, jButton)
+        this.IsClearing = true;
+        for i = 1:length(this.Buttons)
+            if (this.Buttons{i} ~= jButton) && this.Buttons{i}.Selected
+                this.Buttons{i}.setSelected(false);
+            end
+        end
+        this.IsClearing = false;
+    end
+    function clearSelection(this)
+        this.IsClearing = true;
+        for i = 1:length(this.Buttons)
+            this.Buttons{i}.setSelected(false);
+        end
+        this.IsClearing = false;
     end
 end
 end

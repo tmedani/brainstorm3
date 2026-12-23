@@ -3457,7 +3457,7 @@ function PlotHandles = PlotAxes(iDS, hAxes, PlotHandles, TimeVector, F, TsInfo, 
     end
     % Set the axes label mode for the tick labels (never use exponential notation for time)
     if (bst_get('MatlabVersion') >= 806)
-        hAxes.XAxis.Exponent = 0;
+        set(get(hAxes, 'XAxis'), 'Exponent', 0);
     end
 end
 
@@ -4345,7 +4345,7 @@ function UpdateXAxisTimeLabels(hFig, action)
     % Display as absolute time [yyyy-MM-ddT]HH:mm:ss.SSS
     else
         % Get tick values and current labels
-        tickValues = hAxes.XTick;
+        tickValues = get(hAxes, 'XTick');
         tickLabels = get(hAxes, 'xTickLabel');
         tickTimeStamps = datetime(TsInfo.TimestampZero) + seconds(tickValues);
         % Find number of decimals for seconds from tickLabels
@@ -4358,7 +4358,7 @@ function UpdateXAxisTimeLabels(hFig, action)
         end
         tickTimeStamps.Format = tickFormat;
         tickLabels = arrayfun(@char, tickTimeStamps, 'UniformOutput', 0);
-        hAxes.XTickLabel = tickLabels;
+        set(hAxes, 'XTickLabel', tickLabels);
     end
 end
 

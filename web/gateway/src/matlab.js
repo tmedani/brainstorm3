@@ -6,6 +6,7 @@
 import { spawn } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { appendFileSync, chmodSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { MessageReader, toLine } from './messages.js';
@@ -46,6 +47,7 @@ export class Matlab extends EventEmitter {
    * @param {string} options.matlab         MATLAB program
    * @param {boolean} [options.isLocal]     Same as "brainstorm web local"
    * @param {string} [options.home]         Other home folder, for the tests
+   * @param {string} [options.logFile]      File for all the messages of MATLAB
    * @param {Function} [options.start]      Replaces MATLAB in the tests: (port, secret) => child process or null
    */
   constructor(options) {
@@ -86,9 +88,27 @@ export class Matlab extends EventEmitter {
     const child = this.options.start ? this.options.start(port, secret) : this.#spawn(port, secret);
     this.child = child;
     if (!child) return;
+    const { logFile } = this.options;
+    const write = (data) => {
+      try {
+        if (logFile) appendFileSync(logFile, data, { mode: 0o600 });
+      } catch {
+        // The interface works without this file
+      }
+    };
     const addLog = (data) => {
       this.log = (this.log + data.toString()).slice(-20000);
+      write(data);
     };
+    if (logFile) {
+      // Only for the user: it contains names of files. The file may exist already, with other permissions.
+      write('');
+      try {
+        chmodSync(logFile, 0o600);
+      } catch {
+        console.log(`The other users of this computer may be able to read this file: ${logFile}`);
+      }
+    }
     child.stdout?.on('data', addLog);
     child.stderr?.on('data', addLog);
     child.once('error', (err) => {
@@ -195,10 +215,21 @@ export class Matlab extends EventEmitter {
       case 'closing':
         // MATLAB finishes its command and saves the database: this can be long
         this.isClosing = true;
+        // Brainstorm can also close by itself: "Reset Brainstorm" in the preferences
+        this.isQuitting = true;
+        for (const request of this.queue.splice(0)) request.reject(new MatlabError('Brainstorm is closing.', 'BstWeb:Stopped'));
         if (!this.isForced) {
           clearTimeout(this.killTimer);
           this.killTimer = null;
         }
+        return;
+      case 'open':
+        // The user canceled in "Save modifications?"
+        this.isClosing = false;
+        this.isQuitting = false;
+        this.isForced = false;
+        this.emit('open');
+        this.#next();
         return;
       case 'closed':
         this.isClosing = false;
@@ -211,11 +242,13 @@ export class Matlab extends EventEmitter {
         this.question = message;
         // The web browsers accept only 6 connections: the calls that wait must not block the answer of the user
         for (const request of this.queue.splice(0)) request.reject(new MatlabError(WAIT_MESSAGE, 'BstWeb:Wait'));
-        break;
+        this.emit('event', message, binary);
+        this.answerWithoutPage();
+        return;
       default:
         break;
     }
-    this.emit('event', message);
+    this.emit('event', message, binary);
   }
 
   /** MATLAB stopped, was stopped, or does not answer anymore. */
@@ -312,11 +345,22 @@ export class Matlab extends EventEmitter {
   /**
    * Closes Brainstorm. MATLAB finishes its current command and saves the database, without any limit of time:
    * a file could be damaged. With isForced, MATLAB is interrupted.
+   * @returns {Promise<boolean>} False if the user canceled: Brainstorm is still open
    */
   async quit({ isForced = false } = {}) {
-    if (this.state === 'stopped' || this.state === 'failed') return;
+    if (this.state === 'stopped' || this.state === 'failed') return true;
     const child = this.child;
-    const stopped = new Promise((resolve) => this.once('stopped', resolve));
+    const stopped = new Promise((resolve) => {
+      const finish = (isStopped) => {
+        this.off('stopped', onStopped);
+        this.off('open', onOpen);
+        resolve(isStopped);
+      };
+      const onStopped = () => finish(true);
+      const onOpen = () => finish(false);
+      this.on('stopped', onStopped);
+      this.on('open', onOpen);
+    });
     if (!this.isQuitting) {
       this.isQuitting = true;
       this.socket?.write(toLine({ id: 0, command: 'quit', params: {} }));
@@ -325,13 +369,19 @@ export class Matlab extends EventEmitter {
     this.isForced ||= isForced;
     if (isForced && this.isWorking()) this.#kill();
     else if (!this.isWorking()) this.#startKill();
-    await stopped;
+    if (!(await stopped)) return false;
     // The connection closes just before the end of the process
     if (child && child.exitCode === null && child.signalCode === null) {
       const killTimer = setTimeout(() => child.kill('SIGKILL'), this.options.quitDelay ?? QUIT_DELAY);
       await new Promise((resolve) => child.once('exit', resolve));
       clearTimeout(killTimer);
     }
+    return true;
+  }
+
+  /** Brainstorm closes or saves the database, and nobody can answer to "Save modifications?": the work of the user is saved. */
+  answerWithoutPage() {
+    if ((this.isClosing || this.isSaving) && this.question && this.options.hasPages?.() === false) this.answer(this.question.id, this.question.default ?? null);
   }
 
   /** MATLAB has nothing to do, but it may not answer anymore. */

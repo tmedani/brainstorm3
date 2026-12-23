@@ -8,14 +8,15 @@ import { call } from '../api/connection';
 import { toList } from '../api/decode';
 import type { ExplorerMode, MenuItem } from '../api/types';
 import { Menu, type Place } from '../menu/Menu';
-import { openNode, renameNode, selectNodes, setMode, setNodeOpen, setProtocol } from '../state/actions';
+import { openNode, renameNode, search, selectNodes, setMode, setNodeOpen, setProtocol } from '../state/actions';
 import { run } from '../state/messages';
 import { getState, setState, useStore } from '../state/store';
 import { Icon } from '../text/Icon';
-import { canRename, getNodeIcon, getNodeStyle, getRows, restrictSelection, type TreeNode, type TreeRow } from './model';
+import { Text } from '../text/Label';
+import { plainText } from '../text/parse_label';
+import { canRename, DRAG_TYPE, getNodeIcon, getNodeStyle, getRows, restrictSelection, type TreeNode, type TreeRow } from './model';
 
 export const ROW_HEIGHT = 22;
-export const DRAG_TYPE = 'application/x-brainstorm-nodes';
 
 const MODES: { mode: ExplorerMode; icon: string; title: string }[] = [
   { mode: 'Subjects', icon: 'iconSubjectDB', title: 'Anatomy' },
@@ -42,10 +43,40 @@ export function Explorer() {
         ))}
         <span className="spacer" />
         {isReadOnly && <span className="read-only" title="You do not have the right to write in the folder of this protocol">Read-only</span>}
-        <button type="button" className="tool-button" disabled title="Search the database: not available in the browser yet"><Icon name="iconZoom" /></button>
+        <button type="button" className="tool-button" title="Search database" aria-label="Search database" aria-haspopup="menu" onClick={() => void search('menu')}><Icon name="iconZoom" /></button>
       </div>
+      <SearchTabs />
       <TreeView />
     </section>
+  );
+}
+
+/** Same as in panel_protocols.m: one tab for each search, the first one shows all the files. */
+function SearchTabs() {
+  const searches = useStore((s) => s.searches);
+  const iSearch = useStore((s) => s.iSearch);
+  if (searches.length === 0) return null;
+  return (
+    <div className="tabs search-tabs" role="tablist" aria-label="Searches">
+      {searches.map((name, i) => (
+        <span
+          key={i} role="tab" aria-selected={i === iSearch} tabIndex={0} onClick={() => void search('select', i)}
+          onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && void search('select', i)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            if (i > 0) void search('tabmenu', i);
+          }}
+        >
+          {name}
+          {i > 0 && (
+            <button type="button" aria-label={`Close the search ${name}`} title="Close search" onClick={(e) => {
+              e.stopPropagation();
+              void search('close', i);
+            }}>×</button>
+          )}
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -241,7 +272,7 @@ function Row({ row, index, isSelected, isEditing, onClick, onMenu, onDragStart }
       <span className="tree-content" style={{ marginLeft: left + 4 }}>
         {icon && <span className="tree-icon"><Icon name={icon} />{node.isBad && <span className="tree-bad"><Icon name="iconModifBad" /></span>}</span>}
         {isEditing ? <NameEditor node={node} /> : (
-          <span className={`tree-name${style.isItalic ? ' is-italic' : ''}${style.isUnderlined ? ' is-underlined' : ''}${style.isGreen ? ' is-green' : ''}`} title={style.text}>{style.text}</span>
+          <span className={`tree-name${style.isItalic ? ' is-italic' : ''}${style.isUnderlined ? ' is-underlined' : ''}${style.isGreen ? ' is-green' : ''}`} title={plainText(style.text)}><Text text={style.text} /></span>
         )}
       </span>
     </div>
@@ -249,7 +280,8 @@ function Row({ row, index, isSelected, isEditing, onClick, onMenu, onDragStart }
 }
 
 function NameEditor({ node }: { node: TreeNode }) {
-  const [name, setName] = useState(node.name);
+  // Without the tags of the search results
+  const [name, setName] = useState(() => plainText(node.name));
   const isDone = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -260,7 +292,7 @@ function NameEditor({ node }: { node: TreeNode }) {
   const finish = (isSaved: boolean) => {
     if (isDone.current) return;
     isDone.current = true;
-    if (isSaved) void renameNode(node.id, name);
+    if (isSaved && name !== plainText(node.name)) void renameNode(node.id, name);
     else setState({ editing: null });
     if (getState().editing === null) document.querySelector<HTMLElement>('.tree')?.focus({ preventScroll: true });
   };

@@ -4,6 +4,8 @@ function varargout = bst_web( varargin )
 % USAGE:  bst_web('Start', BrainstormHomeDir, BrainstormDbDir, TemplateName) : Open the interface in the web browser
 %         bst_web('Init',  BrainstormHomeDir, BrainstormDbDir, TemplateName) : Prepare this MATLAB, without the gateway (for the tests)
 %         bst_web('Send', eventName, sEvent)                                 : Send an event to the browser
+%         bst_web('SendBinary', eventName, sEvent, bin)                      : Same with large arrays, see AddArray
+%         bst_web('Wait', isDone)                                            : Execute the commands of the browser until isDone() is true
 %         bst_web('Progress', commandName, ...)                              : Progress bar, see bst_progress.m
 %         bst_web('Error', errTitle, errMsg, errDetails)                     : Error message, see bst_error.m
 %         bst_web('ShowText', wndTitle, wndText)                            : Long text, see view_text.m
@@ -66,11 +68,58 @@ function Start(BrainstormHomeDir, BrainstormDbDir, TemplateName)
         return;
     end
     Send('ready', struct());
-    % Execute the commands of the browser
+    % Execute the commands of the browser, until the user quits
     Loop();
-    % The gateway waits until the database is saved
-    bst_exit();
+    while ~CloseBrainstorm()
+        Loop();
+    end
+    % Reset: the next start is a first start
+    DbFile = ResetFile();
+    if ~isempty(DbFile) && file_exist(DbFile)
+        delete(DbFile);
+    end
     Send('closed', struct());
+end
+
+
+%% ===== RESET =====
+% Same as "brainstorm reset", for the current preferences: Brainstorm closes, and then its preferences are deleted
+function Reset() %#ok<DEFNU>
+    ResetFile(bst_get('BrainstormDbFile'));
+    IsQuitting(1);
+end
+
+function DbFile = ResetFile(newFile)
+    persistent DbFileSave;
+    if (nargin >= 1)
+        DbFileSave = newFile;
+    end
+    DbFile = DbFileSave;
+end
+
+
+%% ===== CLOSE BRAINSTORM =====
+% The questions are possible again: "Save modifications?". The gateway answers when no page is open anymore.
+% OUTPUT: isClosed : False if the user canceled, or if an error stopped the closing before the end
+function isClosed = CloseBrainstorm()
+    IsQuitting(0);
+    try
+        isClosed = ~bst_web_sync('Solve', 1) && (bst_exit() ~= -1);
+    catch ME
+        disp(getReport(ME, 'extended', 'hyperlinks', 'off'));
+        % Too late to continue: save at least the database
+        isClosed = ~isappdata(0, 'BrainstormRunning');
+        if isClosed
+            db_save(1);
+        else
+            Error('Quit', ['Brainstorm could not be closed: ' CleanMessage(ME.message)], '');
+        end
+    end
+    if ~isClosed
+        ResetFile([]);
+        Send('open', struct());
+        SendChanges();
+    end
 end
 
 
@@ -118,8 +167,12 @@ function Init(BrainstormHomeDir, BrainstormDbDir, TemplateName)
     % (isjava.m has the same name as a function of MATLAB)
     warning('off', 'MATLAB:dispatcher:nameConflict');
     addpath(fullfile(BrainstormHomeDir, 'web', 'nojava'));
+    % Replacements of the graphics functions of MATLAB: the figures are displayed by the browser
+    addpath(fullfile(BrainstormHomeDir, 'web', 'graphics'));
     % Another Brainstorm may be open
-    isOtherOpen = file_exist(fullfile(bst_get('BrainstormUserDir'), 'is_started.txt'));
+    if ~bst_web_sync('AskStart')
+        error('Brainstorm was not started: it is already open in another window.');
+    end
     % Start without any window
     bst_startup(BrainstormHomeDir, -1, BrainstormDbDir, TemplateName);
     % First start: bst_startup.m asks for the database folder, and stops if there is no answer
@@ -128,10 +181,10 @@ function Init(BrainstormHomeDir, BrainstormDbDir, TemplateName)
     end
     % Keep one database explorer, that the browser can read
     bst_web_tree('Create');
-    if isOtherOpen
-        bst_web_ask('warning', ['Brainstorm may already be open in another window, or it was not closed correctly.' 10 10 ...
-            'Do not modify the same database from two Brainstorm at the same time.'], 'Brainstorm already open');
-    end
+    % Time, frequencies and tools
+    bst_web_main('Create');
+    % To detect the changes of another Brainstorm
+    bst_web_sync('Update');
 end
 
 
@@ -218,6 +271,9 @@ function Loop()
                     if any(GlobalData.DataBase.isProtocolModified)
                         db_save(1);
                     end
+                    % Protocols saved by another Brainstorm
+                    bst_web_sync('Solve', 0);
+                    SendChanges();
                 catch ME
                     disp(getReport(ME, 'extended', 'hyperlinks', 'off'));
                 end
@@ -231,15 +287,88 @@ end
 
 %% ===== QUIT =====
 % The request to quit may arrive during a question: the current command finishes first, then Brainstorm closes.
-% USAGE:  IsQuitting(1)
+% USAGE:  IsQuitting(1)  : The gateway asks to quit
+%         IsQuitting(0)  : The current command is finished
 %         isQuitting = IsQuitting()
 function isQuitting = IsQuitting(newValue)
     persistent isSave;
     if (nargin >= 1)
         isSave = newValue;
-        Send('closing', struct());
+        if isSave
+            Send('closing', struct());
+        end
     end
     isQuitting = isequal(isSave, 1);
+end
+
+
+%% ===== WAIT =====
+% The function that calls this waits for something (closing of a window, position in the MRI...), the user can continue to work.
+% INPUT:  isDone : Function that returns true when the wait is over
+function Wait(isDone) %#ok<DEFNU>
+    % No browser: nobody can answer. See web/tests/matlab/test_menus.m
+    if isempty(Connection())
+        fcnTest = builtin('getappdata', groot, 'TestWait');
+        if ~isempty(fcnTest)
+            fcnTest(isDone);
+        end
+        return;
+    end
+    % The page waits for the end of the current command: answer now
+    Answer(struct(), {});
+    SendChanges();
+    while ~isDone()
+        if IsQuitting()
+            error('BstWeb:Quit', 'Brainstorm is closing.');
+        end
+        sMsg = Read();
+        switch (sMsg.command)
+            case 'quit'
+                IsQuitting(1);
+            case {'answer', 'save'}
+                % Not now
+            otherwise
+                Execute(sMsg);
+        end
+    end
+end
+
+
+%% ===== ANSWER =====
+% Answer to the current command. Only once: bst_web('Wait') answers before the end of the command.
+% USAGE:  Answer(id)            : Start of a command
+%         Answer(result, bin)   : Result
+%         Answer(errStruct, {}, 0)
+function isSent = Answer(result, bin, isOk)
+    persistent idCommand;
+    isSent = false;
+    if (nargin == 1)
+        idCommand = result;
+        return;
+    elseif isempty(idCommand)
+        return;
+    end
+    s.id = idCommand;
+    idCommand = [];
+    if (nargin < 3) || isOk
+        s.ok     = true;
+        s.result = result;
+    else
+        s.ok    = false;
+        s.error = result;
+    end
+    s.bytes = sum(cellfun(@length, bin));
+    Write(s, bin);
+    isSent = true;
+end
+
+
+%% ===== SEND CHANGES =====
+% Tell the browser what changed
+function SendChanges()
+    bst_web_panel('RunQueue');
+    bst_web_tree('SendChanges');
+    bst_web_draw('Flush');
 end
 
 
@@ -247,51 +376,33 @@ end
 function Execute(sMsg)
     % Commands that do not use the files or the figures of the protocol
     ANY_PROTOCOL = {'session.info', 'memory.unload', 'tree.get', 'tree.refresh', 'tree.mode', 'protocol.select', 'menu.main', ...
-        'figure.close', 'figure.options', 'figure.uniform', 'colormap.get'};
-    hFigs = allchild(0);
+        'draw.get', 'draw.event', 'panel.event', 'panel.tabs'};
+    Answer(sMsg.id);
     try
         % Another page may have changed the protocol: the same names of files can exist in the two protocols
         if ~ismember(sMsg.command, ANY_PROTOCOL) && (~isfield(sMsg, 'context') || ~isequal(sMsg.context, bst_web_tree('GetContext')))
             error('BstWeb:OtherProtocol', 'The protocol was changed in another page. Nothing was done.');
         end
         [result, bin] = bst_web_commands(sMsg.command, sMsg.params);
-        sAnswer.id     = sMsg.id;
-        sAnswer.ok     = true;
-        sAnswer.result = result;
-        sAnswer.bytes  = sum(cellfun(@length, bin));
-        Write(sAnswer, bin);
+        Answer(result, bin);
     catch ME
         disp(getReport(ME, 'extended', 'hyperlinks', 'off'));
         Progress('stop');
-        sAnswer = struct();
-        sAnswer.id    = sMsg.id;
-        sAnswer.ok    = false;
-        sAnswer.error = struct('message', CleanMessage(ME.message), 'identifier', ME.identifier);
-        sAnswer.bytes = 0;
-        Write(sAnswer, {});
-    end
-    CloseFigures(hFigs);
-    % Tell the browser what changed
-    bst_web_tree('SendChanges');
-    bst_web_figure('SendChanges');
-    bst_web_link('SendChanges');
-end
-
-
-%% ===== CLOSE MATLAB FIGURES =====
-% Some functions draw in a figure of MATLAB (histogram, image of the noise covariance): nobody can see it here
-function CloseFigures(hOld)
-    hFigs = setdiff(allchild(0), hOld);
-    for i = 1:length(hFigs)
-        if ishghandle(hFigs(i), 'figure') && strcmpi(get(hFigs(i), 'Visible'), 'on')
-            figName = get(hFigs(i), 'Name');
-            delete(hFigs(i));
-            if isempty(figName)
-                NotAvailable('This figure');
-            else
-                NotAvailable(['"' figName '"']);
-            end
+        sError = struct('message', CleanMessage(ME.message), 'identifier', ME.identifier);
+        if ~Answer(sError, {}, 0) && ~strcmp(ME.identifier, 'BstWeb:Quit')
+            % The page already received an answer, see Wait()
+            Error('Brainstorm', sError.message, '');
         end
+    end
+    try
+        SendChanges();
+        bst_web_sync('Update');
+    catch ME
+        disp(getReport(ME, 'extended', 'hyperlinks', 'off'));
+        if isempty(Connection())
+            return;
+        end
+        Error('Brainstorm', CleanMessage(ME.message), '');
     end
 end
 
@@ -300,6 +411,14 @@ end
 function Send(eventName, sEvent)
     sEvent.event = eventName;
     Write(sEvent, {});
+end
+
+
+% Same with large arrays
+function SendBinary(eventName, sEvent, bin) %#ok<DEFNU>
+    sEvent.event = eventName;
+    sEvent.bytes = sum(cellfun(@length, bin));
+    Write(sEvent, bin);
 end
 
 
@@ -401,9 +520,6 @@ function Error(errTitle, errMsg, errDetails)
     if ~strcmp(CleanMessage(errMsg), errMsg)
         NotAvailable('This window');
         return;
-    elseif contains(errMsg, 'This figure is not available in the browser yet')
-        NotAvailable('This figure');
-        return;
     end
     Send('error', struct('title', errTitle, 'message', errMsg, 'details', errDetails));
 end
@@ -419,7 +535,8 @@ end
 % Large arrays are sent in binary after the JSON
 % USAGE:  [desc, bin] = bst_web('AddArray', bin, values)
 function [desc, bin] = AddArray(bin, values) %#ok<DEFNU>
-    offset = sum(cellfun(@length, bin));
+    % 'length' is much faster than @length: a graph has thousands of lines
+    offset = sum(cellfun('length', bin));
     desc = struct('binary', struct('type', class(values), 'size', size(values), 'offset', offset));
     bytes = typecast(values(:)', 'uint8');
     % Each array starts at a multiple of 8 bytes

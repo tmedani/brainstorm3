@@ -3,14 +3,15 @@
 // Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
 // Authors: Takfarinas Medani, 2026
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { call } from '../api/connection';
 import { toList } from '../api/decode';
 import type { MenuItem } from '../api/types';
 import { runMenu } from '../state/actions';
+import { sendInput } from '../state/input';
 import { hasIcon, Icon } from '../text/Icon';
-import { Label } from '../text/Label';
+import { Text } from '../text/Label';
 import { plainText } from '../text/parse_label';
 import { findNext, isActive } from './keyboard';
 
@@ -31,7 +32,6 @@ interface MenuProps {
   isSubmenu?: boolean;
 }
 
-const getText = (item: MenuItem) => (/^\s*<html>/i.test(item.text ?? '') ? <Label text={item.text!} /> : item.text);
 
 /** Popup menu: same items as in the desktop version, they are described by MATLAB. */
 export function Menu({ items: source, place, onClose, onLeft, onRight, isSubmenu = false }: MenuProps) {
@@ -214,7 +214,7 @@ function MenuRow({ id, item, index, isCurrent, onHover, onSelect, onClose }: Row
         {item.icon && hasIcon(item.icon) ? <Icon name={item.icon} />
           : item.icon?.startsWith('iconColormap') ? <ColormapIcon name={item.icon} text={item.text ?? ''} /> : null}
       </span>
-      <span className="menu-text" style={item.color ? { color: `rgb(${item.color.join(' ')})` } : undefined}>{getText(item)}</span>
+      <span className="menu-text" style={item.color ? { color: `rgb(${item.color.join(' ')})` } : undefined}><Text text={item.text ?? ''} /></span>
       <span className="menu-end">{item.kind === 'menu' ? <span className="menu-arrow" /> : item.shortcut}</span>
     </div>
   );
@@ -225,7 +225,7 @@ function SpinnerRow({ id, item, index, onClose }: { id: string; item: MenuItem; 
   const [value, setValue] = useState(String(item.value ?? 0));
   const send = (text: string) => {
     const number = Number(text);
-    if (text.trim() !== '' && Number.isFinite(number) && number !== item.value) void runMenu(item.id!, number);
+    if (text.trim() !== '' && Number.isFinite(number) && number !== item.value) sendInput({ command: 'menu.run', params: { id: item.id, value: number }, key: `menu-${item.id}` });
   };
   return (
     <label id={id} className="menu-item menu-spinner" data-index={index}>
@@ -233,13 +233,15 @@ function SpinnerRow({ id, item, index, onClose }: { id: string; item: MenuItem; 
       <span className="menu-icon" />
       <span className="menu-text">{item.text?.trim()}</span>
       <input
-        type="number" min={item.min} max={item.max} step={item.step} value={value}
+        type={item.isSlider ? 'range' : 'number'} min={item.min} max={item.max} step={item.step} value={value}
+        style={item.isSlider ? ({ '--fill': `${((Number(value) - item.min!) / (item.max! - item.min!)) * 100}%` } as CSSProperties) : undefined}
         onChange={(e) => {
           setValue(e.target.value);
           send(e.target.value);
         }}
         onKeyDown={(e) => e.key === 'Enter' && onClose()}
       />
+      {item.isSlider && <span className="menu-value">{value}</span>}
     </label>
   );
 }

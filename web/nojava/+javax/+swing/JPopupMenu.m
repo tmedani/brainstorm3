@@ -28,5 +28,9 @@ methods
             this.Text = text;
         end
     end
+    % Below a button, or at the position of the mouse
+    function show(this, jParent, varargin)
+        bst_web_panel('Popup', this, jParent);
+    end
 end
 end

@@ -11,13 +11,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { toHead } from './messages.js';
 import { isSameSecret } from './matlab.js';
+import { isSameUser } from './peer.js';
 
-const MAX_REQUEST = 4 * 1024 * 1024;
+const MAX_REQUEST = 64 * 1024 * 1024;    // Pictures of the figures
 const OPEN_DELAY = 2 * 60 * 1000;
 // The web browsers accept only 6 connections to the same address, and each page keeps one for the events
 const MAX_PAGES = 4;
 // Events that a page did not read yet: a page that does not read anymore is disconnected, it connects again when it can
-const MAX_PENDING = 4 * 1024 * 1024;
+const MAX_PENDING = 256 * 1024 * 1024;
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -53,8 +54,9 @@ class HttpError extends Error {
  * @param {string[]} options.commands Commands that the page can call
  * @param {string} options.pageDir    Folder of the page
  * @param {() => void} options.onQuit
+ * @param {(socket: import('node:net').Socket) => boolean} [options.checkUser] For the tests
  */
-export function createServer({ matlab, key, commands, pageDir, onQuit }) {
+export function createServer({ matlab, key, commands, pageDir, onQuit, maxPending = MAX_PENDING, checkUser = isSameUser }) {
   const known = new Set(commands);
   const pages = new Set();
   const root = path.resolve(pageDir);
@@ -63,11 +65,15 @@ export function createServer({ matlab, key, commands, pageDir, onQuit }) {
   const server = http.createServer(async (req, res) => {
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
     try {
+      // One time for each connection
+      req.socket.isSameUser ??= checkUser(req.socket);
+      if (!req.socket.isSameUser) throw new HttpError(403, 'This Brainstorm belongs to another user of this computer.');
       checkSender(req, server.address().port);
       const { pathname } = new URL(req.url, 'http://localhost');
       if (pathname === '/api/open') {
         requireMethod(req, 'POST');
-        const { code } = await readJson(req);
+        // Not identified yet
+        const { code } = await readJson(req, 4096);
         if (openCode === null || Date.now() > openCode.end || !isSameSecret(code, openCode.value)) {
           throw new HttpError(401, 'This link was already used, or it is too old. Start Brainstorm again.');
         }
@@ -98,10 +104,13 @@ export function createServer({ matlab, key, commands, pageDir, onQuit }) {
     if (pathname === '/api/events') {
       requireMethod(req, 'GET');
       if (pages.size >= MAX_PAGES) throw new HttpError(429, `Brainstorm is already open in ${MAX_PAGES} pages.`);
-      res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' });
-      for (const event of matlab.getSnapshot()) res.write(JSON.stringify(event) + '\n');
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' });
+      for (const event of matlab.getSnapshot()) res.write(toHead(event));
       pages.add(res);
-      res.on('close', () => pages.delete(res));
+      res.on('close', () => {
+        pages.delete(res);
+        matlab.answerWithoutPage();
+      });
       return;
     }
     requireMethod(req, 'POST');
@@ -117,8 +126,7 @@ export function createServer({ matlab, key, commands, pageDir, onQuit }) {
         sendJson(res, await listFolder(body.newName === undefined ? body.path : await createFolder(body.path, body.newName)));
         return;
       case '/api/restart':
-        await matlab.quit({ isForced: body.isForced === true });
-        await matlab.start();
+        if (await matlab.quit({ isForced: body.isForced === true })) await matlab.start();
         sendJson(res, { ok: true });
         return;
       case '/api/quit':
@@ -172,11 +180,16 @@ export function createServer({ matlab, key, commands, pageDir, onQuit }) {
     createReadStream(file).on('error', () => res.destroy()).pipe(res);
   }
 
-  function sendEvent(event) {
-    const line = JSON.stringify(event) + '\n';
+  // Same format as the answers: JSON, and then event.bytes bytes of binary data
+  function sendEvent(event, binary) {
+    const head = toHead(event);
     for (const res of pages) {
-      if (res.writableLength > MAX_PENDING) res.destroy();
-      else res.write(line);
+      if (res.writableLength > maxPending) {
+        res.destroy();
+        continue;
+      }
+      res.write(head);
+      if (binary?.length) res.write(binary);
     }
   }
   matlab.on('event', sendEvent);
@@ -253,13 +266,13 @@ function requireMethod(req, method) {
   if (req.method !== method) throw new HttpError(405, 'Method not accepted.');
 }
 
-async function readJson(req) {
+async function readJson(req, maxLength = MAX_REQUEST) {
   if (!(req.headers['content-type'] ?? '').startsWith('application/json')) throw new HttpError(415, 'JSON expected.');
   const chunks = [];
   let length = 0;
   for await (const chunk of req) {
     length += chunk.length;
-    if (length > MAX_REQUEST) throw new HttpError(413, 'Request too large.');
+    if (length > maxLength) throw new HttpError(413, 'Request too large.');
     chunks.push(chunk);
   }
   try {

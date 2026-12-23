@@ -10,9 +10,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { makeZip, openSite } from './local_site.js';
-import { openSession } from './session.js';
+import { openSession, toList } from './session.js';
 
-const toList = (x) => (x === undefined || x === null ? [] : Array.isArray(x) ? x : [x]);
 const pluginsDir = path.join(process.env.BST_TEST_HOME, '.brainstorm', 'plugins');
 const folder = mkdtempSync(path.join(os.tmpdir(), 'bst_plugins_'));
 const PROCESS = `function varargout = process_webtest(varargin)
@@ -134,15 +133,15 @@ test('install: confirmation, license message, read me, link', async () => {
 
 test('the processes of the plugin are in the list, and work', async () => {
   await session.call('tree.mode', { mode: 'StudiesSubj' });
-  let tree = await session.call('tree.get');
-  for (const k of toList(tree.lazy)) await session.call('tree.expand', { id: tree.ids[k] });
-  tree = await session.call('tree.get');
-  const id = tree.ids.find((_, k) => tree.types[k] === 'data' && tree.names[k] === 'Sim ERP');
-  const files = toList((await session.call('process.files', { ids: [id] })).data);
-  const { processes } = await session.call('process.list', { files });
-  assert.ok(toList(processes).some((p) => p.name === 'process_webtest'), 'process_webtest is in the list');
-  const result = await session.call('process.run', { process: 'process_webtest', files, options: {} });
-  assert.deepEqual([result.nOutputs, toList(result.errors).length], [1, 0]);
+  let tree = await session.readTree();
+  const count = () => tree.types.filter((type) => type === 'data').length;
+  const n = count();
+  await session.openPipeline([tree.ids.find((_, k) => tree.types[k] === 'data' && tree.names[k] === 'Sim ERP')], 'Web test', 'Test of the web plugin');
+  await session.use('window', 'Run');
+  assert.deepEqual(session.take().filter((e) => e.event === 'error'), []);
+  tree = await session.readTree();
+  assert.equal(count(), n + 1);
+  assert.ok(tree.names.some((name) => /Sim ERP \| webtest/.test(name)), tree.names.join());
 });
 
 test('unload, load, update', async () => {
