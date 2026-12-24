@@ -704,8 +704,9 @@ function FigureKeyPressedCallback(hFig, keyEvent)
             setappdata(hFig, 'GraphSelection', []);
             PlotTimefreqSelection(hFig);
     end
-    % Restore events
-    set([hFig hAxes], 'BusyAction', 'queue');
+    % Restore events (the axes can be deleted by the navigator)
+    hRestore = [hFig(:); hAxes(:)];
+    set(hRestore(ishandle(hRestore)), 'BusyAction', 'queue');
 end
 
 
