@@ -51,6 +51,10 @@ Label = {};
 Group = {};
 Type = {};
 for i = 1:length(BstMat.Channel)
+    % Export only the electrodes, not the MEG sensors
+    if ~isNIRS && (length(BstMat.Channel(i).Type) >= 3) && strcmpi(BstMat.Channel(i).Type(1:3), 'MEG')
+        continue;
+    end
     if ~isempty(BstMat.Channel(i).Loc) && ~all(BstMat.Channel(i).Loc(:) == 0)
         if ~isNIRS
             Loc(:,end+1) = BstMat.Channel(i).Loc(:,1);

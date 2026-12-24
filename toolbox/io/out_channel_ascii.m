@@ -66,9 +66,13 @@ Loc    = zeros(3,0);
 Label  = {};
 if isEEG && isfield(BstMat, 'Channel') && ~isempty(BstMat.Channel)
     for i = 1:length(BstMat.Channel)
+        % Export only the electrodes and the optodes: the MEG sensors may have several points
+        if (length(BstMat.Channel(i).Type) >= 3) && strcmpi(BstMat.Channel(i).Type(1:3), 'MEG')
+            continue;
+        end
         if ~isempty(BstMat.Channel(i).Loc) && ~all(BstMat.Channel(i).Loc(:) == 0)
             
-            if size(BstMat.Channel(i).Loc,2) == 1
+            if (size(BstMat.Channel(i).Loc,2) == 1) || ~strcmpi(BstMat.Channel(i).Type, 'NIRS')
                 Loc(:,end+1) = BstMat.Channel(i).Loc(:,1);
                 Label{end+1} = strrep(BstMat.Channel(i).Name, ' ', '_');
             else
