@@ -1550,7 +1550,7 @@ function [isOk, TessInfo] = SetSurfaceData(hFig, iTess, dataType, dataFile, isSt
             iDS = bst_memory('GetDataSetData', dataFile);
             % Select appropriate colormap
             if ~isempty(GlobalData.DataSet(iDS).Measures.ColormapType)
-                ColormapType = GlobalData.DataSet(iDS).Measures.Colormap;
+                ColormapType = GlobalData.DataSet(iDS).Measures.ColormapType;
             elseif isStat
                 ColormapType = 'stat2';
             else
