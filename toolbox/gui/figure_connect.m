@@ -2632,7 +2632,7 @@ function UpdateColormap(hFig)
                 else
                     % make all second arrows invisible if user selected "In" or "Out"
                     for i = 1:length(RegionArrows)
-                        current_arrow = MeasureArrows(i);
+                        current_arrow = RegionArrows(i);
                         current_arrow.FaceVertexAlphaData(2) = 0;
                         current_arrow.FaceVertexCData(4:6,:) = NaN;
                     end
