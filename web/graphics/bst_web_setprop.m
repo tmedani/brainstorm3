@@ -48,6 +48,13 @@ switch (name)
         if ischar(value)
             name = 'icon';
         end
+    case 'exponent'
+        % Of the axis given by the last get(hAxes,'XAxis')
+        if strcmp(obj.Type, 'axes') && isfield(obj.P, 'lastruler')
+            obj.P.([obj.P.lastruler 'exponentvalue']) = value;
+            SetChanged(obj, [obj.P.lastruler 'lim']);
+            return;
+        end
     case 'selectedobject'
         if ~isempty(value)
             bst_web_setprop(bst_web_handles(value), 'value', 1);

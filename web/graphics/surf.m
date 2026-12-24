@@ -24,12 +24,14 @@ function h = surf(varargin)
 args  = varargin;
 names = {'xdata', 'ydata', 'zdata', 'cdata'};
 nData = find(cellfun(@(c)ischar(c) || isstruct(c), [args, {''}]), 1) - 1;
-if (nData == 1) || (nData == 2)
-    names = {'zdata', 'cdata'};
-end
 % surf(Z): new plot, the previous content is deleted. surf('ZData', Z): the surface is added
 if (nData > 0)
+    nArgs = length(args);
     [hAxes, args] = bst_web_axesarg(args);
+    % surf(Z), surf(Z, C), surf(X, Y, Z), surf(X, Y, Z, C), with or without the axes before
+    if (nData - (nArgs - length(args)) <= 2)
+        names = {'zdata', 'cdata'};
+    end
     iParent = find(cellfun(@(c)ischar(c) && strcmpi(c, 'parent'), args), 1);
     if ~isempty(iParent)
         hAxes = args{iParent + 1};
@@ -44,5 +46,5 @@ if isempty(obj.P.cdata)
     set(h, 'CData', obj.P.zdata);
 end
 if isempty(obj.P.xdata)
-    set(h, 'XData', 1:size(obj.P.zdata, 2), 'YData', 1:size(obj.P.zdata, 1));
+    set(h, 'XData', 1:size(obj.P.zdata, 2), 'YData', (1:size(obj.P.zdata, 1))');
 end

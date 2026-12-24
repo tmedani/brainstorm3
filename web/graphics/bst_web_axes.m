@@ -334,6 +334,11 @@ function n = GetExponent(obj, dim)
     if strcmp(obj.P.([dim 'ticklabelmode']), 'manual') || strcmp(obj.P.([dim 'scale']), 'log')
         return;
     end
+    % Selected with set(get(hAxes,'XAxis'), 'Exponent', n)
+    if isfield(obj.P, [dim 'exponentvalue'])
+        n = obj.P.([dim 'exponentvalue']);
+        return;
+    end
     lim = abs(bst_web_getprop(obj, [dim 'lim']));
     v   = mean(lim);
     if (v < 1) && any(lim == 0)
@@ -356,7 +361,15 @@ function labels = GetTickLabels(obj, dim)
         format = '%g';
         ticks  = ticks / 10 ^ GetExponent(obj, dim);
     end
+    if isfield(obj.P, [dim 'exponentvalue']) && (length(ticks) > 1)
+        % 20000 and 0.00001: all the digits. The zeros at the end are not displayed
+        nDecimals = max(0, 1 - floor(log10(min(diff(ticks))) + 1e-9));
+        format    = sprintf('%%.%df', nDecimals);
+    end
     labels = arrayfun(@(v)sprintf(format, v), ticks(:), 'UniformOutput', 0);
+    if (format(2) == '.') && (nDecimals > 0)
+        labels = regexprep(labels, '\.?0+$', '');
+    end
 end
 
 % One text for each mark. The texts of MATLAB can also be a matrix of characters, or 'a|b|c'

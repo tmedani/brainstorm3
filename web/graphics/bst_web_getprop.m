@@ -73,6 +73,8 @@ switch (obj.Type)
                 value = mod(obj.P.nextseriesindex - 1, size(obj.P.colororder, 1)) + 1;
                 return;
             case {'xaxis', 'yaxis', 'zaxis'}
+                % No separate object: Brainstorm uses it only for set(get(hAxes,'XAxis'), 'Exponent', 0), see bst_web_setprop.m
+                obj.P.lastruler = name(1);
                 value = obj.H;
                 return;
             case {'cameraposition', 'cameratarget', 'cameraupvector', 'cameraviewangle', 'view'}

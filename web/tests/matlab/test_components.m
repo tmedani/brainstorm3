@@ -297,6 +297,33 @@ imagesc(rand(3), 'Parent', hAxes);
 imagesc(rand(3), 'Parent', hAxes);
 Check(length(get(hAxes, 'Children')) == 1, 'a new image replaces the previous one');
 clf(hFig2);
+% Data of the surfaces, with the axes before or after the values
+[X, Y] = meshgrid(1:3, 1:3);
+surfs = {@(a)surf(a, magic(3)),                       {1:3, (1:3)', magic(3), magic(3)}; ...
+         @(a)surf(a, magic(3), eye(3)),               {1:3, (1:3)', magic(3), eye(3)}; ...
+         @(a)surf(magic(3), eye(3), 'Parent', a),     {1:3, (1:3)', magic(3), eye(3)}; ...
+         @(a)surf(a, 2*X, 3*Y, magic(3)),             {2*X, 3*Y, magic(3), magic(3)}; ...
+         @(a)surf(a, 2*X, 3*Y, magic(3), eye(3)),     {2*X, 3*Y, magic(3), eye(3)}; ...
+         @(a)surf(2*X, 3*Y, magic(3), eye(3), 'Parent', a), {2*X, 3*Y, magic(3), eye(3)}};
+for i = 1:size(surfs, 1)
+    hAxes = axes('Parent', hFig2);
+    hSurf = surfs{i,1}(hAxes);
+    Check(isequal(get(hSurf, {'XData', 'YData', 'ZData', 'CData'}), surfs{i,2}), ['data of ' func2str(surfs{i,1})]);
+end
+clf(hFig2);
+% Time axis: never with an exponent. Labels of MATLAB
+expo = {[0 20000], '0 5000 10000 15000 20000'; [0 5e-4], '0 0.0001 0.0002 0.0003 0.0004 0.0005'; [0 2e-5], '0 0.000005 0.00001 0.000015 0.00002'; [-.1 .3], '-0.1 -0.05 0 0.05 0.1 0.15 0.2 0.25 0.3'};
+for i = 1:size(expo, 1)
+    hAxes = axes('Parent', hFig2, 'Units', 'pixels', 'Position', [83 53 496 391], 'XLim', expo{i,1}, 'YLim', [0 20000]);
+    set(get(hAxes, 'XAxis'), 'Exponent', 0);
+    Check(strcmp(strjoin(cellstr(get(hAxes, 'XTickLabel'))', ' '), expo{i,2}), ['time labels without exponent: ' strjoin(cellstr(get(hAxes, 'XTickLabel'))', ' ')]);
+    Check(bst_web_axes('Exponent', bst_web_handles(hAxes), 'x') == 0 && bst_web_axes('Exponent', bst_web_handles(hAxes), 'y') == 4, 'the exponent of the other axis does not change');
+end
+% Polar plot: positions of the points
+hAxes = axes('Parent', hFig2);
+hLine = polar(hAxes, [0 pi/2 pi], [1 2 3]);
+Check(max(abs([get(hLine, 'XData') - [1 0 -3], get(hLine, 'YData') - [0 2 0]])) < 1e-12, 'positions of a polar plot');
+clf(hFig2);
 % Automatic limits of the colors: the surfaces with RGB colors count, not the images and the patches (as in MATLAB)
 rgb = cat(3, [.2 .3; .3 .4], [.2 .3; .3 .4], [.2 .3; .3 .6]);
 clims = {@(a)image(rgb, 'Parent', a), [0 1];  @(a)surface(zeros(2), 'CData', rgb, 'Parent', a), [.2 .6];  @(a)image(magic(4), 'Parent', a), [1 16];  @(a)surface(zeros(3), 'CData', nan(3), 'Parent', a), [0 1]; ...
