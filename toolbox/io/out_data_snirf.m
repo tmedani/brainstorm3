@@ -94,7 +94,7 @@ for i_nirs=1:n_channel
     ichan = iNirs(i_nirs);
     [isrc, idet, chan_measures, measure_type] = nst_unformat_channels({ChannelMatOut.Channel(ichan).Name});
 
-    if ~any(cellfun(@(x)strcmp(x, sprintf('S%d',isrc )), src_label))
+    if ~any(strcmp(sprintf('S%d', isrc), src_label))
         src_label(nSrc) = sprintf("S%d", isrc);
         src_Index(nSrc) = isrc;
         src_pos(nSrc,:) = ChannelMatOut.Channel(ichan).Loc(:,1)';
@@ -102,7 +102,7 @@ for i_nirs=1:n_channel
         nSrc = nSrc + 1;
     end
 
-    if ~any(cellfun(@(x)strcmp(x, sprintf('D%d',idet )), det_label))
+    if ~any(strcmp(sprintf('D%d', idet), det_label))
         det_label(nDet) = sprintf("D%d",idet );
         det_Index(nDet) = idet;
         det_pos(nDet,:) = ChannelMatOut.Channel(ichan).Loc(:,2)';
