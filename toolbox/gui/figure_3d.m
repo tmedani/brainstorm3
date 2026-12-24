@@ -4989,6 +4989,9 @@ function hTensorCut = PlotTensorCut(hFig, CutPosition, CutDim, isRelative, Facto
     hTensorCut = [];
     % Get figure handles
     Handles = bst_figures('GetFigureHandles', hFig);
+    if ~isfield(Handles, 'TensorDisplay')
+        return;
+    end
     opt = Handles.TensorDisplay;
     if isempty(opt)
         return;
