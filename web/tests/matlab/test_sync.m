@@ -157,6 +157,31 @@ GlobalData.Processes.Pipelines(1).Processes = 'changed alone';
 Check(bst_web_sync('IsDbChanged'), 'pipeline changed');
 db_save(1);
 Check(~bst_web_sync('IsDbChanged'), 'pipeline saved');
+% Protocol detached or renamed: no protocol is modified
+db = GlobalData.DataBase;
+GlobalData.DataBase.ProtocolInfo(end).Comment = 'Other name';
+Check(bst_web_sync('IsDbChanged'), 'protocol renamed');
+GlobalData.DataBase.ProtocolInfo = GlobalData.DataBase.ProtocolInfo([]);
+Check(bst_web_sync('IsDbChanged'), 'last protocol detached');
+GlobalData.DataBase = db;
+Check(~bst_web_sync('IsDbChanged'), 'same protocols');
+
+% ===== REGISTRATION OF THE DESKTOP VERSION =====
+% The web version never changes this value: the one that the other window saved stays in the file
+other = load(DbFile);
+lock  = other.CloneLock;
+other.CloneLock = 'value of the other window';
+Write(DbFile, other);
+for i = 1:2
+    GlobalData.Processes.Pipelines(1).Processes = sprintf('save %d', i);
+    db_save(1);
+    saved = load(DbFile);
+    Check(isequal(saved.CloneLock, 'value of the other window'), sprintf('registration of the other window, save %d', i));
+end
+other = load(DbFile);
+other.CloneLock = lock;
+Write(DbFile, other);
+db_save(1);
 
 % ===== LAST SAVE BEFORE CLOSING =====
 GlobalData.DataBase.isProtocolModified(iProtocol) = 1;

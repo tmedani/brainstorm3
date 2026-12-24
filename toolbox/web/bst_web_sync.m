@@ -282,18 +282,27 @@ end
 
 
 %% ===== PREFERENCES CHANGED =====
-% Preferences, colormaps, montages, pipelines, searches: a change does not modify any protocol
+% Preferences, colormaps, montages, pipelines, searches, list of protocols: a change does not modify any protocol
 function isChanged = IsDbChanged() %#ok<DEFNU>
     global GlobalData;
     s = State();
     base = s('base');
     % Same as in db_save.m
     now = struct('Colormaps', {GlobalData.Colormaps}, 'ChannelMontages', {GlobalData.ChannelMontages}, 'Pipelines', {GlobalData.Processes.Pipelines}, ...
-        'Preferences', {GlobalData.Preferences}, 'Searches', {GlobalData.DataBase.Searches.All}, 'CloneLock', {GlobalData.Program.CloneLock});
+        'Preferences', {GlobalData.Preferences}, 'Searches', {GlobalData.DataBase.Searches.All});
     now.Preferences.TopoLayoutOptions.TimeWindow = [];
     isChanged = ~s('isDbSaved') || ~isstruct(base);
     for name = fieldnames(now)'
         isChanged = isChanged || ~isfield(base, name{1}) || ~isequaln(base.(name{1}), now.(name{1}));
+    end
+    % Protocols created, renamed or detached: the other values of ProtocolInfo change at each selection of a file
+    isChanged = isChanged || ~isfield(base, 'ProtocolsListInfo') || ~isequal(GetProtocols(base.ProtocolsListInfo), GetProtocols(GlobalData.DataBase.ProtocolInfo));
+end
+
+function list = GetProtocols(sInfo)
+    list = {};
+    if ~isempty(sInfo)
+        list = [{sInfo.Comment}, {sInfo.STUDIES}, {sInfo.SUBJECTS}];
     end
 end
 
@@ -436,6 +445,10 @@ function BstMat = Merge(BstMat) %#ok<DEFNU>
     files  = s('files');
     base   = s('base');
     DbFile = bst_get('BrainstormDbFile');
+    % Registration of the desktop version: never changed here, keep the last value of the file
+    if isstruct(base) && isfield(base, 'CloneLock')
+        BstMat.CloneLock = base.CloneLock;
+    end
     if isempty(base) || ~files.isKey(DbFile) || ~file_exist(DbFile) || isequal(files(DbFile), GetSignature(DbFile))
         return;
     end
