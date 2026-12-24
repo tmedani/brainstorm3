@@ -127,7 +127,8 @@ test('windows: all the buttons and fields can be reached', { timeout: 300000 }, 
     await command.clear();
     // The command waits until the window is closed
     await command.execute(`test_window('${name}')`);
-    await page.locator(WINDOW).last().waitFor({ timeout: 30000 }).catch(() => {});
+    // The first volume grid needs an interpolation: 37 s on a laptop
+    await page.locator(WINDOW).last().waitFor({ timeout: 100000 }).catch(() => {});
     if (await page.locator(WINDOW).count()) await check(WINDOW, name, SIZES.slice(1)).catch((e) => found.push(...(e.actual ?? [e.message])));
     else found.push(`${name}: no window. ${await command.messages()}`);
     await closeWindows();
@@ -146,7 +147,7 @@ test('windows: the button OK closes the window and gives the values', { timeout:
     await command.clear();
     await command.execute(`test_window('${name}')`);
     const box = page.locator(WINDOW).last();
-    if (!(await box.waitFor({ timeout: 45000 }).then(() => true, () => false))) {
+    if (!(await box.waitFor({ timeout: 100000 }).then(() => true, () => false))) {
       found.push(`${name}: no window. ${(await command.messages()).slice(0, 300)}`);
       if (await page.locator('.progress').count()) await command.matlab("bst_progress('stop')");
       continue;
@@ -238,8 +239,9 @@ test('explorer: MATLAB never replaces the selection of a newer click', { timeout
   await page.locator('.tree-row', { hasText: /^Sim$/ }).first().click();
   await ready();
   // Two files of the same type, the first one selected by MATLAB
-  await command.matlab("[tmp, iStudy] = bst_get('StudyWithCondition', 'Subject01/Sim'); sTest = bst_get('Study', iStudy); fileA = sTest.Data(1).FileName; fileB = sTest.Data(2).FileName; panel_protocols('SelectNode', [], fileB); fprintf('A=%s|B=%s|', sTest.Data(1).Comment, sTest.Data(2).Comment)");
-  const [, a, b] = /A=(.*?)\|B=(.*?)\|/.exec(await command.messages());
+  await command.matlab("[tmp, iStudy] = bst_get('StudyWithCondition', 'Subject01/Sim'); sTest = bst_get('Study', iStudy); fileA = sTest.Data(1).FileName; fileB = sTest.Data(2).FileName; panel_protocols('SelectNode', [], fileB); fprintf('A=%s|B=%s|', sprintf('%d ', sTest.Data(1).Comment), sprintf('%d ', sTest.Data(2).Comment))");
+  // Codes of the characters: on Windows, the messages of MATLAB do not have the accents
+  const [a, b] = /A=(.*?)\|B=(.*?)\|/.exec(await command.messages()).slice(1).map((codes) => String.fromCharCode(...codes.trim().split(/\s+/).map(Number)));
   await page.waitForFunction((name) => document.querySelector('.tree-row.is-selected')?.textContent === name, b);
   // MATLAB is working, and selects A at the end. The user selects B during this time
   await command.execute("pause(2); panel_protocols('SelectNode', [], fileA); disp('<selected>')");

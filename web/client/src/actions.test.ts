@@ -109,7 +109,7 @@ test('other page: the folder to show arrives with the event, even if the tree is
 
 describe('the user clicks on a file while MATLAB selects another one', () => {
   const files: TreeAnswer = { ...answer(1), ids: ['r', 'f', 'a', 'b'], parents: [-1, 0, 1, 1], types: ['studydbsubj', 'condition', 'data', 'data'], names: ['P', 'F', 'A', 'B'], files: ['', 'F', 'A', 'B'] };
-  const getClick = () => api.call.mock.calls.filter(([command]) => command === 'tree.click').at(-1)![1] as { id: string; time: number };
+  const getClick = () => api.call.mock.calls.filter(([command]) => command === 'tree.click').at(-1)![1] as { id: string; time: number; page: string };
   const open = async (reveal: Partial<TreeAnswer> = {}) => {
     const send = await startPage();
     send({ event: 'state', state: 'starting', reason: '', log: '' } as ServerEvent);
@@ -133,6 +133,19 @@ describe('the user clicks on a file while MATLAB selects another one', () => {
     send({ event: 'tree', revision: 3, reveal: 'a', clickTime: time });
     await refreshTree();
     expect(getState().selection).toEqual(['a', 'b']);
+  });
+
+  test('two pages: a click in the other page does not confirm the click of this one', async () => {
+    const send = await open();
+    selectNodes(['b']);
+    const { time, page } = getClick();
+    send({ event: 'tree', revision: 2, reveal: 'a', clickTime: { pOther: time + 1000 } });
+    await refreshTree();
+    expect(getState().selection).toEqual(['b']);
+    // MATLAB received this click, then selected another file
+    send({ event: 'tree', revision: 3, reveal: 'a', clickTime: { pOther: time + 1000, [page]: time } });
+    await refreshTree();
+    expect(getState().selection).toEqual(['a']);
   });
 
   test('the same with the answer of tree.get', async () => {

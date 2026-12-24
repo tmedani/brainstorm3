@@ -2,6 +2,31 @@
 
 "Tested" = a test was run. "Read" = checked only in the code. The commits are on the branch `web-gui`.
 
+## 2026-12-24: last Codex review, and first tests on Windows
+| What | State |
+|---|---|
+| **Delete could apply to the wrong protocol.** Two pages are open. One page opens another protocol: the other page kept its selected files. If the new protocol has a file with the same name, the key Delete could remove this one, after the usual question | Corrected (`actions.ts`), tested (`actions.test.ts`). The test failed before |
+| Two pages open: an action in one page could confirm an action that MATLAB did not receive yet from the other page. The text or the selection then went back | Corrected: one time for each page (`page_time.ts`). Tested (unit tests) |
+| **Work of another Brainstorm replaced.** A read-only protocol was changed here and in another Brainstorm, and MATLAB stopped without closing. If the preferences were saved after the change of the other Brainstorm, the next start did not see the conflict | Corrected: `brainstorm.mat` keeps the version of the file on which the changes are based (`bst_web_sync.m`). If this version is not known, the user is asked. Tested on Windows (`test_sync.m`). The test failed before |
+| A protocol renamed in another window got its old name again when this window saved the preferences | Corrected, tested (`test_sync.m`). The test failed before |
+| Long tables: a screen reader did not receive the correct number and position of the rows | Corrected, tested in 3 browsers. Not tested with a real screen reader |
+| Windows: folder with a name like `%TEMP%` | Refused with a clear message. Tested on Windows |
+
+Known limits:
+- A protocol that is **detached** in one window is listed again when another open window saves. No file is lost. Close the other windows first.
+- Installation in a folder shared by **several computers**: at the first start (or after an update), wait until the first computer has finished to build the page before you start on another one. The second computer waits only 20 minutes, then it can build the page at the same time in the same folder. If the page does not work after that, start again with only one computer.
+- Windows: in "Messages of MATLAB", accents and other special characters are not displayed correctly. MATLAB writes them in the old code page of the Windows console. The names in the explorer, in the figures and in the files are correct.
+- Conflict with the answer "Later", then MATLAB stops without closing: the list of files of this window is lost. The files stay on the disk: answer "Reload" at the next start. Names or other information changed only in this list can be lost.
+
+### Results
+- Without MATLAB: 102 tests of the page, 41 of the gateway, on Linux. All pass.
+- Linux, Chromium, Firefox and WebKit: `e2e.test.js` 22, `lists.test.js` 6, `layout.test.js` 13, `interface.test.js` 18. All pass, before the correction of the read-only protocols. The tests of the mouse and of the first start could not run on Linux with this code: MATLAB did not start anymore (error 5001 of the MathWorks licence service).
+- Windows 11, MATLAB R2024a, Node 26: page built, gateway 39 tests (2 are only for Unix). Google Chrome: lists 6, windows and panels 13, mouse 21, first start 1, complete use 19 of 20 (2 are only for Unix). Edge: `interface.test.js` 18. The test that fails: a menu must open in less than 0.5 s. It passed one time (0.38 s) and failed two times on this laptop.
+- Windows, commands of MATLAB (`tests/api`): 41 tests pass, 3 are skipped (only for Unix). The tests of the plugins did not run on Windows.
+- Windows: the database is displayed 40 to 47 s after the start. The first window "Volume source grid" needs 37 s, because Brainstorm computes an interpolation. The page displays the progress.
+- Some of these tests ran before the last corrections. After them, only the tests of the changed parts were repeated.
+- Not tested: macOS, the real Safari, other versions of MATLAB on Windows.
+
 ## 2026-12-24: corrections after the seventh Codex review
 Six reviews: page, figures, functions of MATLAB, gateway, corrections of Brainstorm, documents.
 
@@ -16,7 +41,7 @@ Six reviews: page, figures, functions of MATLAB, gateway, corrections of Brainst
 | Table: a value was lost if the row went out of the window before Enter | Corrected, tested in 3 browsers |
 | Window of the files: the key Enter opens a folder. The keys Page Up, Page Down, Home and End move in the list | Tested in 3 browsers (Enter). The other keys: only read |
 | Surface with edges and without faces: a click did not select it. Invisible edges are not selected | Corrected, tested (unit test) |
-| Two users of the same installation, first start at the same moment: both built the page in the same folder | Corrected (`build_page.js`), also for two computers with a shared folder. Tested with the file of another program (gateway) |
+| Two users of the same installation, first start at the same moment: both built the page in the same folder | Corrected (`build_page.js`), tested with the file of another program (gateway). Two computers with a shared folder: only during the first 20 minutes, see the limits above |
 | First start longer than 10 minutes (slow network): a second start did not wait anymore | Corrected: 3 hours, tested (gateway) |
 | Option `--home` with a folder relative to the current one: the gateway and MATLAB used two different folders | Corrected, tested (gateway) |
 | The packages of the page are a link to another folder: the update would delete the packages of the other folder | Corrected: refused with a message, tested (gateway) |
@@ -68,7 +93,7 @@ Six reviews: page, figures, functions of MATLAB, gateway, corrections of Brainst
 | A new link canceled the previous one | Tested (gateway) |
 | Two windows open: when one was closed, the warning for the other one disappeared (`is_started.txt`) | Tested with the real MATLAB (`test_open.m`) |
 | Another MATLAB with the number of a closed one: Brainstorm did not propose to reload the protocol | Tested with the real MATLAB |
-| Names of folders with `$` or quotes | Tested on Linux. On Windows, the character `%` is not protected |
+| Names of folders with `$` or quotes | Tested on Linux. On Windows, a name like `%TEMP%` was not protected: see the last review |
 | Time axis longer than 10000 s: labels divided by 10000. Data of `surf(axes, Z, C)` | Compared with MATLAB |
 | Files dragged from another page: wrong files could be moved, or added to Process1 | Tested (unit test) |
 | Windows out of the page when the web browser becomes smaller. Submenus that did not follow their menu. Test of the graphics card interrupted | Windows tested in 3 browsers, the others only read |
@@ -89,7 +114,7 @@ Not changed: figures are not moved with the keyboard; each page has its own plac
 - Tests without MATLAB: 95 of the page, 39 of the gateway. With the real MATLAB: 50 (R2024a). All passed.
 - Web browser, code of this round, in Chromium, Firefox and WebKit: `e2e.test.js` 22, `interface.test.js` 18, `layout.test.js` 12, `mouse.test.js` 21, `first_start.test.js` 1. All passed.
 - Chromium on our computer: with the graphics card, 1 test of the layout failed because Chromium stopped its 3D graphics. It passes with software drawing. In this case the page displays a message and tries again every 10 seconds. The 3D figure has no menu until then. With software drawing on a busy computer, 5 tests of the mouse reached their time limit. They pass with the graphics card.
-- Not tested: Windows, macOS, the real Safari, the official tutorial files (login).
+- Not tested in this round: Windows (tested later, see above), macOS, the real Safari, the official tutorial files (login).
 
 ### Differences with the desktop version, on purpose
 - Shift + drag in a 3D figure or a 2D map: follows the mouse exactly. The desktop version moves 0.3 mm for each pixel.
@@ -148,7 +173,7 @@ Not corrected, on purpose: a lock for two programs on the same database, and saf
 | Arrows with a color (optical flow) | Tested with the real MATLAB (`test_components.m`) |
 | New files are displayed during a long script | Tested (page and messages) |
 | A message is never sent in the middle of another one: MATLAB calls `drawnow` while it writes. Error of the previous correction, found by the tests | Tested with the real MATLAB |
-| Ctrl+C in the terminal stopped MATLAB immediately: the last changes were lost, and the next start was refused. MATLAB now has its own group of processes, and closes as with the button Quit | Tested with the real MATLAB on Linux (`closing.test.js`). Not tested on macOS and Windows |
+| Ctrl+C in the terminal stopped MATLAB immediately: the last changes were lost, and the next start was refused. MATLAB now has its own group of processes, and closes as with the button Quit | Tested with the real MATLAB on Linux (`closing.test.js`). Also tested on Windows on 2026-12-24. Not tested on macOS |
 | MATLAB interrupted in the middle of a message: the connection is closed, and the next messages are not blocked | Error tested (`test_components.m`), interruption only read |
 | Short commands: the explorer is sent only at the end. Before, a folder could close again after a change of view. Error of a previous correction, found by the tests | Tested (`test_components.m` and browsers) |
 | 3D figures: when the browser refuses a new 3D drawing after a crash of its graphics, the page said that there are no 3D graphics, and never tried again. Now it tries every 10 seconds | Tested (page, and Chromium with a crash made on purpose) |

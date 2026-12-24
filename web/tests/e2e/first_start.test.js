@@ -44,5 +44,8 @@ test('first start: cancel, start again, create the database folder', { timeout: 
   }
   // The folder is known at the next start
   await new Promise((resolve) => session.gateway.exitCode !== null ? resolve() : session.gateway.once('exit', resolve));
-  assert.ok(existsSync(path.join(home, '.brainstorm', 'brainstorm.mat')));
+  // On Windows, the gateway is stopped immediately: MATLAB finds it after one minute, then saves the database
+  const file = path.join(home, '.brainstorm', 'brainstorm.mat');
+  for (let i = 0; i < 120 && !existsSync(file); i++) await new Promise((resolve) => setTimeout(resolve, 1000));
+  assert.ok(existsSync(file));
 });

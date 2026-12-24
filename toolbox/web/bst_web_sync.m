@@ -318,10 +318,15 @@ function ReadRecovery() %#ok<DEFNU>
         return;
     end
     try
-        sMat = load(DbFile, 'ProtocolsListInfo', 'ProtocolsListSubjects', 'ProtocolsListStudies', 'isProtocolLoaded');
-        dbDate = GetSignature(DbFile);
+        sMat = load(DbFile);
         for i = find(sMat.isProtocolLoaded(:)')
-            recovery(sMat.ProtocolsListInfo(i).STUDIES) = {sMat.ProtocolsListSubjects(i), sMat.ProtocolsListStudies(i), dbDate(1)};
+            folder = sMat.ProtocolsListInfo(i).STUDIES;
+            % File on which this copy is based. Not known if the desktop version saved the preferences
+            sign = [];
+            if isfield(sMat, 'ProtocolsListFiles') && ismember(folder, sMat.ProtocolsListFiles(:,1))
+                sign = sMat.ProtocolsListFiles{strcmp(sMat.ProtocolsListFiles(:,1), folder), 2};
+            end
+            recovery(folder) = {sMat.ProtocolsListSubjects(i), sMat.ProtocolsListStudies(i), sign};
         end
     catch
         % File that does not exist yet, or from an old version: nothing to recover
@@ -351,9 +356,10 @@ function Recover() %#ok<DEFNU>
         end
         GlobalData.DataBase.isProtocolModified(i) = 1;
         content(fileName) = {};
-        % The file was written after this copy, by another user or another Brainstorm: the user chooses, see Solve()
+        % The file was written by another user or another Brainstorm: the user chooses, see Solve().
+        % The date of the preferences is not used: they are also saved after the change of the other Brainstorm
         sign = GetSignature(fileName);
-        if ~isempty(sign) && (sign(1) > copyMat{3})
+        if ~isempty(sign) && ~isequal(sign, copyMat{3})
             files(fileName) = [0, 0];
         end
     end
@@ -448,6 +454,14 @@ function BstMat = Merge(BstMat) %#ok<DEFNU>
     % Registration of the desktop version: never changed here, keep the last value of the file
     if isstruct(base) && isfield(base, 'CloneLock')
         BstMat.CloneLock = base.CloneLock;
+    end
+    % Protocols that stay in this file (read-only folder): version of protocol.mat on which they are based, see Recover()
+    BstMat.ProtocolsListFiles = cell(0, 2);
+    for i = find(BstMat.isProtocolLoaded(:)')
+        fileName = GetFile(i);
+        if files.isKey(fileName)
+            BstMat.ProtocolsListFiles(end+1, :) = {BstMat.ProtocolsListInfo(i).STUDIES, files(fileName)};
+        end
     end
     if isempty(base) || ~files.isKey(DbFile) || ~file_exist(DbFile) || isequal(files(DbFile), GetSignature(DbFile))
         return;

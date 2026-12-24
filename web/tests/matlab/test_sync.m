@@ -221,50 +221,84 @@ GlobalData.Processes.Pipelines(1).Processes = 'written after the exit';
 db_save(1);
 
 % ===== PROTOCOL THAT WAS READ-ONLY, NEXT START =====
-if isunix()
-    sStudies = GlobalData.DataBase.ProtocolStudies(iProtocol);
-    fileattrib(ProtocolFile, '-w');
-    GlobalData.DataBase.ProtocolStudies(iProtocol).AnalysisStudy.Name = 'Only in brainstorm.mat';
-    GlobalData.DataBase.isProtocolModified(iProtocol) = 1;
-    pause(1.1);
-    db_save(1);
-    fileattrib(ProtocolFile, '+w', 'u');
-    % Same as bst_startup.m: the copy is read, without modification
+sStudies = GlobalData.DataBase.ProtocolStudies(iProtocol);
+SetWritable(ProtocolFile, 0);
+GlobalData.DataBase.ProtocolStudies(iProtocol).AnalysisStudy.Name = 'Only in brainstorm.mat';
+GlobalData.DataBase.isProtocolModified(iProtocol) = 1;
+pause(1.1);
+db_save(1);
+SetWritable(ProtocolFile, 1);
+% Same as bst_startup.m: the copy is read, without modification
+bst_web_sync('ReadRecovery');
+GlobalData.DataBase.isProtocolModified(iProtocol) = 0;
+bst_web_sync('Update');
+bst_web_sync('Recover');
+Check(GlobalData.DataBase.isProtocolModified(iProtocol) && ~bst_web_sync('IsConflict', iProtocol), 'the copy must still be saved');
+db_save(1);
+sMat = load(ProtocolFile);
+Check(strcmp(sMat.ProtocolStudies.AnalysisStudy.Name, 'Only in brainstorm.mat'), 'the copy is saved in the folder of the protocol');
+% Only an option of the protocol changed
+old = GlobalData.DataBase.ProtocolInfo(iProtocol).UseDefaultChannel;
+SetWritable(ProtocolFile, 0);
+GlobalData.DataBase.ProtocolInfo(iProtocol).UseDefaultChannel = 2 - old;
+GlobalData.DataBase.isProtocolModified(iProtocol) = 1;
+db_save(1);
+SetWritable(ProtocolFile, 1);
+bst_web_sync('ReadRecovery');
+GlobalData.DataBase.isProtocolModified(iProtocol) = 0;
+bst_web_sync('Recover');
+Check(GlobalData.DataBase.isProtocolModified(iProtocol), 'the option of the protocol must still be saved');
+GlobalData.DataBase.ProtocolInfo(iProtocol).UseDefaultChannel = old;
+db_save(1);
+sMat = load(ProtocolFile);
+% The file was written later by somebody else: question
+db_save(1);
+SetWritable(ProtocolFile, 0);
+GlobalData.DataBase.ProtocolStudies(iProtocol).AnalysisStudy.Name = 'Old copy';
+db_save(1);
+SetWritable(ProtocolFile, 1);
+bst_web_sync('ReadRecovery');
+pause(1.1);
+save(ProtocolFile, '-struct', 'sMat');
+bst_web_sync('Recover');
+Check(bst_web_sync('IsConflict', iProtocol), 'newer file: the user decides');
+% The other Brainstorm saves the file BEFORE the last save of the preferences here, then this MATLAB stops without closing
+save(ProtocolFile, '-struct', 'sMat');
+GlobalData.DataBase.ProtocolStudies(iProtocol) = sStudies;
+bst_web_sync('Saved', iProtocol, sMat);
+SetWritable(ProtocolFile, 0);
+GlobalData.DataBase.ProtocolStudies(iProtocol).AnalysisStudy.Name = 'Old copy';
+GlobalData.DataBase.isProtocolModified(iProtocol) = 1;
+db_save(1);
+pause(1.1);
+SetWritable(ProtocolFile, 1);
+sMat.ProtocolStudies.AnalysisStudy.Name = 'Work of the other window';
+save(ProtocolFile, '-struct', 'sMat');
+SetWritable(ProtocolFile, 0);
+pause(1.1);
+GlobalData.Processes.Pipelines(1).Processes = 'saved after the other window';
+db_save(1);
+SetWritable(ProtocolFile, 1);
+% Second time: the desktop version saved the preferences, the version of the file is not known
+desktop = rmfield(load(DbFile), 'ProtocolsListFiles');
+for i = 1:2
+    if (i == 2)
+        Write(DbFile, desktop);
+    end
+    % Same as a new start: the file is read for the first time
     bst_web_sync('ReadRecovery');
+    GlobalData.DataBase.isProtocolLoaded(iProtocol) = 0;
+    bst_web_sync('Update');
+    GlobalData.DataBase.isProtocolLoaded(iProtocol) = 1;
     GlobalData.DataBase.isProtocolModified(iProtocol) = 0;
     bst_web_sync('Update');
     bst_web_sync('Recover');
-    Check(GlobalData.DataBase.isProtocolModified(iProtocol) && ~bst_web_sync('IsConflict', iProtocol), 'the copy must still be saved');
+    Check(bst_web_sync('IsConflict', iProtocol), sprintf('file saved by the other window before the last save of the preferences: the user decides (%d)', i));
     db_save(1);
-    sMat = load(ProtocolFile);
-    Check(strcmp(sMat.ProtocolStudies.AnalysisStudy.Name, 'Only in brainstorm.mat'), 'the copy is saved in the folder of the protocol');
-    % Only an option of the protocol changed
-    old = GlobalData.DataBase.ProtocolInfo(iProtocol).UseDefaultChannel;
-    fileattrib(ProtocolFile, '-w');
-    GlobalData.DataBase.ProtocolInfo(iProtocol).UseDefaultChannel = 2 - old;
-    GlobalData.DataBase.isProtocolModified(iProtocol) = 1;
-    db_save(1);
-    fileattrib(ProtocolFile, '+w', 'u');
-    bst_web_sync('ReadRecovery');
-    GlobalData.DataBase.isProtocolModified(iProtocol) = 0;
-    bst_web_sync('Recover');
-    Check(GlobalData.DataBase.isProtocolModified(iProtocol), 'the option of the protocol must still be saved');
-    GlobalData.DataBase.ProtocolInfo(iProtocol).UseDefaultChannel = old;
-    db_save(1);
-    sMat = load(ProtocolFile);
-    % The file was written later by somebody else: question
-    db_save(1);
-    fileattrib(ProtocolFile, '-w');
-    GlobalData.DataBase.ProtocolStudies(iProtocol).AnalysisStudy.Name = 'Old copy';
-    db_save(1);
-    fileattrib(ProtocolFile, '+w', 'u');
-    bst_web_sync('ReadRecovery');
-    pause(1.1);
-    save(ProtocolFile, '-struct', 'sMat');
-    bst_web_sync('Recover');
-    Check(bst_web_sync('IsConflict', iProtocol), 'newer file: the user decides');
-    GlobalData.DataBase.ProtocolStudies(iProtocol) = sStudies;
+    saved = load(ProtocolFile);
+    Check(strcmp(saved.ProtocolStudies.AnalysisStudy.Name, 'Work of the other window'), 'the work of the other window is not replaced');
 end
+GlobalData.DataBase.ProtocolStudies(iProtocol) = sStudies;
 disp('test_sync: OK');
 end
 
@@ -282,6 +316,16 @@ end
 function Write(DbFile, sMat)
     pause(1.1);
     save(DbFile, '-struct', 'sMat');
+end
+
+function SetWritable(fileName, isWritable)
+    if ~isWritable
+        fileattrib(fileName, '-w');
+    elseif ispc
+        fileattrib(fileName, '+w');
+    else
+        fileattrib(fileName, '+w', 'u');
+    end
 end
 
 function Check(isOk, name)

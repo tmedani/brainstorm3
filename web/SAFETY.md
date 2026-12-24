@@ -5,7 +5,7 @@ For users and developers without knowledge of computer safety. State: 2026-12-24
 ## In short
 - Brainstorm runs on **your computer**. The web browser is only its window. Your data are not sent to a web site by this interface.
 - Each start creates a new secret key. **A person who has the full address of the page can use your Brainstorm, and can run MATLAB code as you.** Treat this address like a password.
-- We tested 22 attacks on 2026-12-23, on one Linux computer, with the small program between the page and MATLAB. These 22 attacks were stopped. Other attacks were not tested, and nothing was tested on Windows or macOS.
+- We tested 22 attacks on 2026-12-23, on one Linux computer, with the small program between the page and MATLAB. These 22 attacks were stopped. Other attacks were not tested, and no attack was tested on Windows or macOS.
 - **Your data can be lost, as with every program. Keep a copy of your database on another disk.** Try this version first with a copy of your data.
 - This was checked by us and by AI reviewers, not by a safety company. Do not use it as a public web site or for many users.
 
@@ -22,7 +22,7 @@ For users and developers without knowledge of computer safety. State: 2026-12-24
 |---|---|---|
 | A person on the internet or on the network connects to Brainstorm | It listens only inside your computer (address 127.0.0.1) | Attack test |
 | A web site that you visit sends commands to Brainstorm in secret | Requests from other sites and with a false address are refused | Attack test |
-| Two users of the same installation start it for the first time at the same moment | Only one of them builds the page, the other one waits | Automatic test |
+| Two users of the same installation start it for the first time at the same moment | Only one of them builds the page, the other one waits. Two computers with the same shared folder: the second one waits only 20 minutes, so wait until the first one has finished before you start on the other one | Automatic test on one computer |
 | Someone without the key sends a command, reads a folder or the events | Refused | Attack test |
 | Another user of the same server connects | Linux: only the programs of the same user and of the administrator are accepted. This check does not work if the system hides its list of connections (`/proc`), and it is weaker in Linux inside Windows (WSL). In these cases, and on Windows and macOS, only the key protects | Attack test on Linux, IPv4 and IPv6 |
 | Another user sees the start link in the list of programs | The link works once, for 2 minutes. On Linux the user check refuses the others. **On Windows and macOS, another user who is faster than your browser could use it** (the page then says that the link was already used: quit and start again) | Attack test on Linux. Not tested on Windows and macOS |

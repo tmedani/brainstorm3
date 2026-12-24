@@ -182,7 +182,8 @@ Limits:
 - One user. It is not a web site for a laboratory.
 - The figures stay inside the page. For a second screen, open a second page: it shows the same figures. Each page keeps its own places until it is loaded again. There is no option "Two screens" or "Full screen": use the key F11.
 - Figures cannot be moved with the keyboard. With the keyboard, use the layouts Tiled or Full area.
-- Tested on Linux with Chrome (Chromium), Firefox and the engine of Safari. **Not tested on Windows, on macOS, and with the real Safari.**
+- Tested on Linux with Chrome (Chromium), Firefox and the engine of Safari, and on one Windows 11 computer with Chrome and Edge (MATLAB R2024a). **Not tested on macOS, and with the real Safari.**
+- On Windows, the folders of Brainstorm and of your user cannot have a name like `%TEMP%`: a message is displayed. In "Messages of MATLAB", accents are not displayed correctly.
 - Figures saved as `.fig` of MATLAB are not opened. Files `.mff` need Java. The export to Plotly is only in the desktop version.
 - "Generate script" writes a file: open it in the editor of MATLAB.
 - Two pages of different sizes on the same session: the figures have the size of the page in front.
