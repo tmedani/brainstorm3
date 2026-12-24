@@ -140,6 +140,10 @@ for iFile = 1:length(FileNames)
     [FileMat, matName] = in_bst(FileNames{iFile});
     % Get data matrix
     Values{iFile} = FileMat.(matName)(:);
+    if ~isreal(Values{iFile})
+        close(hFig);
+        error(['Cannot display the histogram of complex values: ' FileNames{iFile} 10 'Compute the magnitude or the power first.']);
+    end
     Comments{iFile} = FileMat.Comment;
     % Compute a first histogram
     [fncY, fncX] = hist(Values{iFile}, 100);
