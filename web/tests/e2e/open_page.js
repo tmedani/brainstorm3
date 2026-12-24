@@ -37,6 +37,9 @@ export async function openPage({ isLocal = true } = {}) {
   });
   console.log(`Browser: ${engine} ${browser.version()}`);
   const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
+  // Without a screen, WebKit does not always draw, and the default of this function waits for a drawing
+  const waitForFunction = page.waitForFunction.bind(page);
+  page.waitForFunction = (check, arg, options) => waitForFunction(check, arg, { polling: 100, ...options });
   const problems = [];
   page.on('pageerror', (err) => problems.push(err.stack));
   page.on('console', (message) => message.type() === 'error' && problems.push(message.text()));
