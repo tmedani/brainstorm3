@@ -38,7 +38,7 @@ if (nargin < 3) || isempty(timeout)
 end
 
 % FTP listing with Matlab >= 2021b
-if (bst_get('MatlabVersion') >= 911) && ~isempty(strfind(url, 'ftp://'))
+if isempty(outfile) && (bst_get('MatlabVersion') >= 911) && ~isempty(strfind(url, 'ftp://'))
     % Split URL in host/path
     urlSplit = str_split(url, '/');
     urlHost = urlSplit{2};
@@ -53,6 +53,56 @@ if (bst_get('MatlabVersion') >= 911) && ~isempty(strfind(url, 'ftp://'))
     urlList = dir(ftpobj, urlPath);
     str = sprintf('%s\n', urlList.name);
     close(ftpobj);
+    return;
+end
+
+% Save directly in a file: the contents must not be converted to text (binary files)
+if ~isempty(outfile)
+    % Write in a new folder first, to keep the existing file if the download fails or stops before the end
+    tmpDir = [outfile, '_download_', datestr(now, 'yyyymmddHHMMSSFFF')];
+    [isOk, msg] = mkdir(tmpDir);
+    if ~isOk
+        error(['Could not write file: ', outfile, 10, msg]);
+    end
+    isOk = 0;
+    if (bst_get('MatlabVersion') > 803)
+        try
+            options = weboptions;
+            options.Timeout = timeout;
+            % Websave may add an extension to the file name
+            tmpFile = websave(fullfile(tmpDir, 'websave.tmp'), url, options);
+            isOk = 1;
+        catch
+            % Try with the other function
+        end
+    end
+    if ~isOk
+        try
+            tmpFile = fullfile(tmpDir, 'urlwrite.tmp');
+            [tmpFile, isOk] = urlwrite(url, tmpFile, 'Timeout', timeout);
+        catch
+            isOk = 0;
+        end
+    end
+    % Check if something was read
+    if isOk
+        dirTmp = dir(tmpFile);
+        isOk = ~isempty(dirTmp) && (dirTmp(1).bytes > 0);
+    end
+    if ~isOk
+        rmdir(tmpDir, 's');
+        error(['No data could be read from: ' url]);
+    end
+    % Replace the output file
+    [isOk, msg] = movefile(tmpFile, outfile, 'f');
+    rmdir(tmpDir, 's');
+    if ~isOk
+        error(['Could not write file: ', outfile, 10, msg]);
+    end
+    % Return the contents of the file
+    if (nargout >= 1)
+        str = fileread(outfile);
+    end
     return;
 end
 
@@ -78,19 +128,3 @@ catch
     end
 end
 
-% Save file if requested
-if ~isempty(outfile)
-    % Check if something was read
-    if isempty(str)
-        error(['No data could be read from: ' url]);
-    end
-    % Open file
-    [fid, msg] = fopen(outfile, 'w+');
-    if fid < 0
-        error(['Could not open file: ', outfile, 10, msg]);
-    end
-    % Write URL contents to file
-    fwrite(fid, str);
-    % Close outputfile
-    fclose(fid);
-end
