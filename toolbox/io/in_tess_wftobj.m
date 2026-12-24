@@ -65,8 +65,14 @@ if bst_get('MatlabVersion') < 901
     end
     vertices   = elementData{1, 1}(:, 1:3); % Use only the first 3
     texture    = elementData{2};
-    faces      = elementData{1, 3}(:, [3,6,9]);
-    textureIdx = elementData{1, 3}(:, [2,5,8]);
+    % Faces without texture and normals: "f v1 v2 v3"
+    if (size(elementData{1, 3}, 2) == 3)
+        faces      = elementData{1, 3};
+        textureIdx = zeros(size(faces));
+    else
+        faces      = elementData{1, 3}(:, [3,6,9]);
+        textureIdx = elementData{1, 3}(:, [2,5,8]);
+    end
 else
     % MATLAB R2016b to R2018a had 'DelimitedTextImportOptions'
     if(bst_get('MatlabVersion') >= 901) && (bst_get('MatlabVersion') <= 904)
@@ -75,7 +81,7 @@ else
         opts = delimitedTextImportOptions('NumVariables', 10);
     end
 
-    opts.Delimiter     = {' ', '/'};
+    opts.Delimiter     = {' ', '/', '\t'};
     opts.VariableNames = {'type', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9'};
     opts.VariableTypes = {'categorical', 'double', 'double', 'double', 'double', 'double', 'double', 'double', 'double', 'double'}; 
     
@@ -97,6 +103,11 @@ else
     if isnan(obj.Vertices(:,1))
         obj.Vertices  = objtbl{objtbl.type=='v',  3:5};
     end        
+    % Faces without texture and normals: "f v1 v2 v3"
+    if ~isempty(obj.Faces) && all(all(isnan(obj.Faces(:,2:3))))
+        obj.Faces       = objtbl{objtbl.type=='f', 2:4};
+        obj.TextIndices = zeros(size(obj.Faces));
+    end
     vertices   = obj.Vertices;
     faces      = obj.Faces;
     texture    = obj.TextCoords;
@@ -140,7 +151,7 @@ if ~isempty(remove)
 end
 
 color = [];
-if hasimage
+if hasimage && ~isempty(texture)
     % If true then there is an image/texture with color information
     if texture_per_vert
         picture = imread(image);
