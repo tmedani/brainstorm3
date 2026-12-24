@@ -22,7 +22,7 @@
   "draw.get": "All the figures and the panels, for a new page",
   "layout.get": "Selected layout of the figures, and their positions {width, height}",
   "draw.event": "Mouse, keyboard, size or closing of a figure {id, type, ...}",
-  "panel.event": "Click or new value in a panel {id, type, value}",
+  "panel.event": "Click or new value in a panel {id, type, value, time}. time: see sendEvent() in components.ts",
   "panel.menu": "Items of a menu of a panel {id}",
   "panel.tabs": "Menu to add or remove the tabs of the tools"
 }

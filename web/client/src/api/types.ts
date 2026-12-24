@@ -125,6 +125,8 @@ export interface UiChanges {
   /** Windows that are visible, the last one is in front */
   windows?: List<number>;
   changed?: List<UiDescription>;
+  /** Last action of the user that MATLAB received before, see sendEvent() */
+  time?: number;
 }
 
 /** Control of Brainstorm, see bst_web_panel.m. The properties with their default value are not sent. */

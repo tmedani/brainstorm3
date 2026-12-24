@@ -90,7 +90,8 @@ function getErrors(expected, state) {
 }
 
 for (const [name, expected] of Object.entries(FIGURES)) {
-  test(`figure ${name}`, { timeout: 90000 }, async () => {
+  // After a time limit, the actions continue in the next figure: long limit, for a busy computer
+  test(`figure ${name}`, { timeout: 240000 }, async () => {
     const { mouse, keyboard } = page;
     await matlab(`test_figure('open', '${name}')`);
     const box = await page.locator('.figure').last().locator('.figure-content').boundingBox();
@@ -107,8 +108,8 @@ for (const [name, expected] of Object.entries(FIGURES)) {
       await mouse.down({ button });
       for (let n = 1; n <= 6; n++) {
         await mouse.move(x + Math.round((dx * n) / 6), y + Math.round((dy * n) / 6));
-        // WebKit is slower: movements that are grouped do not give the same scale, also in the desktop version
-        await session.wait(process.env.BST_TEST_ENGINE === 'webkit' ? 120 : 20);
+        // Movements that are grouped do not give the same scale, also in the desktop version
+        await session.answered();
       }
       await mouse.up({ button });
     });

@@ -56,6 +56,7 @@ function s = State()
         sState('Queue')          = cell(0, 3);
         sState('Focus')          = 0;
         sState('MouseIndex')     = -1;
+        sState('Time')           = 0;
     end
     s = sState;
 end
@@ -120,6 +121,8 @@ function s = Collect() %#ok<DEFNU>
     end
     if ~isempty(changed)
         s.changed = changed;
+        % The page keeps the newer values of the user
+        s.time = sState('Time');
     end
 end
 
@@ -564,8 +567,12 @@ end
 %    - p.url       : Address of the link
 %    - p.value     : New value of the control
 %    - p.isMoving  : The user did not release the mouse yet
+%    - p.time      : Time of the action in the page
 function Event(p) %#ok<DEFNU>
     s = State();
+    if isfield(p, 'time')
+        s('Time') = max(s('Time'), double(p.time));
+    end
     list = s('Components');
     if (p.id < 1) || (p.id > length(list)) || isempty(list{p.id}) || (list{p.id}.WebId ~= p.id)
         % The window was just closed
@@ -573,6 +580,8 @@ function Event(p) %#ok<DEFNU>
     end
     jComp = list{p.id};
     if ~jComp.Enabled && ~strcmp(p.type, 'close')
+        % The page shows the new value already
+        jComp.touch();
         return;
     end
     isMoving = isfield(p, 'isMoving') && p.isMoving;

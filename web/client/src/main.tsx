@@ -10,5 +10,9 @@ import { App } from './App';
 import { start } from './state/actions';
 import './state/theme';
 
+// WebKit: a message of MATLAB received just before a new text (paste, dictation, completion) was displayed between this text and
+// the function that reads it: the old text came back. With this listener, the message is displayed before the new text
+window.addEventListener('beforeinput', () => {}, true);
+
 createRoot(document.getElementById('root')!).render(<App />);
 void start();

@@ -323,7 +323,7 @@ test('actions of the user: one by one, only the last position of the mouse', asy
   }
   expect(api.call.mock.calls).toEqual([
     ['draw.event', { id: 5, type: 'down', x: 0 }], ['draw.event', { id: 5, type: 'move', x: 2 }], ['draw.event', { id: 5, type: 'wheel', count: 3 }],
-    ['panel.event', { id: 7, type: 'click' }], ['draw.event', { id: 5, type: 'move', x: 3 }],
+    ['panel.event', { id: 7, type: 'click', time: expect.any(Number) }], ['draw.event', { id: 5, type: 'move', x: 3 }],
   ]);
 });
 

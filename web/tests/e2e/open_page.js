@@ -60,6 +60,13 @@ export async function openPage({ isLocal = true } = {}) {
     waitName: (name, isThere = true) =>
       page.waitForFunction(([n, is]) => [...document.querySelectorAll('.tree-row')].some((r) => r.textContent.includes(n)) === is, [name, isThere], { timeout: 20000 }),
     /** MATLAB finished, and the page displays the result */
+    /** MATLAB answered to all the requests */
+    async answered() {
+      for (let n = 0; n < 3;) {
+        await wait(20);
+        n = pending > 0 ? 0 : n + 1;
+      }
+    },
     async ready() {
       for (let n = 0; n < 3;) {
         await wait(120);

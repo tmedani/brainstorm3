@@ -42,7 +42,7 @@ const isGray = (c: number[]) => Math.max(...c) - Math.min(...c) < 0.02;
  */
 function getColor(rgb: number[], theme: PlotTheme | null): string {
   if (!theme || !isGray(rgb)) return css(rgb);
-  return rgb[0]! < 0.35 ? theme.line : rgb[0]! < 0.66 ? theme.axis : theme.grid;
+  return rgb[0]! < 0.35 ? theme.line : rgb[0]! < 0.75 ? theme.axis : theme.grid;
 }
 
 export function getAxesView(graphics: Graphics, axes: GraphicObject, figureHeight: number, theme: PlotTheme | null): AxesView {

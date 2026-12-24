@@ -207,6 +207,32 @@ test('3D figure: keys of the standard views, zoom, mouse', async () => {
   await page.keyboard.press('Escape');
 });
 
+// Two errors: the state sent by MATLAB after an old click displayed the previous tab again, and in WebKit the old text came back
+test('a text written at the moment when MATLAB answers is not lost', async () => {
+  await page.getByTitle('Add or remove panels').first().click();
+  await page.locator('.menu-item', { hasText: 'Add: Command' }).click();
+  const area = page.locator('.tools textarea');
+  await area.waitFor();
+  const lost = [];
+  for (let n = 1; n <= 60; n++) {
+    // Two clicks before the first answer
+    await page.locator('.tools').first().evaluate((tools) => {
+      const tab = (name) => [...tools.querySelectorAll('[role=tab]')].find((t) => t.textContent === name);
+      tab('Record').click();
+      tab('Command').click();
+    });
+    const text = `disp(${n})`;
+    await area.fill(text);
+    await ready();
+    if ((await area.inputValue()) !== text) lost.push(n);
+  }
+  assert.deepEqual(lost, []);
+  await ready();
+  await page.locator('.tools').getByRole('button', { name: 'Close' }).click();
+  await area.waitFor({ state: 'detached' });
+  await ready();
+});
+
 test('time box and shortcuts of the recordings', async () => {
   const content = signals().locator('.figure-content');
   const press = async (key) => {
@@ -389,6 +415,10 @@ test('anatomy: MRI and surfaces', async () => {
   await waitFigures(2);
   await ready();
   assert.ok((await picture(map())).length > 5000, 'MRI');
+  // The icons are dark, and the panel of the MRI viewer is black
+  const colors = await map().locator('.figure-panel .ui-icon-button').evaluateAll((list) => list.map((e) => getComputedStyle(e).backgroundColor));
+  assert.ok(colors.length >= 3);
+  assert.deepEqual(colors.filter((color) => !/^rgb\((2\d\d)/.test(color)), [], 'Buttons of the MRI viewer');
   await page.getByTitle('Close all figures and clear memory').click();
   await waitFigures(0);
   await page.getByTitle('Functional data (sorted by subjects)').click();

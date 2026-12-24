@@ -796,6 +796,16 @@ a.button:hover {
   min-height: 0 !important;
 }
 
+/* Not enough height: the lists become smaller, four lines at least. Then the tab has a scroll bar */
+.tools :is(.ui-panel, .ui-border, .ui-area, .ui-slot, .ui-cell, .ui-split) {
+  min-height: auto;
+}
+
+.tools .ui-scroll {
+  contain: size;
+  contain-intrinsic-size: 90px;
+}
+
 .group {
   min-width: 0;
   margin: 0;
@@ -1610,6 +1620,21 @@ input[type='range']::-moz-range-thumb {
 
 .ui-icon-button {
   flex: 0 0 auto;
+}
+
+/* MRI viewer: the icons are dark, and the panel is black in both themes */
+.ui-icon-button.is-on-black,
+.ui-icon-button.is-on-black:hover:enabled {
+  border-color: #fff;
+  background: #dcdcdc;
+}
+
+.ui-icon-button.is-on-black:hover:enabled {
+  background: #fff;
+}
+
+html[data-theme='dark'] .is-on-black .icon.is-dark {
+  filter: none;
 }
 
 .ui-check {

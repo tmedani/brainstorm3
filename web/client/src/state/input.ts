@@ -37,6 +37,7 @@ export function sendInput(input: Input): void {
   }
   const queued: QueuedInput = { ...input, number: 0 };
   let isSent = false;
+  let isRefused = false;
   queue.push(queued);
   const request = callLater(input.command, () => {
     const i = queue.indexOf(queued);
@@ -48,16 +49,19 @@ export function sendInput(input: Input): void {
     return queued.params;
   });
   queued.number = getNumberOfCalls();
-  void run(request).then(() => {
+  void run(request.catch((err) => {
+    isRefused = true;
+    throw err;
+  })).then(() => {
     if (!isSent) return;
     if (sending === queued) sending = null;
-    onProcessed(queued);
+    onProcessed(queued, isRefused);
   });
 }
 
-let onProcessed: (input: Input) => void = () => {};
+let onProcessed: (input: Input, isRefused: boolean) => void = () => {};
 /** The drawings of an action can arrive before its answer. */
-export function whenProcessed(listener: (input: Input) => void): void {
+export function whenProcessed(listener: typeof onProcessed): void {
   onProcessed = listener;
 }
 

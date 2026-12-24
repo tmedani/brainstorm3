@@ -20,6 +20,11 @@
 | What | State |
 |---|---|
 | **Wrong file deleted.** After F3 (next file) or another command that selects a file, a late answer of MATLAB replaced a newer click of the user in the explorer. The key Delete then deleted the other file, after the usual question. All the versions before this one have this error | Found by the final tests, when the computer was busy. The new test fails in the old version and passes now (`actions.test.ts`, `layout.test.js`, R2024a and R2026b) |
+| **Old state displayed again.** After two quick actions in a panel, the answer of MATLAB to the first one displayed the old state: a tab went back, and a text typed at this moment was lost. Now each action has a time, and the page keeps each newer value of the user until MATLAB received it (`sendEvent()` in `components.ts`, `Event()` in `bst_web_panel.m`) | Tested in 3 browsers. The test failed before the correction |
+| **Typed text lost in WebKit (Safari).** A message of MATLAB at the moment when a text arrives in a field (paste, dictation, completion) put the old text back, without a message. "Execute" then ran the previous command | Tested in WebKit: 1 to 3 losses in each run before, 0 after. Not tested in the real Safari |
+| Gray lines (limits of the filter figure) were as light as the grid | Tested (unit test) |
+| **iEEG tab: the lists of the electrodes and of the contacts had no height**, and their box was drawn over the next one, in most sizes of the page. Now each list has four lines at least, and the tab has a scroll bar. My layout test did not see it: it read the menu of the tabs before the answer of MATLAB, and did not open this tab | Tested in 3 browsers (`layout.test.js`, corrected). The nine other tabs have the same heights as before |
+| MRI viewer: the buttons of the zoom and of the coordinates had a dark icon on black, without background | Tested (`interface.test.js`) |
 | Surface tab with many surfaces: some were hidden and could not be selected. All the panels, menus and windows were checked for the same problem | Tested in 3 browsers (`layout.test.js`) |
 | Figures: limits, marks, exponents, fonts, colors, frame, legend, bars, polar and tabs as in MATLAB | 54 types of figures compared with the desktop version, R2024a |
 | Mouse: direction of the rotation, zoom, click distance, selection rectangle, position | 21 types of figures with the values of the desktop version (`mouse.test.js`), 3 browsers |
@@ -49,6 +54,13 @@ Not changed: figures are not moved with the keyboard; each page has its own plac
 
 ### Results
 - 97 processes of the tutorials in both versions, R2024a: 94 give the same values, 2 differ by less than 0.1 mm (other formula in the server mode of the desktop version), 1 starts with random numbers (Infomax).
+- Exports and imports: 251 of 251 files are the same. FEM (small mesh): 30 of 30. Export and import of a protocol: 42 of 42.
+- Scripts of the tutorials: connectivity 39 files identical (2 Granger files are missing, their plugin could not be downloaded), simulations 45 files (largest difference 1.1e-15), introduction 229 files with another public recording.
+- Figures: 58 types compared with all their objects. 45 are identical, 13 have a small difference: number of marks (7), type of an object with the same look (4), rounding 1e-18 (1), width of an invisible box (1).
+- Tests without MATLAB: 95 of the page, 40 of the gateway. With the real MATLAB: 50 (R2024a). All pass.
+- Web browser, final code, in Chromium, Firefox and WebKit: `e2e.test.js` 22, `interface.test.js` 18, `layout.test.js` 12. All pass. `mouse.test.js` 21: all pass, before the last correction (iEEG tab, only in the style sheet of the panels).
+- Chromium on our computer: with software drawing and a load of 170, 5 tests of the mouse stopped at their time limit, and they pass with the graphics card. With the graphics card, 1 test of the layout failed because Chromium stopped its 3D graphics, and it passes with software drawing. In this case the page displays a message and tries again every 10 seconds. The 3D figure has no menu until then.
+- Not tested: Windows, macOS, the real Safari, the official tutorial files (login).
 
 ### Differences with the desktop version, on purpose
 - Shift + drag in a 3D figure or a 2D map: follows the mouse exactly. The desktop version moves 0.3 mm for each pixel.
@@ -117,7 +129,7 @@ Not corrected, on purpose: a lock for two programs on the same database, and saf
 - 50 tests with the real MATLAB (`tests/api`), and `test_sync.m`, `test_components.m`: all pass in R2024a and R2026b. R2025b was tested only with the code before the fourth review.
 - 97 tests without MATLAB: 65 of the page, 32 of the gateway. All pass.
 - 40 tests in a web browser: all pass in Firefox, WebKit, and Chromium with software drawing. Windows, macOS and the real Safari are not tested. Google Chrome was tested only with the code before the fourth review.
-- Seen one time in WebKit, not explained: a new name typed in the explorer was not saved. Not repeated in 1864 attempts.
+- Seen one time in WebKit, not explained: a new name typed in the explorer was not saved. Not repeated in 1864 attempts. The error of the typed text, corrected on 2026-12-24, is a possible cause (not proved).
 - Chromium of the tests with the NVIDIA card of our computer: its graphics part crashes about 121 seconds after its start, also when no figure was open during the first 85 seconds. Not seen with software drawing, in Firefox or in WebKit. The test that is running at this moment can fail: use the option BST_TEST_ARGS of `tests/e2e/open_page.js`.
 
 ## Commits of 2026-12-23

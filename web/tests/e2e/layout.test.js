@@ -92,6 +92,8 @@ test('surface tab: all the surfaces of a figure can be selected', { timeout: 100
 test('tabs: all the buttons and fields can be reached', { timeout: 200000 }, async () => {
   await command.matlab("test_figure('open', 'timefreq'); test_figure('open', 'sources')");
   await page.getByTitle('Add or remove panels').first().click();
+  // The menu comes from MATLAB
+  await page.locator('.menu-item', { hasText: 'Add: iEEG' }).waitFor();
   const names = (await page.locator('.menu-item').allInnerTexts()).map((t) => /^Add: (.*)/.exec(t.trim())?.[1]).filter(Boolean);
   await closeMenus();
   for (const name of names) {
@@ -99,15 +101,23 @@ test('tabs: all the buttons and fields can be reached', { timeout: 200000 }, asy
     await page.locator('.menu-item', { hasText: `Add: ${name}` }).click();
     await ready();
   }
-  for (const name of await page.locator('.tools').getByRole('tab').allInnerTexts()) {
+  const found = [];
+  const tabs = await page.locator('.tools').getByRole('tab').allInnerTexts();
+  assert.ok(tabs.length > 8, tabs.join());
+  for (const name of tabs) {
     await openTab(name.trim());
-    await check('.tools, .menubar, .explorer, .process-panel', name.trim());
+    await check('.tools, .menubar, .explorer, .process-panel', name.trim()).catch((e) => found.push(...e.actual));
+    // The messages of MATLAB are open: less place for the tab. A box smaller than its content is drawn over the next one
+    found.push(...await page.evaluate((tab) => [...document.querySelectorAll('.tools .ui-group')].flatMap((group) => [...group.querySelectorAll('input, button, select, .ui-river, .ui-scroll')]
+      .filter((e) => e.checkVisibility() && !e.parentElement.closest('.ui-scroll') && e.getBoundingClientRect().bottom > group.getBoundingClientRect().bottom + 2)
+      .map((e) => `${tab}: ${e.className || e.tagName} below the box "${group.querySelector('legend')?.textContent}"`)), name.trim()));
   }
   for (const name of names) {
     await page.getByTitle('Add or remove panels').first().click();
     await page.locator('.menu-item', { hasText: `Close: ${name}` }).click();
     await ready();
   }
+  assert.deepEqual([...new Set(found)], []);
 });
 
 test('windows: all the buttons and fields can be reached', { timeout: 300000 }, async () => {

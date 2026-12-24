@@ -8,7 +8,7 @@ import type { MatlabArray } from './api/decode';
 import type { AxesInfo, Camera, DrawMessage } from './api/types';
 import { getProjection, panCamera, project, rollCamera, rotateCamera, zoomCamera } from './graphics/camera';
 import { getColorIndex, toRgba } from './graphics/colors';
-import { drawAxesBackground, getAxesView, getPatchAlpha, scanTriangle, type Context } from './graphics/canvas2d';
+import { drawAxesBackground, drawObject, getAxesView, getPatchAlpha, scanTriangle, type Context } from './graphics/canvas2d';
 import { getMesh } from './graphics/geometry';
 import { ClickCounter, getMatlabKey } from './graphics/keys';
 import { getBox, getScale } from './graphics/layout';
@@ -179,6 +179,20 @@ describe('drawing', () => {
     expect(draw([1, 1, 1])).toBe('fillStyle=page');
     expect(draw([0.8, 0.8, 0.8])).toBe('fillStyle=page');
     expect(draw([0.9, 0.9, 0.9])).toBe('fillStyle=empty');
+  });
+  test('a gray line is darker than the grid', () => {
+    const theme = { background: 'page', empty: 'empty', axis: 'axis', text: 'text', grid: 'grid', line: 'line' };
+    const draw = (gray: number) => {
+      const { calls, ctx } = record();
+      const row = (...values: number[]): MatlabArray => ({ rows: 1, columns: values.length, pages: 1, values: new Float64Array(values) });
+      const graphics = make({ color: [gray, gray, gray], xdata: row(0, 1), ydata: row(0, 1) });
+      drawObject(ctx, getAxesView(graphics, graphics.get(2)!, 300, theme), graphics.get(3)!);
+      return calls.find((c) => c.startsWith('strokeStyle='));
+    };
+    expect(draw(0)).toBe('strokeStyle=line');
+    // Limits of 99% of the energy in the figure of a filter
+    expect(draw(0.7)).toBe('strokeStyle=axis');
+    expect(draw(0.8)).toBe('strokeStyle=grid');
   });
 });
 

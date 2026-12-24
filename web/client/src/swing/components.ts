@@ -19,6 +19,8 @@ class Components {
   private readonly list = new Map<number, Component>();
   private readonly listeners = new Map<number, Set<() => void>>();
   private readonly parents = new Map<number, number>();
+  /** New values of the user, with the time of their action: MATLAB can still send an older state */
+  private readonly edits = new Map<number, Map<string, { value: unknown; time: number }>>();
 
   get(id: number): Component | undefined {
     return this.list.get(id);
@@ -27,14 +29,16 @@ class Components {
   clear(): void {
     this.list.clear();
     this.parents.clear();
+    this.edits.clear();
     for (const id of this.listeners.keys()) this.notify(id);
   }
 
   apply(changes: UiChanges): void {
-    for (const description of toList(changes.changed)) this.add(description, false);
+    for (const description of toList(changes.changed)) this.add(description, false, changes.time ?? Infinity);
   }
 
-  private add(description: UiDescription, isChild: boolean): void {
+  /** time: last action that MATLAB received before */
+  private add(description: UiDescription, isChild: boolean, time: number): void {
     const old = this.list.get(description.id);
     const { children, menuBar, ...rest } = description;
     const component: Component = { ...rest, children: old?.children ?? [] };
@@ -45,17 +49,39 @@ class Components {
     // Only the parent knows the position
     if (!isChild && old?.position !== undefined) component.position = old.position;
     if (menuBar) component.menuBar = menuBar.id;
+    const edits = this.edits.get(description.id);
+    edits?.forEach((edit, name) => {
+      if (edit.time > time) Object.assign(component, { [name]: edit.value });
+      else edits.delete(name);
+    });
     this.list.set(description.id, component);
-    for (const child of toList(children)) this.add(child, true);
-    if (menuBar) this.add(menuBar, true);
+    for (const child of toList(children)) this.add(child, true, time);
+    if (menuBar) this.add(menuBar, true, time);
     this.notify(description.id);
     // The parent hides the place of the children that are not displayed
     const parent = this.parents.get(description.id);
-    if (!isChild && parent !== undefined && old?.visible !== component.visible) this.change(parent, {});
+    if (!isChild && parent !== undefined && old?.visible !== component.visible) this.update(parent, {});
   }
 
-  /** The page shows the new value before the answer of MATLAB. MATLAB sends its own value if it is different. */
+  /** The page shows the new value before the answer of MATLAB. MATLAB sends its own value if it is different. Next: sendEvent() */
   change(id: number, values: Partial<Component>): void {
+    let edits = this.edits.get(id);
+    if (!edits) this.edits.set(id, (edits = new Map()));
+    for (const [name, value] of Object.entries(values)) edits.set(name, { value, time: Infinity });
+    this.update(id, values);
+  }
+
+  /** The new values of this control are sent. */
+  setTime(id: number, time: number): void {
+    this.edits.get(id)?.forEach((edit) => (edit.time = Math.min(edit.time, time)));
+  }
+
+  /** MATLAB did not accept the action. */
+  forget(id: number): void {
+    this.edits.delete(id);
+  }
+
+  private update(id: number, values: Partial<Component>): void {
     const old = this.list.get(id);
     if (!old) return;
     this.list.set(id, { ...old, ...values });
@@ -81,9 +107,14 @@ export const components = new Components();
 
 export const useComponent = (id: number): Component | undefined => useSyncExternalStore((listener) => components.listen(id, listener), () => components.get(id));
 
+/** Last action, in milliseconds. MATLAB sends it with the state of the panels */
+let lastTime = 0;
+
 /** Action of the user, see the function Event in bst_web_panel.m */
 export function sendEvent(id: number, type: string, params: Record<string, unknown> = {}, key?: string): void {
-  sendInput({ command: 'panel.event', params: { id, type, ...params }, key: key && `${key}-${id}` });
+  lastTime = Math.max(Date.now(), lastTime + 1);
+  components.setTime(id, lastTime);
+  sendInput({ command: 'panel.event', params: { id, type, ...params, time: lastTime }, key: key && `${key}-${id}` });
 }
 
 /** Modifiers of Java */

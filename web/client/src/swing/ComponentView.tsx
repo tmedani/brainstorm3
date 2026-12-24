@@ -141,12 +141,13 @@ function LabelView({ id, c }: ViewProps) {
 function ButtonView({ id, c }: ViewProps) {
   const colors = useColors(c);
   const isToggle = c.kind === 'JToggleButton';
+  const isOnBlack = useContext(DarkContext);
   const hasImage = c.icon !== undefined && hasIcon(c.icon);
   const isIcon = hasImage && !c.text;
   const isMenu = c.icon === 'iconMenu';
   return (
     <button
-      type="button" className={isIcon ? 'tool-button ui-icon-button' : `button ui-button${isMenu ? ' is-menu' : ''}${/^[<>]+$/.test(c.text ?? '') ? ' is-arrow' : ''}`} data-ui={id} disabled={c.enabled === false} title={getTitle(c)}
+      type="button" className={isIcon ? `tool-button ui-icon-button${isOnBlack ? ' is-on-black' : ''}` : `button ui-button${isMenu ? ' is-menu' : ''}${/^[<>]+$/.test(c.text ?? '') ? ' is-arrow' : ''}`} data-ui={id} disabled={c.enabled === false} title={getTitle(c)}
       aria-pressed={isToggle ? (c.selected ?? false) : undefined} aria-label={isIcon ? getTitle(c)?.split('\n')[0] : undefined}
       style={{ ...(isIcon ? {} : getSize(c)), ...colors, fontWeight: c.bold ? 600 : undefined }}
       onClick={() => {
