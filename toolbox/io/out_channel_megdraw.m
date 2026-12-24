@@ -28,10 +28,6 @@ function out_channel_megdraw( BstFile, OutputFile )
 % Authors: Elizabeth Bock, 2012
 
 ChannelMat = in_bst_channel(BstFile);
-fid = fopen(OutputFile, 'w');
-if (fid < 0)
-    error('Cannot open file');
-end
 iEEG = find(~cellfun(@isempty,regexp([ChannelMat.HeadPoints.Type], 'EEG')));
 iHeadshape = find(~cellfun(@isempty,regexp([ChannelMat.HeadPoints.Type], 'EXTRA')));
 iCardinal = find(~cellfun(@isempty,regexp([ChannelMat.HeadPoints.Type], 'CARDINAL')));
@@ -41,7 +37,11 @@ iCardinal = find(~cellfun(@isempty,regexp([ChannelMat.HeadPoints.Type], 'CARDINA
 % one if two are not available
 maxCardinal = 2;
 nCardinal = length(iCardinal);
-if nCardinal < 2
+if (nCardinal < 3)
+    error('The megDraw format requires the three fiducials (NAS, LPA, RPA) in the digitized head points.');
+elseif (mod(nCardinal, 3) ~= 0)
+    error('The megDraw format requires complete collections of the three fiducials (NAS, LPA, RPA) in the digitized head points.');
+elseif (nCardinal < 6)
     % tell the user
     isOk = java_dialog('confirm', ['Warning: The fiducials were only collected once for this session.' 10 10 ... 
                            'The megDraw format requires two collections of fiducials at the beginning ' 10 ...
@@ -52,6 +52,11 @@ if nCardinal < 2
         return
     end
     maxCardinal = 1;
+end
+% Open file
+fid = fopen(OutputFile, 'w');
+if (fid < 0)
+    error('Cannot open file');
 end
 for i = 1:maxCardinal
     iPoint = (i*3)-2;
