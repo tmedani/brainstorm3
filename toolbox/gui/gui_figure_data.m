@@ -78,11 +78,17 @@ if strcmpi(GlobalData.DataSet(iDS).Figure(iFig).Id.Type, 'DataTimeSeries')
     if isfield(Handles(1), 'LinesLabels') && (length(Handles(1).LinesLabels) == length(Handles(1).hLines))
         AllNames = strrep({GlobalData.DataSet(iDS).Channel.Name}, ' ', '');
         iLineChannel = zeros(1, length(Handles(1).LinesLabels));
+        TsInfo = getappdata(hFig, 'TsInfo');
         for i = 1:length(iLineChannel)
             iTmp = find(strcmpi(strrep(Handles(1).LinesLabels{i}, ' ', ''), AllNames));
             % Names that are different only by the case
             if (length(iTmp) > 1)
-                iTmp = find(strcmp(strrep(Handles(1).LinesLabels{i}, ' ', ''), AllNames));
+                % With a montage, the display uses the first channel with this name (panel_montage.m)
+                if ~isempty(TsInfo) && ~isempty(TsInfo.MontageName)
+                    iTmp = iTmp(1);
+                else
+                    iTmp = find(strcmp(strrep(Handles(1).LinesLabels{i}, ' ', ''), AllNames));
+                end
             end
             if (length(iTmp) == 1)
                 iLineChannel(i) = iTmp;

@@ -342,6 +342,7 @@ function iRows = GetExportedChannels(iDS, iFig, iLines)
     sFig = GlobalData.DataSet(iDS).Figure(iFig);
     AllNames = strrep({GlobalData.DataSet(iDS).Channel.Name}, ' ', '');
     LinesLabels = strrep(sFig.Handles(1).LinesLabels(:)', ' ', '');
+    TsInfo = getappdata(sFig.hFigure, 'TsInfo');
     % No names available for all the signals: the lines are the channels of the figure
     if (length(LinesLabels) ~= length(sFig.Handles(1).hLines))
         iRows = sFig.SelectedChannels(iLines);
@@ -353,7 +354,12 @@ function iRows = GetExportedChannels(iDS, iFig, iLines)
         % Same comparison as in panel_montage.m
         iChan = find(strcmpi(LinesLabels{iLines(i)}, AllNames));
         if (length(iChan) > 1)
-            iChan = find(strcmp(LinesLabels{iLines(i)}, AllNames));
+            % With a montage, the display uses the first channel with this name, not case-sensitive
+            if ~isempty(TsInfo) && ~isempty(TsInfo.MontageName)
+                iChan = iChan(1);
+            else
+                iChan = find(strcmp(LinesLabels{iLines(i)}, AllNames));
+            end
         end
         % Several channels with the same name: use the channels of the figure
         if (length(iChan) > 1)
