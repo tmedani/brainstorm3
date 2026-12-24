@@ -50,6 +50,9 @@ sFileOut.comment   = fBase;
 % Get channel positions
 nChannels = length(ChannelMat.Channel);
 allLoc = cellfun(@(c)mean(c,2), {ChannelMat.Channel.Loc}, 'UniformOutput', 0);
+% Channels without position
+iNoLoc = cellfun(@(c)(numel(c) ~= 3), allLoc);
+allLoc(iNoLoc) = {zeros(3,1)};
 
 % Create a new header structure
 header = struct();
