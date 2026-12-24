@@ -104,11 +104,7 @@ end
 
 
 % SAVE .mat file
-try
-    bst_save(MriFile, MRI, Version);
-catch
-
-end
+bst_save(MriFile, MRI, Version);
 end
 
 
