@@ -26,7 +26,7 @@ properties
     Values   = {};          % Text or org.brainstorm.list.BstListItem
     iCurrent = -1;
     Editable = false;
-    Edited   = [];          % Text written by the user
+    Edited   = [];          % Text written by the user, [] if it is an element of the list
     Renderer = [];
 end
 methods
@@ -91,7 +91,7 @@ methods
     end
     function i = getSelectedIndex(this)
         i = this.iCurrent;
-        if ~isempty(this.Edited)
+        if ischar(this.Edited)
             i = -1;
         end
     end
@@ -100,7 +100,7 @@ methods
         if (i >= length(this.Values))
             error('BstWeb:InvalidIndex', 'setSelectedIndex: %d out of bounds', i);
         end
-        isChanged = (i ~= this.iCurrent) || ~isempty(this.Edited);
+        isChanged = (i ~= this.iCurrent) || ischar(this.Edited);
         this.iCurrent = i;
         this.Edited   = [];
         if isChanged
@@ -110,7 +110,7 @@ methods
         this.fire('ActionPerformedCallback');
     end
     function item = getSelectedItem(this)
-        if ~isempty(this.Edited)
+        if ischar(this.Edited)
             item = this.Edited;
         elseif (this.iCurrent < 0)
             item = [];
@@ -130,8 +130,15 @@ methods
         if ~isempty(i)
             this.setSelectedIndex(i - 1);
         elseif this.Editable
-            this.Edited = char(item);
-            this.touch();
+            % Text that is not in the list: the panel receives it as any other element
+            item = char(item);
+            isChanged = ~ischar(this.Edited) || ~strcmp(this.Edited, item);
+            this.Edited = item;
+            if isChanged
+                this.touch();
+                this.fire('ItemStateChangedCallback');
+            end
+            this.fire('ActionPerformedCallback');
         end
     end
     function setEditable(this, value)

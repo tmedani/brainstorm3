@@ -61,6 +61,9 @@ methods
             items = {items};
         end
         for i = 1:length(items)
+            if isa(items{i}, 'java.lang.String')
+                items{i} = char(items{i});
+            end
             if ischar(items{i})
                 gui_component('label', jPanel, 'br', items{i});
             else

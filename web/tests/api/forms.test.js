@@ -165,6 +165,16 @@ test('new subject, and process without files', async () => {
   assert.ok(tree.types.includes('matrix'), tree.names.join());
 });
 
+test('new name written in a list: the process receives it', async () => {
+  await session.call('tree.mode', { mode: 'StudiesSubj' });
+  await session.openPipeline([], 'Simulate', 'Simulate generic signals');
+  const subject = session.getControl('window', (c) => c.kind === 'JComboBox' && c.editable && toList(c.values).some((v) => v.text === 'S1'));
+  await session.use('window', (c) => c.id === subject.id, 'change', { value: 'WrittenName' });
+  assert.equal(messages(await save('Run')), '');
+  const tree = await session.readTree();
+  assert.ok(tree.names.includes('WrittenName'), tree.names.join());
+});
+
 test('protocol changed in another page: nothing is done in the new protocol', async () => {
   const find = (tree, type) => tree.ids[tree.types.indexOf(type)];
   const old = await session.readTree();

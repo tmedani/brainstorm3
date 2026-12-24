@@ -223,7 +223,7 @@ function s = Convert(jComp, isChildren, isCopy)
             s.values   = cellfun(@GetItem, jComp.Values, 'UniformOutput', 0);
             s.index    = jComp.iCurrent;
             s.editable = jComp.Editable;
-            if ~isempty(jComp.Edited)
+            if ischar(jComp.Edited)
                 s.edited = char(jComp.Edited);
             end
         case {'JList', 'BstClusterList'}

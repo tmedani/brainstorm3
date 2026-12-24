@@ -40,6 +40,34 @@ Check(strcmp(jList.getSelectedValue(), 'd'), 'element added before the selection
 model.removeAllElements();
 Check(jList.isSelectionEmpty() && (jList.getSelectedIndex() == -1), 'empty list');
 
+% ===== LIST WITH A TEXT WRITTEN BY THE USER: same events as in Java =====
+jCombo = javax.swing.JComboBox({'S1', 'S2'});
+jCombo.setEditable(true);
+nState = 0;
+value  = '';
+java_setcb(jCombo, 'ActionPerformedCallback', @(h,ev)SetValue(char(ev.getSource().getSelectedItem())), 'ItemStateChangedCallback', @(h,ev)CountState());
+Select('New name');
+Check(strcmp(value, 'New name') && (nState == 1) && (jCombo.getSelectedIndex() == -1), 'text that is not in the list');
+Select('New name');
+Check(nState == 1, 'the same text again');
+Select('S2');
+Check(strcmp(value, 'S2') && (nState == 2) && (jCombo.getSelectedIndex() == 1), 'text of the list');
+Select('');
+Check(isempty(value) && (nState == 3) && (jCombo.getSelectedIndex() == -1) && isempty(jCombo.getSelectedItem()), 'empty text');
+jCombo.setEditable(false);
+Select('S1');
+Select('Other');
+Check(strcmp(value, 'S1'), 'list that is not editable');
+
+% ===== QUESTION WITH TEXT AND CONTROLS: gui_select_condition.m =====
+message = javaArray('java.lang.Object', 2);
+message(1) = java.lang.String('Select a condition');
+message(2) = jCombo;
+jOption = javax.swing.JOptionPane(message);
+jDialog = jOption.createDialog([], 'Title');
+Check(isa(jDialog, 'javax.swing.JDialog'), 'question with text and controls');
+jDialog.dispose();
+
 % ===== BUTTONS: CLICK FROM THE CODE =====
 jCheck = javax.swing.JCheckBox('Option');
 jCheck.doClick();
@@ -549,6 +577,18 @@ gui_zoom(hFig, 'horizontal', 2);
 Check(isequal([get(hAxes, 'XLim'), get(hAxes, 'YLim')], [3 8 3 8]), 'horizontal zoom, square pixels');
 close(hFig);
 disp('test_components: OK');
+
+    % The callbacks wait in a list: they run at the end of the action of the user
+    function Select(str)
+        jCombo.setSelectedItem(str);
+        bst_web_panel('RunQueue');
+    end
+    function SetValue(str)
+        value = str;
+    end
+    function CountState()
+        nState = nState + 1;
+    end
 end
 
 
