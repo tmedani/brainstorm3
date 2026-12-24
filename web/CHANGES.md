@@ -2,6 +2,13 @@
 
 "Tested" = a test was run. "Read" = checked only in the code. The commits are on the branch `web-gui`.
 
+## 2026-12-24: developer manual, and the button OK
+| What | State |
+|---|---|
+| **The button OK did nothing in 25 windows of options**, for example "Compute head model", "Compute sources", "BEM surfaces", "Import". The page displayed "This window is not available in the browser yet", and the window stayed open. Cause: `gui_release_dialog.m` calls the Java function `isModal`, and the virtual window did not have it. All the versions before this one have this error. My tests only opened these windows and closed them with Cancel | Corrected (`JDialog.m`). New test: OK in 23 windows, and the values that they return (`layout.test.js`). The windows are tested in Chromium, Firefox or WebKit, with R2024a or R2026b, not each one in all of them. The test failed before the correction |
+| New test without MATLAB: all the Java functions used by Brainstorm exist in the virtual classes. It takes one second, and finds this type of error after each update of Brainstorm | `tests/code/java_functions.test.js` |
+| [Developer manual](DEVELOP.md): nine lessons with complete code, in `examples` | `tests/lessons.js` applies the code of the manual to a copy of Brainstorm and uses it: 11 tests, 3 browsers. The example tab, window and figure were also created with the real Java, R2024a |
+
 ## 2026-12-24: second round, everything compared with the desktop version
 ### New
 | What | State |
@@ -57,7 +64,7 @@ Not changed: figures are not moved with the keyboard; each page has its own plac
 - Exports and imports: 251 of 251 files are the same. FEM (small mesh): 30 of 30. Export and import of a protocol: 42 of 42.
 - Scripts of the tutorials: connectivity 39 files identical (2 Granger files are missing, their plugin could not be downloaded), simulations 45 files (largest difference 1.1e-15), introduction 229 files with another public recording.
 - Figures: 58 types compared with all their objects. 45 are identical, 13 have a small difference: number of marks (7), type of an object with the same look (4), rounding 1e-18 (1), width of an invisible box (1).
-- Tests without MATLAB: 95 of the page, 40 of the gateway. With the real MATLAB: 50 (R2024a). All pass.
+- Tests without MATLAB: 95 of the page, 39 of the gateway. With the real MATLAB: 50 (R2024a). All pass.
 - Web browser, final code, in Chromium, Firefox and WebKit: `e2e.test.js` 22, `interface.test.js` 18, `layout.test.js` 12, `mouse.test.js` 21, `first_start.test.js` 1. All pass.
 - Chromium on our computer: with the graphics card, 1 test of the layout failed because Chromium stopped its 3D graphics. It passes with software drawing. In this case the page displays a message and tries again every 10 seconds. The 3D figure has no menu until then. With software drawing on a busy computer, 5 tests of the mouse reached their time limit. They pass with the graphics card.
 - Not tested: Windows, macOS, the real Safari, the official tutorial files (login).

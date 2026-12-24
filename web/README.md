@@ -5,6 +5,8 @@ files are the same as in the desktop version. This version does not use Java.
 
 **For users: read the [user guide](GUIDE.md)**: start, settings, 3D graphics, messages of MATLAB, limits, problems, questions. This file is for developers.
 
+**To change the interface: read the [developer manual](DEVELOP.md)**: nine lessons, from a button in a panel to a new type of control.
+
     page (React, three.js)  <->  gateway (Node.js)  <->  MATLAB without Java and without windows
 
 - `client`: the page
@@ -13,6 +15,7 @@ files are the same as in the desktop version. This version does not use Java.
 - `nojava`: replaces the Java classes and some functions. The panels of Brainstorm run on these virtual controls.
 - `graphics`: replaces the graphics functions of MATLAB. The figures of Brainstorm run on these virtual figures.
   `nojava` and `graphics` are in the MATLAB path only for this interface.
+- `examples`: files of the lessons of the developer manual. They are not in the MATLAB path.
 - `tests`: tests with the real MATLAB
 - `../toolbox/web`: the MATLAB side
 
@@ -115,6 +118,8 @@ BST_TEST_HOME=/tmp/bst_test node --test web/tests/api/api.test.js
 | `tests/api/sync.test.js` | The same database in two Brainstorm |
 | `tests/api/closing.test.js` | Connection that breaks, files that cannot be written: nothing is lost without a message |
 | `tests/api/connection.test.js` | Messages of MATLAB, connection that breaks in the middle of a message |
+| `tests/code/java_functions.test.js` | Without MATLAB: all the Java functions used by Brainstorm exist in `nojava` |
+| `tests/lessons.js` | The code of the [developer manual](DEVELOP.md), in a temporary copy of Brainstorm |
 | `tests/e2e/e2e.test.js` | The page: explorer, figures, links, two pages |
 | `tests/e2e/interface.test.js` | The page: buttons, icons, colors, shortcuts, help, surface options |
 | `tests/e2e/first_start.test.js` | The page: first start of a new user, database folder |
