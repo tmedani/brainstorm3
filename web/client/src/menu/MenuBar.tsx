@@ -8,7 +8,7 @@ import type { MenuItem } from '../api/types';
 import { editPreferences } from '../state/actions';
 import { call } from '../api/connection';
 import { run } from '../state/messages';
-import { getState, setState, useStore } from '../state/store';
+import { setState, useStore } from '../state/store';
 import { toggleTheme, useTheme } from '../state/theme';
 import { Icon } from '../text/Icon';
 import { loadMainMenu } from './main_menu';
@@ -36,18 +36,7 @@ export function MenuBar() {
 
   const showLayout = () => {
     const box = bar.current!.querySelector('.is-layout')!.getBoundingClientRect();
-    const { active, maximized } = getState();
-    const isFull = maximized !== null;
-    setOpen(open?.index === -1 ? null : {
-      index: -1,
-      place: { x: box.left, y: box.bottom + 2 },
-      items: Promise.resolve<MenuItem[]>([
-        { kind: 'check', isRadio: true, text: 'Tiled', icon: 'iconLayoutTile', checked: !isFull, run: () => setState({ maximized: null }) },
-        { kind: 'check', isRadio: true, text: 'Full area', icon: 'iconLayoutFullarea', checked: isFull, enabled: active !== null, run: () => setState({ maximized: active }) },
-        { kind: 'separator' },
-        { kind: 'item', text: 'Display and 3D graphics...', run: () => setState({ isDisplay: true }) },
-      ]),
-    });
+    setOpen(open?.index === -1 ? null : { index: -1, place: { x: box.left, y: box.bottom + 2 }, items: loadMainMenu('Layout') });
   };
 
   return (

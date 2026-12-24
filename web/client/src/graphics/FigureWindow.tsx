@@ -3,8 +3,9 @@
 // Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
 // Authors: Takfarinas Medani, 2026
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type WheelEvent } from 'react';
 import type { Camera } from '../api/types';
+import { startChange, toFront } from '../state/desk';
 import { closeFigure, graphics, sendFigureEvent, toggleMaximized, useFigureVersion } from '../state/drawing';
 import { isWaiting } from '../state/input';
 import { useStore } from '../state/store';
@@ -14,6 +15,7 @@ import { Icon } from '../text/Icon';
 import { panCamera, rollCamera, rotateCamera, zoomCamera } from './camera';
 import { getAxesView, type PlotTheme } from './canvas2d';
 import { Controls, Toolbar } from './Controls';
+import { HANDLES } from './desk';
 import { ClickCounter, getMatlabKey, getModifierNames } from './keys';
 import { getFigureSize } from './layout';
 import type { GraphicObject } from './objects';
@@ -45,7 +47,7 @@ function getIcon(figure: GraphicObject): string {
   return icons[tag] ?? 'iconTSDisplay';
 }
 
-export function FigureWindow({ h, isHidden }: { h: number; isHidden: boolean }) {
+export function FigureWindow({ h, isHidden, style }: { h: number; isHidden: boolean; style: CSSProperties | undefined }) {
   const version = useFigureVersion(h);
   const isActive = useStore((s) => s.active === h);
   const isMaximized = useStore((s) => s.maximized === h);
@@ -53,8 +55,8 @@ export function FigureWindow({ h, isHidden }: { h: number; isHidden: boolean }) 
   if (!figure) return null;
   const title = figure.str('name');
   return (
-    <section className={`figure${isActive ? ' is-active' : ''}`} hidden={isHidden} aria-label={title} data-figure={h}>
-      <header className="figure-title" onDoubleClick={() => toggleMaximized(h)}>
+    <section className={`figure${isActive ? ' is-active' : ''}`} hidden={isHidden} aria-label={title} data-figure={h} style={style} onPointerDownCapture={() => toFront(h)}>
+      <header className="figure-title" onPointerDown={(e) => startChange(e, h, 'move')} onDoubleClick={() => toggleMaximized(h)}>
         <Icon name={getIcon(figure)} />
         <span title={title}>{title}</span>
         <button type="button" onClick={() => toggleMaximized(h)} title={isMaximized ? 'Restore' : 'Maximize'} aria-label={isMaximized ? 'Restore' : 'Maximize'}>
@@ -66,6 +68,7 @@ export function FigureWindow({ h, isHidden }: { h: number; isHidden: boolean }) 
       </header>
       <Toolbar figure={figure} />
       <FigureContent figure={figure} version={version} isHidden={isHidden} />
+      {!isMaximized && HANDLES.map((handle) => <div key={handle} className={`figure-border is-${handle}`} onPointerDown={(e) => startChange(e, h, handle)} />)}
     </section>
   );
 }

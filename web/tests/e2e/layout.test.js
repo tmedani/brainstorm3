@@ -191,6 +191,117 @@ test('explorer: move a file with the mouse', { timeout: 60000 }, async () => {
   assert.equal(await page.locator('.is-target').count(), 0);
 });
 
+test('figures: moved and sized with the mouse, layouts, saved setups', { timeout: 250000 }, async () => {
+  const boxes = () => page.evaluate(() => {
+    const desk = document.querySelector('.figures').getBoundingClientRect();
+    return [...document.querySelectorAll('.figure')].filter((f) => !f.hidden).map((f) => {
+      const r = f.getBoundingClientRect();
+      return { h: f.dataset.figure, x: Math.round(r.x - desk.x), y: Math.round(r.y - desk.y), width: Math.round(r.width), height: Math.round(r.height), canvas: f.querySelector('canvas').clientWidth };
+    });
+  });
+  const layout = async (...names) => {
+    await page.getByRole('button', { name: 'Window layout options' }).click();
+    for (const name of names.slice(0, -1)) await page.locator('.menu-item', { hasText: name }).first().hover();
+    if (names.length > 2) await page.locator('.menu').nth(2).waitFor();
+    await page.locator('.menu-item', { hasText: names.at(-1) }).last().click();
+    // A question: MATLAB waits for the answer
+    if (names.at(-1) === 'New setup' || names.includes('Delete setup')) return page.locator(WINDOW).last().waitFor();
+    await ready();
+    await session.wait(400);
+  };
+  const drag = async (x, y, dx, dy) => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 3 });
+    await page.mouse.move(x + dx, y + dy, { steps: 3 });
+    await page.mouse.up();
+    await session.wait(400);
+    await ready();
+  };
+  await command.matlab("test_figure('open', 'column'); h = bst_figures('GetAllFigures'); f = getappdata(h(1), 'DataFile'); view_topography(f, 'EEG', '2DSensorCap')");
+  const start = await boxes();
+  assert.equal(start.length, 2);
+  // Move with the title: only this figure
+  const title = await page.locator('.figure-title').first().boundingBox();
+  await drag(title.x + 60, title.y + 10, 90, 70);
+  let now = await boxes();
+  assert.deepEqual(now[0], { ...start[0], x: start[0].x + 90, y: start[0].y + 70 });
+  assert.deepEqual(now[1], start[1]);
+  // Size with the corner: the drawing has the new size
+  const f = await page.locator('.figure').first().boundingBox();
+  await drag(f.x + 3, f.y + 3, 120, 90);
+  now = await boxes();
+  assert.deepEqual([now[0].x, now[0].y, now[0].width, now[0].height], [start[0].x + 210, start[0].y + 160, start[0].width - 120, start[0].height - 90]);
+  assert.ok(Math.abs(now[0].canvas - (now[0].width - 2)) <= 1, JSON.stringify(now[0]));
+  // Another figure: arranged again, as on the desktop
+  await command.matlab("view_topography(f, 'EEG', '3DSensorCap')");
+  await session.wait(400);
+  now = await boxes();
+  assert.equal(now.length, 3);
+  const isOver = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  const noOverlap = (list) => assert.ok(!list.some((a, i) => list.some((b, j) => i < j && isOver(a, b))), JSON.stringify(list));
+  noOverlap(now);
+  // The other layouts
+  await layout('Weighted');
+  now = await boxes();
+  assert.equal(now.length, 3);
+  noOverlap(now);
+  await layout('Full area');
+  assert.equal((await boxes()).length, 1);
+  await layout('None');
+  now = await boxes();
+  assert.equal(new Set(now.map((b) => `${b.x} ${b.y}`)).size, 3, 'three windows');
+  await layout('Tiled');
+  await layout('None');
+  // Setup: the positions, the sizes and the view come back
+  const second = await page.locator('.figure-title').nth(1).boundingBox();
+  await drag(second.x + 60, second.y + 10, -40, 55);
+  const placed = await boxes();
+  const key = (list) => list.map(({ x, y, width, height }) => [x, y, width, height].join(' ')).sort();
+  await layout('User setups', 'New setup');
+  await page.locator(WINDOW).last().getByRole('textbox').fill('My setup');
+  await page.locator(WINDOW).last().getByRole('button', { name: 'OK' }).click();
+  await ready();
+  await layout('Tiled');
+  assert.notDeepEqual(key(await boxes()), key(placed));
+  await layout('User setups', 'My setup');
+  await session.wait(800);
+  const back = key(await boxes()).map((s) => s.split(' ').map(Number));
+  key(placed).map((s) => s.split(' ').map(Number)).forEach((b, i) => b.forEach((v, k) => assert.ok(Math.abs(v - back[i][k]) <= 3, `${JSON.stringify(placed)} ${JSON.stringify(back)}`)));
+  // A new page shows the same places
+  await page.reload();
+  await page.locator('.figure').nth(2).waitFor({ timeout: 30000 });
+  await ready();
+  await session.wait(500);
+  const after = key(await boxes()).map((s) => s.split(' ').map(Number));
+  after.forEach((b, i) => b.forEach((v, k) => assert.ok(Math.abs(v - back[i][k]) <= 3, `after a reload: ${JSON.stringify(after)} ${JSON.stringify(back)}`)));
+  await layout('User setups', 'Delete setup', 'My setup');
+  await page.locator(WINDOW).last().getByRole('button', { name: 'Yes' }).click();
+  await ready();
+  await layout('Tiled');
+  noOverlap(await boxes());
+  await page.getByTitle('Messages of MATLAB').click();
+  await command.matlab("bst_memory('UnloadAll','Forced')");
+});
+
+test('windows: they can always be reached', { timeout: 60000 }, async () => {
+  await command.matlab("test_window('about')").catch(() => {});
+  if (!(await page.locator('.ui-window').count())) await page.getByRole('button', { name: 'Edit preferences' }).click();
+  const box = page.locator('.ui-window').last();
+  await box.waitFor();
+  const title = await box.locator('header').first().boundingBox();
+  await page.mouse.move(title.x + 30, title.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(1380, 850, { steps: 4 });
+  await page.mouse.up();
+  await page.setViewportSize({ width: 700, height: 420 });
+  await session.wait(300);
+  const now = await box.boundingBox();
+  assert.ok(now.x < 700 - 40 && now.x + now.width > 40 && now.y >= 0 && now.y < 420 - 20, JSON.stringify(now));
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await closeWindows();
+});
+
 test('display window: quality, edges, test of the graphics card', { timeout: 60000 }, async () => {
   await command.matlab("test_figure('open', 'surface')");
   const width = () => page.locator('.figure canvas').first().evaluate((c) => c.width);

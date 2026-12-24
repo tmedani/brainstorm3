@@ -8,6 +8,18 @@ import type { TreeAnswer } from '../api/types';
 
 /** Files moved with the mouse */
 export const DRAG_TYPE = 'application/x-brainstorm-nodes';
+const PAGE = Math.random().toString(36);
+/** The numbers of the files are only for this page: another page can show another database. */
+export const toDragText = (ids: string[]): string => JSON.stringify({ page: PAGE, ids });
+/** Null: files of another page, or something else */
+export function readDragText(text: string): string[] | null {
+  try {
+    const { page, ids } = JSON.parse(text);
+    return page === PAGE && Array.isArray(ids) ? ids : null;
+  } catch {
+    return null;
+  }
+}
 
 export interface TreeNode {
   id: string;

@@ -377,7 +377,7 @@ export function getGraphicsInfo(): GraphicsInfo | null {
 }
 
 /** Draws a turning ball with 80 000 triangles, about the size of a cortex, and checks its colors. */
-export async function testGraphics(output: HTMLCanvasElement): Promise<GraphicsTest | null> {
+export async function testGraphics(output: HTMLCanvasElement, isCanceled: () => boolean = () => false): Promise<GraphicsTest | null> {
   const gl = getRenderer();
   if (!gl) return null;
   const { width, height } = output;
@@ -400,30 +400,35 @@ export async function testGraphics(output: HTMLCanvasElement): Promise<GraphicsT
   let isCorrect = true;
   let n = 0;
   let total = 0;
-  // The first image also prepares the program of the graphics card: not measured
-  for (let i = 0; i < 200 && total < 700; i++) {
-    const start = performance.now();
-    if (canvas.width < width || canvas.height < height) gl.setSize(Math.max(canvas.width, width), Math.max(canvas.height, height), false);
-    gl.setViewport(0, 0, width, height);
-    gl.setScissor(0, 0, width, height);
-    gl.setScissorTest(true);
-    gl.setClearColor(0x000000, 0);
-    ball.rotation.y = i / 20;
-    gl.clear(true, true, true);
-    gl.render(scene, camera);
-    const [top, bottom, corner] = [read(0.5, 0.65), read(0.5, 0.35), read(0.01, 0.01)];
-    if (i > 0) {
-      isCorrect &&= top[0] > 2 * top[2] && bottom[2] > 2 * bottom[0] && top[3] === 255 && corner[3] === 0;
-      n++;
+  try {
+    // The first image also prepares the program of the graphics card: not measured
+    for (let i = 0; i < 200 && total < 700; i++) {
+      const start = performance.now();
+      if (canvas.width < width || canvas.height < height) gl.setSize(Math.max(canvas.width, width), Math.max(canvas.height, height), false);
+      gl.setViewport(0, 0, width, height);
+      gl.setScissor(0, 0, width, height);
+      gl.setScissorTest(true);
+      gl.setClearColor(0x000000, 0);
+      ball.rotation.y = i / 20;
+      gl.clear(true, true, true);
+      gl.render(scene, camera);
+      const [top, bottom, corner] = [read(0.5, 0.65), read(0.5, 0.35), read(0.01, 0.01)];
+      if (i > 0) {
+        isCorrect &&= top[0] > 2 * top[2] && bottom[2] > 2 * bottom[0] && top[3] === 255 && corner[3] === 0;
+        n++;
+      }
+      target.clearRect(0, 0, width, height);
+      target.drawImage(canvas, 0, canvas.height - height, width, height, 0, 0, width, height);
+      if (i > 0) total += performance.now() - start;
+      // The page stays alive
+      if (i % 5 === 0) await new Promise(requestAnimationFrame);
+      // The window was closed, or the settings changed: another renderer
+      if (isCanceled() || renderer !== gl) return null;
     }
-    target.clearRect(0, 0, width, height);
-    target.drawImage(canvas, 0, canvas.height - height, width, height, 0, 0, width, height);
-    if (i > 0) total += performance.now() - start;
-    // The page stays alive
-    if (i % 5 === 0) await new Promise(requestAnimationFrame);
+  } finally {
+    ball.geometry.dispose();
+    ball.material.dispose();
   }
-  ball.geometry.dispose();
-  ball.material.dispose();
   return { isCorrect: isCorrect && !context.isContextLost(), rate: Math.round((1000 * n) / total) };
 }
 

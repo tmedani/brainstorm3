@@ -39,6 +39,7 @@ switch (commandName)
         result.version    = bst_get('Version');
         result.matlab     = version('-release');
         result.isJava     = logical(bst_hasjava());
+        result.layout     = gui_layout('Get', []);
     case 'memory.unload'
         bst_memory('UnloadAll', 'Forced');
 
@@ -89,6 +90,8 @@ switch (commandName)
     % ===== FIGURES AND PANELS OF BRAINSTORM =====
     case 'draw.get'
         [result, bin] = bst_web_draw('GetAll');
+    case 'layout.get'
+        result = gui_layout('Get', [p.width, p.height]);
     case 'draw.event'
         bst_web_draw('Event', p);
     case 'panel.event'

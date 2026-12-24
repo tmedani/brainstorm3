@@ -30,6 +30,8 @@ function keepFocus(e: KeyboardEvent<HTMLElement>): void {
 
 /** Space between a window and the border of the page */
 const MARGIN = 8;
+/** Part of the title that can always be reached */
+const VISIBLE = 60;
 
 function Window({ id, order }: { id: number; order: number }) {
   const c = useComponent(id);
@@ -49,10 +51,23 @@ function Window({ id, order }: { id: number; order: number }) {
       if ((right > window.innerWidth - MARGIN && dx < 0) || (bottom > window.innerHeight - MARGIN && dy < 0)) setShift(([x, y]) => [x + Math.min(0, dx), y + Math.min(0, dy)]);
     });
     observer.observe(window_);
+    // The web browser becomes smaller: the title must stay in the page
+    const onResize = () => {
+      const { left, right, top } = window_.getBoundingClientRect();
+      const dx = Math.max(Math.min(0, window.innerWidth - VISIBLE - left), VISIBLE - right);
+      const dy = Math.max(Math.min(0, window.innerHeight - VISIBLE - top), -Math.min(0, top - MARGIN));
+      const x = right < VISIBLE || left > window.innerWidth - VISIBLE ? dx : 0;
+      const y = top < 0 || top > window.innerHeight - VISIBLE ? dy : 0;
+      if (x !== 0 || y !== 0) setShift((old) => [old[0] + x, old[1] + y]);
+    };
+    window.addEventListener('resize', onResize);
     // The keyboard is for the new window: Escape closes it
     if (!window_.contains(document.activeElement)) opener.current = document.activeElement as HTMLElement | null;
     if (!window_.contains(document.activeElement)) window_.focus({ preventScroll: true });
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', onResize);
+    };
   }, [isShown]);
   // The window is closed (this runs after its removal): the keyboard returns to the control that opened it
   useEffect(() => {

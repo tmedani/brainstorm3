@@ -7,6 +7,7 @@ import { call, isWorking } from '../api/connection';
 import { toList } from '../api/decode';
 import type { MenuItem } from '../api/types';
 import { stopMatlab } from '../state/actions';
+import { showAllFigures } from '../state/desk';
 import { getState, setState } from '../state/store';
 
 const openPage = (url: string) => () => window.open(url, '_blank', 'noopener');
@@ -17,6 +18,12 @@ function addPageItems(name: string, items: MenuItem[]): MenuItem[] {
     return [...items, { kind: 'separator' },
       { kind: 'item', text: 'Restart MATLAB', icon: 'iconReload', run: () => void stopMatlab(true) },
       { kind: 'item', text: 'Quit', icon: 'iconReset', run: () => void stopMatlab(false) }];
+  }
+  if (name === 'Layout') {
+    return [...items, { kind: 'separator' },
+      { kind: 'item', text: 'Show all figures', icon: 'iconLayoutShowAll', run: showAllFigures },
+      { kind: 'separator' },
+      { kind: 'item', text: 'Display and 3D graphics...', run: () => setState({ isDisplay: true }) }];
   }
   if (name === 'Help') {
     return [

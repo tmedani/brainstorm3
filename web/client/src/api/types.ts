@@ -55,6 +55,7 @@ export interface MenuItem {
 }
 
 export interface SessionInfo {
+  layout?: LayoutAnswer;
   version: { Name: string; Version: string; Date: string };
   matlab: string;
   isJava: boolean;
@@ -275,6 +276,20 @@ export interface FolderAnswer {
 
 export type SessionState = 'connecting' | 'starting' | 'ready' | 'busy' | 'stopped' | 'failed' | 'lost' | 'refused' | 'full';
 
+/** See web/graphics/gui_layout.m */
+export interface LayoutAnswer {
+  /** TileWindows, WeightWindows, FullArea, None, or the name of a setup */
+  manager: string;
+  /** The positions replace the ones of the page */
+  isSetup: boolean;
+  /** Height of the screen of MATLAB: "bottom" is from its last line. The height of the page changes */
+  screen: number;
+  /** [handle, left, bottom, width, height], in pixels */
+  boxes: number[][];
+  /** [handle, x, y, width, height], parts of the page */
+  weights: number[][];
+}
+
 export type ServerEvent =
   | { event: 'ping' }
   | { event: 'state'; state: SessionState; reason: string; log: string }
@@ -292,4 +307,5 @@ export type ServerEvent =
   | { event: 'tree.marked'; ids: List<string>; bad: List<string> }
   | { event: 'tree.edit'; id: string }
   | ({ event: 'draw' } & DrawMessage)
+  | ({ event: 'layout' } & LayoutAnswer)
   | { event: 'popup'; items: List<MenuItem>; component?: number };

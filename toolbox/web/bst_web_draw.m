@@ -392,7 +392,7 @@ end
 %% ===== EVENT =====
 % INPUT:
 %    - p.id   : Handle of the figure
-%    - p.type : 'down', 'move', 'up', 'wheel', 'key', 'keyup', 'control', 'camera', 'legend', 'resize', 'close'
+%    - p.type : 'down', 'move', 'up', 'wheel', 'key', 'keyup', 'control', 'camera', 'legend', 'resize', 'place', 'close'
 %    - p.x, p.y : Position of the mouse in the figure, in pixels, from the bottom-left corner
 function Event(p) %#ok<DEFNU>
     hFig   = p.id;
@@ -517,6 +517,9 @@ function Event(p) %#ok<DEFNU>
                     bst_web_handles('Dirty', objFig);
                 end
             end
+        case 'place'
+            % The user moved the figure. The size is given by 'resize'
+            objFig.P.position(1:2) = [p.left, p.bottom];
         case 'close'
             close(hFig);
     end

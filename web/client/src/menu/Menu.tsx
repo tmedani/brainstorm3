@@ -106,6 +106,15 @@ export function Menu({ items: source, place, onClose, onEnter, onLeft, onRight, 
     setSubmenu({ index, place: { x: box.right - 3, y: box.top - 5, xOther: box.left + 3, isLeft: isToLeft.current }, items: list });
   };
 
+  // The submenu stays beside its item. Closed if this item is not visible anymore
+  const followScroll = () => {
+    if (!submenu) return;
+    const row = ref.current!.querySelectorAll<HTMLElement>('[data-index]')[submenu.index]!.getBoundingClientRect();
+    const menu = ref.current!.getBoundingClientRect();
+    if (row.bottom < menu.top || row.top > menu.bottom) setSubmenu(null);
+    else if (Math.abs(row.top - 5 - submenu.place.y) > 1) setSubmenu({ ...submenu, place: { ...submenu.place, y: row.top - 5 } });
+  };
+
   const select = (index: number) => {
     const item = items![index];
     if (!item || !isActive(item)) return;
@@ -173,7 +182,7 @@ export function Menu({ items: source, place, onClose, onEnter, onLeft, onRight, 
 
   return createPortal(
     <>
-      <div className={`menu${isSearch ? ' has-search' : ''}`} {...(isSearch ? { role: 'dialog', 'aria-label': 'Menu' } : { role: 'menu', 'aria-activedescendant': active })} tabIndex={-1} ref={ref} onKeyDown={onKeyDown} onPointerEnter={onEnter} onContextMenu={(e) => e.preventDefault()}>
+      <div className={`menu${isSearch ? ' has-search' : ''}`} {...(isSearch ? { role: 'dialog', 'aria-label': 'Menu' } : { role: 'menu', 'aria-activedescendant': active })} tabIndex={-1} ref={ref} onKeyDown={onKeyDown} onPointerEnter={onEnter} onScrollCapture={followScroll} onContextMenu={(e) => e.preventDefault()}>
         {error && <div className="menu-note">{error}</div>}
         {!items && !error && <div className="menu-note"><span className="spinner" />Reading the menu…</div>}
         {isSearch && (

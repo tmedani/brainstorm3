@@ -9,6 +9,7 @@ import { toList } from '../api/decode';
 import type { DrawMessage, MenuItem } from '../api/types';
 import { Graphics } from '../graphics/objects';
 import { components } from '../swing/components';
+import { arrange, refreshWeights } from './desk';
 import { forgetInputs, sendInput, whenProcessed } from './input';
 import { getState, setState } from './store';
 
@@ -55,14 +56,18 @@ function applyPanels({ ui }: DrawMessage): void {
 
 function updateFigures(): void {
   const figures = graphics.figures.filter((h) => graphics.get(h)!.isVisible);
-  const { figures: old, active, maximized } = getState();
+  const { figures: old, active, maximized, manager } = getState();
   const isSame = figures.length === old.length && figures.every((h, i) => h === old[i]);
   const current = figures.includes(graphics.current) ? graphics.current : null;
   if (isSame && active === current) return;
   // A new figure must be visible
   const isNew = figures.some((h) => !old.includes(h));
-  const isFull = maximized !== null && figures.length > 0;
-  setState({ figures: isSame ? old : figures, active: current, maximized: isFull ? (isNew || !figures.includes(maximized) ? (current ?? figures.at(-1)!) : maximized) : null });
+  const isFull = (maximized !== null || (manager === 'FullArea' && isNew)) && figures.length > 0;
+  setState((s) => ({
+    ...(isSame ? {} : arrange(s)), figures: isSame ? old : figures, active: current, front: [...s.front.filter((h) => figures.includes(h) && h !== current), ...(current === null ? [] : [current])],
+    maximized: isFull ? (isNew || maximized === null || !figures.includes(maximized) ? (current ?? figures.at(-1)!) : maximized) : null,
+  }));
+  if (!isSame) void refreshWeights();
 }
 
 /** Everything: new page, or MATLAB started again. */

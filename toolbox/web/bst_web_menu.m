@@ -292,6 +292,34 @@ function items = Main(menuName) %#ok<DEFNU>
                 AddItem(jSub, 'Epileptogenicity maps', IconLoader.ICON_EDIT, @(h,ev)gui_brainstorm('ShowGuidelines', 'epileptogenicity'));
                 jSub.addSeparator();
                 AddItem(jSub, 'Close panel', IconLoader.ICON_EDIT, @(h,ev)gui_hide('Guidelines'));
+        case 'Layout'
+            % Same menu as ShowLayoutMenu in gui_brainstorm.m, without the screens: the page is only in one window of the web browser
+            manager  = bst_get('Layout', 'WindowManager');
+            jGroup   = javax.swing.ButtonGroup();
+            managers = {'TileWindows',   'Tiled',     IconLoader.ICON_LAYOUT_TILE; ...
+                        'WeightWindows', 'Weighted',  IconLoader.ICON_LAYOUT_WEIGHT; ...
+                        'FullArea',      'Full area', IconLoader.ICON_LAYOUT_FULLAREA; ...
+                        'None',          'None',      IconLoader.ICON_LAYOUT_NONE};
+            for i = 1:size(managers, 1)
+                jRadio = gui_component('RadioMenuItem', jMenu, [], managers{i,2}, {managers{i,3}, jGroup}, [], @(h,ev)bst_set('Layout', 'WindowManager', managers{i,1}));
+                jRadio.setSelected(strcmp(manager, managers{i,1}) || ((i == 4) && ~ismember(manager, managers(:,1))));
+            end
+            jMenu.addSeparator();
+            jSub   = AddMenu(jMenu, 'User setups', IconLoader.ICON_LAYOUT_CASCADE);
+            setups = bst_get('Layout', 'UserSetups');
+            for i = 1:length(setups)
+                AddItem(jSub, setups(i).Name, IconLoader.ICON_LAYOUT_CASCADE, @(h,ev)gui_layout('LoadSetup', i));
+            end
+            if ~isempty(setups)
+                jSub.addSeparator();
+            end
+            AddItem(jSub, 'New setup', IconLoader.ICON_SAVE, @(h,ev)gui_layout('CreateNewSetup'));
+            if ~isempty(setups)
+                jDelete = AddMenu(jSub, 'Delete setup', IconLoader.ICON_DELETE);
+                for i = 1:length(setups)
+                    AddItem(jDelete, setups(i).Name, IconLoader.ICON_DELETE, @(h,ev)gui_layout('DeleteSetup', i));
+                end
+            end
         otherwise
             error(['Unknown menu: ' menuName]);
     end

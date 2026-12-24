@@ -7,6 +7,7 @@ import { create } from 'zustand';
 import type {
   ExplorerMode, MenuItem, Progress, Question, SessionInfo, SessionState,
 } from '../api/types';
+import type { Box } from '../graphics/layout';
 import type { Place } from '../menu/place';
 import { EMPTY_TREE, type Tree } from '../tree/model';
 
@@ -48,6 +49,14 @@ export interface State {
   /** Figure in front of the others */
   active: number | null;
   maximized: number | null;
+  /** Layout selected in the preferences, see state/desk.ts */
+  manager: string;
+  /** Positions in pixels, when the user moved a figure. Null: automatic */
+  places: Record<number, Box> | null;
+  /** Weighted layout: parts of the page, between 0 and 1 */
+  weights: Record<number, Box> | null;
+  /** Figures that were in front, the last one covers the others */
+  front: number[];
   /** Panels of the main window, windows: the last one is in front */
   roots: Record<string, number>;
   windows: number[];
@@ -66,7 +75,7 @@ export interface State {
 }
 
 /** Nothing is displayed. */
-export const NO_FIGURES = { figures: [], active: null, maximized: null, roots: {}, windows: [], popup: null } satisfies Partial<State>;
+export const NO_FIGURES = { figures: [], active: null, maximized: null, places: null, weights: null, front: [], roots: {}, windows: [], popup: null } satisfies Partial<State>;
 
 export const useStore = create<State>(() => ({
   session: 'connecting',
@@ -86,6 +95,7 @@ export const useStore = create<State>(() => ({
   searches: [],
   iSearch: 0,
   ...NO_FIGURES,
+  manager: 'TileWindows',
   question: null,
   progress: null,
   notices: [],

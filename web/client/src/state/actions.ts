@@ -10,6 +10,7 @@ import type {
 } from '../api/types';
 import { takePicture } from '../graphics/picture';
 import { buildTree, EMPTY_TREE, getAncestors } from '../tree/model';
+import { applyLayout, refreshWeights } from './desk';
 import { forgetDrawings, graphics, openPopup, readDrawings, receiveDrawing } from './drawing';
 import { notify, run, showToast } from './messages';
 import { getState, NO_FIGURES, setState } from './store';
@@ -99,6 +100,10 @@ function receive(event: ServerEvent): void {
       break;
     case 'draw':
       receiveDrawing(event);
+      break;
+    case 'layout':
+      applyLayout(event);
+      void refreshWeights();
       break;
     case 'popup':
       openPopup(toList(event.items), event.component);

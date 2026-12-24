@@ -15,7 +15,7 @@ import { getState, setState, useStore } from '../state/store';
 import { Icon } from '../text/Icon';
 import { Text } from '../text/Label';
 import { plainText } from '../text/parse_label';
-import { canMove, canRename, DRAG_TYPE, getNodeIcon, getNodeStyle, getRows, restrictSelection, type TreeNode, type TreeRow } from './model';
+import { canMove, canRename, DRAG_TYPE, getNodeIcon, getNodeStyle, getRows, readDragText, restrictSelection, toDragText, type TreeNode, type TreeRow } from './model';
 
 export const ROW_HEIGHT = 22;
 
@@ -209,7 +209,7 @@ function TreeView() {
   const onDragStart = (e: DragEvent, node: TreeNode) => {
     const ids = selected.has(node.id) ? selection : [node.id];
     if (!selected.has(node.id)) setState({ selection: ids });
-    e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(ids));
+    e.dataTransfer.setData(DRAG_TYPE, toDragText(ids));
     e.dataTransfer.effectAllowed = 'copyMove';
     dragged.current = ids;
   };
@@ -237,7 +237,8 @@ function TreeView() {
   const onDrop = (e: DragEvent, node: TreeNode) => {
     e.preventDefault();
     stopDrag();
-    if (isMove(e, node)) void run(call('tree.move', { ids: dragged.current, id: node.id }), 'Move');
+    const ids = readDragText(e.dataTransfer.getData(DRAG_TYPE));
+    if (ids?.join() === dragged.current.join() && isMove(e, node)) void run(call('tree.move', { ids, id: node.id }), 'Move');
   };
 
   const first = Math.max(0, Math.floor(view.top / ROW_HEIGHT) - 10);

@@ -30,11 +30,16 @@ function DisplayWindow() {
     setInfo(getGraphicsInfo());
     setTest(null);
   }, [settings.isLowPower, settings.isSmooth]);
+  const isOpen = useRef(true);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => void (isOpen.current = false);
+  }, []);
   const close = () => setState({ isDisplay: false });
   const runTest = async () => {
     setIsTesting(true);
     try {
-      setTest(await testGraphics(canvas.current!));
+      setTest(await testGraphics(canvas.current!, () => !isOpen.current));
     } finally {
       setIsTesting(false);
     }
@@ -52,8 +57,8 @@ function DisplayWindow() {
         {QUALITY_NAMES.map(([quality, name]) => (
           <label key={quality}><input type="radio" name="quality" checked={settings.quality === quality} onChange={() => useDisplay.setState({ quality })} />{name}</label>
         ))}
-        <label className="is-line"><input type="checkbox" checked={settings.isSmooth} onChange={(e) => useDisplay.setState({ isSmooth: e.target.checked })} />Smooth edges (antialiasing)</label>
-        <label className="is-line"><input type="checkbox" checked={settings.isLowPower} onChange={(e) => useDisplay.setState({ isLowPower: e.target.checked })} />Computer with two graphics cards: ask for the one that uses less energy</label>
+        <label className="is-line"><input type="checkbox" checked={settings.isSmooth} disabled={isTesting} onChange={(e) => useDisplay.setState({ isSmooth: e.target.checked })} />Smooth edges (antialiasing)</label>
+        <label className="is-line"><input type="checkbox" checked={settings.isLowPower} disabled={isTesting} onChange={(e) => useDisplay.setState({ isLowPower: e.target.checked })} />Computer with two graphics cards: ask for the one that uses less energy</label>
         <p>"Fast" is for slow computers and remote desktops. The pictures that you save are always drawn with the normal quality or better.</p>
       </fieldset>
       <fieldset>

@@ -7,7 +7,7 @@ import { useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent }
 import { toList } from '../api/decode';
 import { Icon } from '../text/Icon';
 import { Text } from '../text/Label';
-import { DRAG_TYPE, getNodeIcon, getNodeStyle, type TreeNode } from '../tree/model';
+import { DRAG_TYPE, getNodeIcon, getNodeStyle, readDragText, type TreeNode } from '../tree/model';
 import { components, getKey, getModifiers, sendEvent, type Component } from './components';
 import { getSelection } from './ListBox';
 
@@ -54,8 +54,8 @@ export function FileList({ id, c }: { id: number; c: Component }) {
     e.preventDefault();
     setIsOver(false);
     if (isDisabled) return;
-    const ids = e.dataTransfer.getData(DRAG_TYPE);
-    if (ids) sendEvent(id, 'drop', { ids: JSON.parse(ids) });
+    const ids = readDragText(e.dataTransfer.getData(DRAG_TYPE));
+    if (ids) sendEvent(id, 'drop', { ids });
   };
   return (
     <ul
