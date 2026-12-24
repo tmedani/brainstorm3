@@ -52,9 +52,9 @@ end
 if (nargin < 4) || isempty(AnatFile)
     AnatFile = [];
 end
+% Load the tissue names
+FemMat = load(file_fullpath(FemFile), 'TissueLabels');
 if (nargin < 3) || isempty(iTissues)
-    % Load the tissue names
-    FemMat = load(file_fullpath(FemFile), 'TissueLabels');
     [res, isCancel] = java_dialog('checkbox', 'Select the tissues to display:', 'Select Tissues', [], FemMat.TissueLabels, [1, zeros(1,length(FemMat.TissueLabels)-1)]);
     if isCancel || ~any(res)
         return;
@@ -141,7 +141,7 @@ if isNewFig
         case 'subjectimage'
             view_mri_3d(AnatFile, [], 0.7, hFig);           
         case 'fem'
-            alphaLayer = zeros(length(FemMat.TissueLabels));
+            alphaLayer = zeros(1, length(FemMat.TissueLabels));
             alphaLayer(iTissues) = 0.5;
             view_surface_fem(AnatFile, alphaLayer, [], [], hFig);
     end
