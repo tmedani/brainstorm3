@@ -2548,16 +2548,14 @@ function UpdateColormap(hFig)
                     % that of the first arrow
                     for i = 1:length(non_bidirectional) 
                         current_arrow = non_bidirectional(i);
-                        current_arrow.FaceVertexAlphaData(2) = 0;
-                        current_arrow.FaceVertexCData(4:6,:) = NaN;
+                        HideSecondArrow(current_arrow);
                     end
                     
                 else
                     % make all second arrows invisible if user selected "In" or "Out"
                     for i = 1:length(MeasureArrows) 
                         current_arrow = MeasureArrows(i);
-                        current_arrow.FaceVertexAlphaData(2) = 0;
-                        current_arrow.FaceVertexCData(4:6,:) = NaN;
+                        HideSecondArrow(current_arrow);
                     end  
                end
             end
@@ -2627,16 +2625,14 @@ function UpdateColormap(hFig)
                     
                     for i = 1:length(non_bidirectional)
                         current_arrow = non_bidirectional(i);
-                        current_arrow.FaceVertexAlphaData(2) = 0;
-                        current_arrow.FaceVertexCData(4:6,:) = NaN;
+                        HideSecondArrow(current_arrow);
                     end
                     
                 else
                     % make all second arrows invisible if user selected "In" or "Out"
                     for i = 1:length(RegionArrows)
                         current_arrow = MeasureArrows(i);
-                        current_arrow.FaceVertexAlphaData(2) = 0;
-                        current_arrow.FaceVertexCData(4:6,:) = NaN;
+                        HideSecondArrow(current_arrow);
                     end
                 end
             end
@@ -2661,6 +2657,16 @@ function [StartColor EndColor] = InterpolateColorMap(hFig, DataPair, ColorMap, L
     StartColor = ColorMap(id + bsxfun(@times, it-1, iu-id), :);  % replaced .* with bsxfun for back compatibility
     EndColor = ColorMap(id + bsxfun(@times, it-1, iu-id), :);
 end
+
+%% ===== HIDE SECOND ARROW =====
+function HideSecondArrow(hArrow)
+    alphaData = get(hArrow, 'FaceVertexAlphaData');
+    alphaData(2) = 0;
+    colorData = get(hArrow, 'FaceVertexCData');
+    colorData(4:6,:) = NaN;
+    set(hArrow, 'FaceVertexAlphaData', alphaData, 'FaceVertexCData', colorData);
+end
+
 
 %% ======== RESET CAMERA DISPLAY ================
     % Resets camera position, target and view angle of the figure

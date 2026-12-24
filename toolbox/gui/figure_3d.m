@@ -2647,7 +2647,7 @@ function lines = ColorFibers(lines, Color)
     
     % Create a full Color matrix if required
     if length(dims) < 3
-        nPoints = size(lines(1).XData, 2);
+        nPoints = size(get(lines(1), 'XData'), 2);
         if dims(1) == 1
             % One color value for all fibers and points
             Color = permute(repmat(Color, nFibers, 1, nPoints), [1,3,2]);
@@ -2659,7 +2659,7 @@ function lines = ColorFibers(lines, Color)
     
     % Set color
     for iFib = 1:length(lines)
-        lines(iFib).CData = [Color(iFib,:,:); Color(iFib,:,:)];
+        set(lines(iFib), 'CData', [Color(iFib,:,:); Color(iFib,:,:)]);
     end
     
     drawnow;

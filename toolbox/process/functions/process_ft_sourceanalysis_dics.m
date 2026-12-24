@@ -524,7 +524,7 @@ function [time_of_interest,freq_of_interest] = do_tfr_plot(cfg_main, tfr)
         xlim([cfg_main.toi(1), cfg_main.toi(2)]);
         ylim([-clim clim]);
         box off;
-        ax_top.XTickLabel = [];
+        set(ax_top, 'XTickLabel', []);
         ylabel('Power (dB)');
         hold on;
         plot([0 0], [-clim clim], 'k:');
@@ -533,10 +533,10 @@ function [time_of_interest,freq_of_interest] = do_tfr_plot(cfg_main, tfr)
         area(freq_interp, pow_at_toi,...
             'EdgeColor', 'none', 'FaceColor', [0.5 0.5 0.5]);
         view([270 90]); % this rotates the plot
-        ax_right.YDir = 'reverse';
+        set(ax_right, 'YDir', 'reverse');
         ylim([-clim clim]);
         box off;
-        ax_right.XTickLabel = [];
+        set(ax_right, 'XTickLabel', []);
         ylabel('Power (dB)');
 
         h = colorbar(ax_main, 'manual', 'Position', [0.85 0.2 0.05 0.55]);
