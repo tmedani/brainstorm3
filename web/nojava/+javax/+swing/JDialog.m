@@ -26,5 +26,8 @@ methods
     function this = JDialog(varargin)
         this@javax.swing.JFrame(varargin{:});
     end
+    function value = isModal(this)
+        value = this.IsModal;
+    end
 end
 end

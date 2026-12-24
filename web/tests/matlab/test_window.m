@@ -3,16 +3,20 @@ function test_window(name)
 %
 % USAGE:  test_window(name)    : Open this window
 %         test_window('list')  : Displays "LIST a,b,c"
+%         test_window('dialogs') : Same, only the windows with a result. When they are closed, displays "RESULT" and the values
 
 % Authors: Takfarinas Medani, 2026
 
     S  = bst_get('StudyWithCondition', 'Subject01/Sim');
     sS = bst_get('Subject', 1);
     switch (name)
+        case 'dialogs'
+            names = regexp(fileread([mfilename('fullpath') '.m']), 'case ''(\w+)''((?!case '').)*?Show\(', 'tokens');
+            fprintf('LIST %s\n', strjoin(cellfun(@(c)c{1}, names, 'UniformOutput', 0), ','));
         case 'list'
             names = regexp(fileread([mfilename('fullpath') '.m']), 'case ''(\w+)''', 'tokens');
             names = cellfun(@(c)c{1}, names, 'UniformOutput', 0);
-            fprintf('LIST %s\n', strjoin(names(~strcmp(names, 'list')), ','));
+            fprintf('LIST %s\n', strjoin(names(~ismember(names, {'list', 'dialogs'})), ','));
         case 'preferences'
             gui_show('panel_options','JavaWindow','Brainstorm preferences',[],1,0,0);
         case 'protocol'
@@ -29,30 +33,26 @@ function test_window(name)
         case 'mrifid'
             view_mri(sS.Anatomy(1).FileName, 'EditFiducials');
         case 'headmodel'
-            gui_show_dialog('Compute head model', @panel_headmodel, 1, [], 1, 1, 0, 0, 0, 0);
+            Show('Compute head model', @panel_headmodel, 1, [], 1, 1, 0, 0, 0, 0);
         case 'inverse'
-            gui_show_dialog('Compute sources', @panel_inverse_2018, 1, [], {'EEG','MEG'}, 0, 'surface', 100, 600);
+            Show('Compute sources', @panel_inverse_2018, 1, [], {'EEG','MEG'}, 0, 'surface', 100, 600);
         case 'grid'
-            gui_show_dialog('Volume source grid', @panel_sourcegrid, 0, [], sS.Surface(sS.iCortex).FileName);
+            Show('Volume source grid', @panel_sourcegrid, 0, [], sS.Surface(sS.iCortex).FileName);
         case 'bem'
-            gui_show_dialog('BEM surfaces options', @panel_bem);
+            Show('BEM surfaces options', @panel_bem);
         case 'openmeeg'
             O = bst_get('OpenMEEGOptions');
             O.BemNames = {'Scalp','Skull','Brain'};
             O.BemCond = [1 .0125 1];
             O.BemSelect = [1 1 1];
-            gui_show_dialog('OpenMEEG options', @panel_openmeeg, 1, [], O);
+            Show('OpenMEEG options', @panel_openmeeg, 1, [], O);
         case 'duneuro'
             O = bst_get('DuneuroOptions');
             O.MEGMethod = 'duneuro';
             O.EEGMethod = 'duneuro';
             O.ECOGMethod = '';
             O.SEEGMethod = '';
-            O.FemFile = 'Subject01/tess_fem_test.mat';
-            TissueLabels = {'white','gray','csf','skull','scalp'};
-            P = bst_get('ProtocolInfo');
-            save(fullfile(P.SUBJECTS, bst_fileparts(sS.FileName), 'tess_fem_test.mat'), 'TissueLabels');
-            O.FemFile = [bst_fileparts(sS.FileName) '/tess_fem_test.mat'];
+            O.FemFile = CreateFem(sS);
             O.FemNames = {'white','gray','csf','skull','scalp'};
             O.FemCond = [.14 .33 1.79 .008 .43];
             O.FemSelect = [1 1 1 1 1];
@@ -62,28 +62,50 @@ function test_window(name)
             O.isSeeg = 0;
             O.isAdaptative = 0;
             O.UseTensor = 0;
-            gui_show_dialog('DUNEuro options', @panel_duneuro, 1, [], O);
+            Show('DUNEuro options', @panel_duneuro, 1, [], O);
+        case 'femname'
+            Show('Edit tissue labels', @panel_femname, 1, [], struct('FemFile', CreateFem(sS)));
+        case 'femselect'
+            Show('Refine FEM mesh', @panel_femselect, 1, [], CreateFem(sS));
+        case 'femcond'
+            Show('FEM conductivities', @panel_femcond, 1, [], struct('FemFile', CreateFem(sS)));
+        case 'wmne'
+            O = bst_wmne();
+            O.flagSourceOrient = [2 0 0 0];
+            Show('Minimum norm options', @panel_wmne, 1, [], O, {'EEG'});
+        case 'inverse2009'
+            Show('Compute sources', @panel_inverse, 1, [], {'EEG'}, 0, 'surface');
+        case 'inverse2016'
+            Show('Compute sources', @panel_inverse_2016, 1, [], {'EEG'}, 0, 'surface', 100, 600);
+        case 'conditions'
+            Show('Conditions selection', @panel_eeglab_cond, 1, [], {'type', 'side'}, {{'a', 'b'}, {'left', 'right'}});
+        case 'tfoptions'
+            Show('Options', @panel_timefreq_options, 1, [], panel_process_select('GetProcess', 'process_timefreq'), bst_process('GetInputStruct', S.Data(1).FileName));
+        case 'pca'
+            Show('PCA options', @panel_pca, 1, [], panel_process_select('GetProcess', 'process_extract_scout'), bst_process('GetInputStruct', S.Data(1).FileName));
+        case 'bids'
+            Show('BIDS metadata', @panel_export_bids, 1, [], panel_process_select('GetProcess', 'process_export_bids'), bst_process('GetInputStruct', S.Data(1).FileName));
         case 'importdata'
             sF = in_fopen(file_fullpath(S.Data(1).FileName), 'BST-DATA');
-            gui_show_dialog('Import', @panel_import_data, 1, [], sF, in_bst_channel(S.Channel(1).FileName));
+            Show('Import', @panel_import_data, 1, [], sF, in_bst_channel(S.Channel(1).FileName));
         case 'ascii'
-            gui_show_dialog('Import EEG data', @panel_import_ascii, [], [], 'EEG-ASCII');
+            Show('Import EEG data', @panel_import_ascii, [], [], 'EEG-ASCII');
         case 'pet'
-            gui_show_dialog('PET', @panel_import_pet, 1, [], 5, 1);
+            Show('PET', @panel_import_pet, 1, [], 5, 1);
         case 'pipeline'
             panel_process_select('ShowPanelForFile', {S.Data(1).FileName}, {'process_bandpass', 'process_psd', 'process_timefreq'});
         case 'opticalflow'
-            gui_show_dialog('Compute optical flow', @panel_opticalflow, 0, [], (0:99)/1000);
+            Show('Compute optical flow', @panel_opticalflow, 0, [], (0:99)/1000);
         case 'search'
-            gui_show_dialog('Search Database', @panel_search_database, 0, [], []);
+            Show('Search Database', @panel_search_database, 0, [], []);
         case 'noisecov'
             O = struct('timeSamples', (0:999)/1000, 'nFiles', 2, 'nBlocks', 2, 'nChannels', 60, 'freq', .001, 'isDataCov', 0);
             O.ChannelTypes = {'EEG'};
-            gui_show_dialog('Noise covariance', @panel_noisecov, 1, [], O);
+            Show('Noise covariance', @panel_noisecov, 1, [], O);
         case 'timefreqopt'
             panel_process_select('ShowPanelForFile', {S.Data(1).FileName}, {'process_timefreq'});
         case 'electrodes'
-            gui_show_dialog('SEEG/ECOG implantation', @panel_ieeg_implantation, 1, [], 1, 1, 1);
+            Show('SEEG/ECOG implantation', @panel_ieeg_implantation, 1, [], 1, 1, 1);
         case 'memory'
             bst_memory('UnloadAll');
             java_dialog('radio', 'Question', 'Title', [], {'First choice of the list', 'Second choice', 'Third'}, 1);
@@ -108,4 +130,21 @@ function test_window(name)
         otherwise
             error('Unknown window: %s', name);
     end
+end
+
+
+%% ===== WINDOW WITH A RESULT =====
+function Show(varargin)
+    s = gui_show_dialog(varargin{:});
+    str = jsonencode(s);
+    fprintf('RESULT %s\n', str(1:min(end,200)));
+end
+
+
+%% ===== FILE WITH THE NAMES OF THE TISSUES =====
+function FemFile = CreateFem(sSubject)
+    P = bst_get('ProtocolInfo');
+    TissueLabels = {'white','gray','csf','skull','scalp'};
+    FemFile = [bst_fileparts(sSubject.FileName) '/tess_fem_test.mat'];
+    save(fullfile(P.SUBJECTS, FemFile), 'TissueLabels');
 end

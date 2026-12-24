@@ -138,6 +138,34 @@ test('windows: all the buttons and fields can be reached', { timeout: 300000 }, 
   assert.deepEqual(found, []);
 });
 
+test('windows: the button OK closes the window and gives the values', { timeout: 300000 }, async () => {
+  const names = (process.env.BST_TEST_WINDOWS ?? /LIST (.*)/.exec(await command.matlab("test_window('dialogs')"))[1]).split(',');
+  assert.ok(names.length > 0);
+  const found = [];
+  for (const name of names) {
+    await command.clear();
+    await command.execute(`test_window('${name}')`);
+    const box = page.locator(WINDOW).last();
+    if (!(await box.waitFor({ timeout: 45000 }).then(() => true, () => false))) {
+      found.push(`${name}: no window. ${(await command.messages()).slice(0, 300)}`);
+      if (await page.locator('.progress').count()) await command.matlab("bst_progress('stop')");
+      continue;
+    }
+    if (name === 'search') await box.locator('input[type=text]').first().fill('Sim');
+    if (name === 'conditions') await box.getByText('side', { exact: true }).click();
+    await ready().catch(() => {});
+    await box.getByRole('button', { name: /^(OK|Import|Search|Continue|Run)$/ }).last().click({ timeout: 5000 }).catch((e) => found.push(`${name}: ${e.message.slice(0, 100)}`));
+    const text = await page.waitForFunction(() => /RESULT .*|\*\* Error.*/.exec(document.querySelector('.output pre').textContent)?.[0], null, { timeout: 15000 })
+      .then((h) => h.jsonValue(), () => 'no answer');
+    // The window "ascii" saves its values in the preferences
+    if (!(name === 'ascii' ? /^RESULT \[\]/ : /^RESULT (\[?\{|")/).test(text) || (await page.locator(WINDOW).count())) found.push(`${name}: ${text.slice(0, 200)}. Windows: ${(await page.locator(WINDOW).allInnerTexts()).join(' / ').slice(0, 200)}`);
+    await closeWindows();
+    if (await page.locator('.progress').count()) await command.matlab("bst_progress('stop')");
+    await ready();
+  }
+  assert.deepEqual(found, []);
+});
+
 test('menus: inside the page, nothing cut', { timeout: 200000 }, async () => {
   await page.setViewportSize({ width: 1024, height: 640 });
   let nItems = 0;
