@@ -117,6 +117,7 @@ function DbNavigation( action, iDataSets )
         isDataFileChanged    = 0;
         isResultsFileChanged = 0;
         waitMsg = '';
+        iNewStudy = [];
         % Switch according to action
         switch lower(action)     
             % ===== SUBJECT =====
