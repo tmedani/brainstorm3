@@ -59,7 +59,8 @@ end
 % Save directly in a file: the contents must not be converted to text (binary files)
 if ~isempty(outfile)
     % Write in a new folder first, to keep the existing file if the download fails or stops before the end
-    tmpDir = [outfile, '_download_', datestr(now, 'yyyymmddHHMMSSFFF')];
+    [tmp, uniqueTag] = bst_fileparts(tempname);
+    tmpDir = [outfile, '_download_', uniqueTag];
     [isOk, msg] = mkdir(tmpDir);
     if ~isOk
         error(['Could not write file: ', outfile, 10, msg]);
