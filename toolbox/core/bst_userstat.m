@@ -55,7 +55,7 @@ italMoinMoin = ['''', ''''];
 % ===== NUMBER OF USERS =====
 if isempty(PlugName)
     % Read list of users
-    str = bst_webread('https://neuroimage.usc.edu/bst/get_userdate.php?c=k9w8cX');
+    str = ReadStat('https://neuroimage.usc.edu/bst/get_userdate.php?c=k9w8cX');
     % Extract values
     dates = textscan(str, '%d %d');
     dates = double([dates{1}, dates{2}]);
@@ -76,7 +76,7 @@ end
 % ===== LOG ANALYSIS =====
 if isempty(PlugName)
     % Read list of users
-    str = bst_webread('https://neuroimage.usc.edu/bst/get_logs.php?c=J7rTwq');
+    str = ReadStat('https://neuroimage.usc.edu/bst/get_logs.php?c=J7rTwq');
     % Replace actions ['i' and 'j'] with 'x' so it is not read as imaginary in textscan
     str = strrep(str, 'i', 'x');
     str = strrep(str, 'j', 'x');
@@ -109,7 +109,7 @@ end
 % ===== NUMBER OF FORUM POSTS =====
 if isempty(PlugName)
     % Read list of users
-    str = bst_webread('https://neuroimage.usc.edu/bst/get_posts.php?c=3Emzpjt0');
+    str = ReadStat('https://neuroimage.usc.edu/bst/get_posts.php?c=3Emzpjt0');
     % Extract values
     dates = textscan(str, '%d %d');
     dates = double([dates{1}, dates{2}]);
@@ -137,7 +137,7 @@ if isempty(PlugName)
     % From January 2023 onwards, citation count is obtained from Google Scholar, and posted in:
     % https://neuroimage.usc.edu/bst/citations_count.html
     % Read list of users
-    str = bst_webread('https://neuroimage.usc.edu/bst/citations_count.html');
+    str = ReadStat('https://neuroimage.usc.edu/bst/citations_count.html');
     % Extract values YYYY#nPubli
     year_Npubli_gs = regexp(str, '[0-9]+#[0-9]+', 'match');
     year_Npubli_gs = sort(year_Npubli_gs);
@@ -342,5 +342,15 @@ function [hFig, hAxes] = fig_report(x, y, isMarkers, XLim, YLim, wTitle, xLabel,
         % frameGfx = getscreen(hFig);
         % out_image(filename, frameGfx.cdata);
         out_figure_image(hFig, filename);
+    end
+end
+
+
+%% ===== READ STATISTICS =====
+function str = ReadStat(url)
+    str = bst_webread(url);
+    if isempty(str)
+        bst_progress('stop');
+        error('The usage statistics are not available: no answer from the Brainstorm website.');
     end
 end
