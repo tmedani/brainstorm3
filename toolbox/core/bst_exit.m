@@ -53,6 +53,18 @@ if isCancel
 end
 
 
+%% ===== CHECK THAT THE DATABASE CAN BE SAVED =====
+% After this point, it is not possible to cancel anymore
+if bst_get('isGUI') && ~db_save(1)
+    isClose = java_dialog('confirm', ['The database could not be saved.' 10 10 ...
+        'If you close Brainstorm now, your last changes can be lost.' 10 'Close Brainstorm anyway?'], 'Database not saved');
+    if ~isClose
+        status = -1;
+        return;
+    end
+end
+
+
 %% ===== REMOVE ALL IMPORTANT CALLBACKS =====
 % Stop execution
 rmappdata(0, 'BrainstormRunning');

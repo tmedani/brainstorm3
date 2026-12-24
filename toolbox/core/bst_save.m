@@ -55,12 +55,21 @@ if strcmpi(Version, 'v6') && bst_get('ForceMatCompression')
     Version = 'v7';
 end
 
+% Database files: keep a copy of the previous version until the new one is completely written
+% (a write operation that fails destroys the existing file)
+[fPath, fBase, fExt] = bst_fileparts(FileName);
+isDbFile = ismember(fBase, {'brainstorm', 'protocol'}) && ~isAppend;
+BackupFile = [];
+
 % Save file
 isStop = 0;
 isSetFormat = 1;
 while ~isStop
     % Try to save the file
     try
+        if isDbFile && isempty(BackupFile) && (exist(FileName, 'file') == 2)
+            BackupFile = CreateBackup(FileName);
+        end
         if isAppend
             save(FileName, '-struct', 'FileMat', '-append');
         elseif isSetFormat
@@ -72,6 +81,13 @@ while ~isStop
         isStop = 1;
     % If file could not be saved
     catch
+        % Database files: put the previous version back
+        if ~isempty(BackupFile)
+            isRestored = RestoreBackup(BackupFile, FileName);
+            if isRestored
+                BackupFile = [];
+            end
+        end
         % Try again without specifying the file format
         if ~isAppend && isSetFormat
             isSetFormat = 0;
@@ -86,25 +102,72 @@ while ~isStop
         disp(['BST> Error: Could not write file: ' FileName 10 ...
               'BST> ' errorStr]);
         % Display error message if possible
-        [fPath, fBase, fExt] = bst_fileparts(FileName);
         if bst_get('isGUI') && ismember(fBase, {'brainstorm', 'protocol'})
             % Database file could not be written: ask user what to do
             res = java_dialog('question', [...
                 'Error: ' errorStr 10 10 ...
                 'Could not write file: ' 10 FileName 10], ...
                 'Save file', [], {'Retry', 'Cancel'}, 'Retry');
-            % Stop trying
+            % Stop trying: the calling function must know that nothing was saved
             if ~isequal(res, 'Retry')
-                isStop = 1;
-            else
-                file_delete(FileName, 1);
+                error(['File was not saved: ' FileName 10 errorStr]);
             end
+            isSetFormat = 1;
         else
             error(['Could not save file: ' FileName 10 errorStr]);
         end
     end
 end
 
+% Delete the copy of the previous version
+if ~isempty(BackupFile) && (exist(BackupFile, 'file') == 2)
+    delete(BackupFile);
+end
+end
 
 
+%% ===== CREATE BACKUP =====
+function BackupFile = CreateBackup(FileName)
+    [fPath, fBase, fExt] = bst_fileparts(FileName);
+    [tmp, uniqueTag] = bst_fileparts(tempname);
+    % In the same folder, or in the temporary folder if it is not possible to create new files there
+    BackupFile = bst_fullfile(fPath, [fBase '_backup_' uniqueTag fExt]);
+    isOk = copyfile(FileName, BackupFile, 'f');
+    if ~isOk
+        DeleteFile(BackupFile);
+        BackupFile = bst_fullfile(bst_get('BrainstormTmpDir'), [fBase '_backup_' uniqueTag fExt]);
+        isOk = copyfile(FileName, BackupFile, 'f');
+    end
+    % No copy: do not take the risk of destroying the existing file
+    if ~isOk
+        DeleteFile(BackupFile);
+        error('Cannot create a copy of the existing file.');
+    end
+end
 
+
+%% ===== RESTORE BACKUP =====
+function isOk = RestoreBackup(BackupFile, FileName)
+    % Copy first, to keep the permissions and the links of the original file
+    isOk = copyfile(BackupFile, FileName, 'f') && isequal(GetFileSize(BackupFile), GetFileSize(FileName));
+    if isOk
+        DeleteFile(BackupFile);
+    % Disk full: moving a file in the same folder does not need more space
+    else
+        isOk = movefile(BackupFile, FileName, 'f');
+    end
+    if ~isOk
+        disp(['BST> The previous version of the file is available here: ' BackupFile]);
+    end
+end
+
+function s = GetFileSize(FileName)
+    d = dir(FileName);
+    s = [d.bytes];
+end
+
+function DeleteFile(FileName)
+    if (exist(FileName, 'file') == 2)
+        delete(FileName);
+    end
+end

@@ -1,5 +1,10 @@
-function db_save(isIgnoreTime)
+function isSaved = db_save(isIgnoreTime)
 % DB_SAVE: Save Brainstorm database.
+%
+% USAGE:  isSaved = db_save(isIgnoreTime=0)
+%
+% OUTPUT:
+%    - isSaved : 0 if at least one file could not be written
 
 % @=============================================================================
 % This function is part of the Brainstorm software:
@@ -26,6 +31,8 @@ global GlobalData;
 if (nargin < 1) || isempty(isIgnoreTime)
     isIgnoreTime = 0;
 end
+
+isSaved = 1;
 
 % ===== CHECK LAST SAVE =====
 % Calculate number of seconds since the last save
@@ -74,12 +81,12 @@ for iProtocol = 1:length(GlobalData.DataBase.ProtocolInfo)
     if ~file_attrib(ProtocolFile, 'w')
         continue;
     end
-    % Remove from the central database definition
-    BstMat.ProtocolsListSubjects(iProtocol) = db_template('ProtocolSubjects');
-    BstMat.ProtocolsListStudies(iProtocol)  = db_template('ProtocolStudies');
-    BstMat.isProtocolLoaded(iProtocol)      = 0;
     % Protocol is not modified: skip
     if ~GlobalData.DataBase.isProtocolModified(iProtocol)
+        % Remove from the central database definition
+        BstMat.ProtocolsListSubjects(iProtocol) = db_template('ProtocolSubjects');
+        BstMat.ProtocolsListStudies(iProtocol)  = db_template('ProtocolStudies');
+        BstMat.isProtocolLoaded(iProtocol)      = 0;
         continue;
     end
     % Create protocol matrix
@@ -99,9 +106,15 @@ for iProtocol = 1:length(GlobalData.DataBase.ProtocolInfo)
     try
         bst_save(ProtocolFile, ProtocolMat, 'v7');
     catch
+        % The protocol stays loaded and modified, and a copy is saved in brainstorm.mat (as for the read-only protocols)
         disp(['BST> Error: Cannot save file "' ProtocolFile '".']);
+        isSaved = 0;
         continue;
     end
+    % Remove from the central database definition
+    BstMat.ProtocolsListSubjects(iProtocol) = db_template('ProtocolSubjects');
+    BstMat.ProtocolsListStudies(iProtocol)  = db_template('ProtocolStudies');
+    BstMat.isProtocolLoaded(iProtocol)      = 0;
     % Unload all the protocols that are not currently used
     if (iProtocol ~= GlobalData.DataBase.iProtocol)
         GlobalData.DataBase.ProtocolSubjects(iProtocol) = db_template('ProtocolSubjects');
@@ -116,8 +129,17 @@ end
 % Get brainstorm database filename
 BrainstormDbFile = bst_get('BrainstormDbFile');
 % Save file
-bst_save(BrainstormDbFile, BstMat, 'v7');
-% Record current time
+try
+    bst_save(BrainstormDbFile, BstMat, 'v7');
+catch err
+    % Without interface: nobody can answer
+    if ~bst_get('isGUI')
+        rethrow(err);
+    end
+    disp(['BST> Error: Cannot save file "' BrainstormDbFile '".']);
+    isSaved = 0;
+end
+% Record current time (also after an error: do not ask the same question after each action of the user)
 GlobalData.DataBase.LastSavedTime = tic();
 % Close progress bar
 if ~isProgress
