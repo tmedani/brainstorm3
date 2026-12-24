@@ -65,6 +65,8 @@ test('second Brainstorm: question before the start', { timeout: 120000 }, async 
 });
 
 test('the protocol is changed in both windows: Reload keeps the work of both', async () => {
+  // The check of the second window after its last command is over: its next question is for the changes of this test
+  await sleep(2500);
   await saved(() => rename(one, 'data', 'Sim ERP', 'From one'));
   const questions = answerNext(two, 'Reload');
   const { mtimeMs } = statSync(file);

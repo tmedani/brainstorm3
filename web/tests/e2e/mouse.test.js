@@ -107,7 +107,8 @@ for (const [name, expected] of Object.entries(FIGURES)) {
       await mouse.down({ button });
       for (let n = 1; n <= 6; n++) {
         await mouse.move(x + Math.round((dx * n) / 6), y + Math.round((dy * n) / 6));
-        await session.wait(20);
+        // WebKit is slower: movements that are grouped do not give the same scale, also in the desktop version
+        await session.wait(process.env.BST_TEST_ENGINE === 'webkit' ? 120 : 20);
       }
       await mouse.up({ button });
     });

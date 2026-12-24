@@ -185,7 +185,7 @@ test('two pages show the same time and the same figures', async () => {
   const isFull = () => [...document.querySelectorAll('.figure-content')].every((e) => Math.abs(e.clientWidth - e.querySelector('canvas').clientWidth) <= 1);
   await page2.setViewportSize({ width: 1150, height: 760 });
   await page2.waitForFunction(isFull, null, { timeout: 10000 });
-  await page.waitForFunction((f) => !eval(f)(), String(isFull), { timeout: 10000 });
+  await page.waitForFunction(() => [...document.querySelectorAll('.figure-content')].some((e) => Math.abs(e.clientWidth - e.querySelector('canvas').clientWidth) > 1), null, { timeout: 10000 });
   await page.evaluate(() => dispatchEvent(new Event('focus')));
   await page.waitForFunction(isFull, null, { timeout: 10000 });
   await page.bringToFront();
@@ -390,8 +390,8 @@ test('MATLAB stops during the work: message, and new start', { skip: process.pla
   await page.locator('.menu-item', { hasText: 'Restart MATLAB' }).waitFor({ timeout: 5000 });
   await page.keyboard.press('Escape');
   await page.locator('.banner button').click();
-  // Brainstorm was not closed correctly
-  await dialog().getByRole('button', { name: 'Start' }).click({ timeout: 60000 });
+  // Brainstorm was not closed correctly: question of Brainstorm itself, reload the protocol
+  await dialog().getByRole('button', { name: 'Yes' }).click({ timeout: 60000 });
   await page.locator('.banner').waitFor({ state: 'detached', timeout: 60000 });
   await page.locator('.tree-row').first().waitFor({ timeout: 60000 });
 });

@@ -2222,6 +2222,12 @@ input[type='range']::-moz-range-thumb {
     overflow: auto;
   }
 
+  /* The buttons go to a second line when there is no place */
+  .menubar {
+    flex-wrap: wrap;
+    height: auto;
+  }
+
   .window {
     height: auto;
     min-height: 100%;
