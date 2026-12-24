@@ -25,6 +25,12 @@ function out_data_snirf(ExportFile, DataMat, ChannelMatOut)
 %
 % Authors: Edouard Delaire, Francois Tadel, 2020
 
+% Check that there is something to export
+nirs_channels = strcmpi({ChannelMatOut.Channel.Type}, 'NIRS')';
+if ~any(nirs_channels)
+    error('This format is only for NIRS recordings: there are no NIRS channels in this file.');
+end
+
 % Install/load JSNIRF Toolbox (https://github.com/NeuroJSON/jsnirfy) as plugin
 if ~exist('jsnirfcreate', 'file')
     [isInstalled, errMsg] = bst_plugin('Install', 'jsnirfy');
@@ -48,7 +54,6 @@ elseif isfield(DataMat,'acq_date') && ~isempty(DataMat.acq_date)
     snirfdata.SNIRFData.metaDataTags.MeasurementTime  = '00:00:00';
 end
 
-nirs_channels = strcmpi({ChannelMatOut.Channel.Type}, 'NIRS')';
 nirs_aux = ~nirs_channels;
 iNirs = find(nirs_channels);
 

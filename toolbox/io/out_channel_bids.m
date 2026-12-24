@@ -44,6 +44,9 @@ if (nargin < 5) || isempty(isNIRS)
 end
 % Load brainstorm channel file
 BstMat = in_bst_channel(BstFile);
+if isNIRS && ~any(strcmpi({BstMat.Channel.Type}, 'NIRS'))
+    error('This format is only for NIRS recordings: there are no NIRS channels in this file.');
+end
 
 % Get all the positions
 Loc   = zeros(3,0);
@@ -51,8 +54,11 @@ Label = {};
 Group = {};
 Type = {};
 for i = 1:length(BstMat.Channel)
-    % Export only the electrodes, not the MEG sensors
-    if ~isNIRS && (length(BstMat.Channel(i).Type) >= 3) && strcmpi(BstMat.Channel(i).Type(1:3), 'MEG')
+    % NIRS: export only the optodes
+    if isNIRS && ~strcmpi(BstMat.Channel(i).Type, 'NIRS')
+        continue;
+    % Others: export only the electrodes, not the MEG sensors
+    elseif ~isNIRS && (length(BstMat.Channel(i).Type) >= 3) && strcmpi(BstMat.Channel(i).Type(1:3), 'MEG')
         continue;
     end
     if ~isempty(BstMat.Channel(i).Loc) && ~all(BstMat.Channel(i).Loc(:) == 0)
