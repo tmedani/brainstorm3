@@ -41,19 +41,20 @@ end
 
 % In server mode: do not try to create a figure, it might crash the OpenGL software driver...
 if (bst_get('GuiLevel') <= -1)
-    disp('BST> Warning: In server mode, it is not possible to use the patch() function to estimate the surface normals. Results are slightly different than in other graphical modes.');
+    % Same computation as in the patch() function: sum of the unit normals of the faces (not weighted by the area)
     % Face corners index
     A = Faces(:,1);
     B = Faces(:,2);
     C = Faces(:,3);
     % Face normals
-    n = cross(Vertices(A,:)-Vertices(B,:), Vertices(C,:)-Vertices(A,:)); %area weighted
-    % Vertice normals
-    VertNormals = zeros(size(Vertices)); % init vertix normals
-    for i = 1:size(Faces,1) % step through faces (a vertex can be reference any number of times)
-        VertNormals(A(i),:) = VertNormals(A(i),:) + n(i,:); % sum face normals
-        VertNormals(B(i),:) = VertNormals(B(i),:) + n(i,:);
-        VertNormals(C(i),:) = VertNormals(C(i),:) + n(i,:);
+    n = cross(Vertices(A,:)-Vertices(B,:), Vertices(C,:)-Vertices(A,:), 2);
+    nrmFaces = sqrt(sum(n.^2, 2));
+    nrmFaces(nrmFaces == 0) = 1;
+    n = bst_bsxfun(@rdivide, n, nrmFaces);
+    % Vertex normals
+    VertNormals = zeros(size(Vertices));
+    for i = 1:3
+        VertNormals(:,i) = accumarray(double([A; B; C]), [n(:,i); n(:,i); n(:,i)], [size(Vertices,1), 1]);
     end
 % Else: use the patch function to compute the normals
 else
