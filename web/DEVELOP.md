@@ -14,8 +14,9 @@ You need to know MATLAB. TypeScript is only necessary for lessons 6 (last part),
 6. [Find the cause of a problem](#problems)
 7. [Rules](#rules)
 8. [Tests](#tests)
-9. [Checklist before a commit](#checklist)
-10. [The way out of Java](#java)
+9. [Update from the official Brainstorm, and new version](#update)
+10. [Checklist before a commit](#checklist)
+11. [The way out of Java](#java)
 
 <a name="how-it-works"></a>
 ## 1. How it works
@@ -361,6 +362,8 @@ The menu bar exists two times: one for each version.
 
 This displays the number of recordings in memory in the menu bar. Four parts: the name of the command, the answer of MATLAB, the element, the style.
 
+Limit of this example: the page asks MATLAB again only when a figure opens or closes. If a script loads recordings without a figure, the number is old. For an element that is always correct, MATLAB must send an event (`bst_web('Send', eventName, sEvent)`).
+
 ```diff
 --- a/toolbox/web/bst_web_commands.m
 +++ b/toolbox/web/bst_web_commands.m
@@ -490,7 +493,7 @@ Then the way from MATLAB to the page (`Convert`), the way back (`SetValue`), and
          case 'javax.swing.JTabbedPane'
              jComp.setSelectedIndex(value);
 +        case 'org.brainstorm.web.ColorField'
-+            jComp.RGB = double(value(:)') / 255;
++            jComp.setColor(double(value(:)') / 255);
 +            jComp.fire('ActionPerformedCallback');
          case 'org.brainstorm.tree.BstTree'
              nodes = jComp.getNodes();
@@ -593,17 +596,18 @@ They are all in `UpdateProcessOptions` of `toolbox/process/panel_process_select.
 | `radio` | Radio button. Put `ButtonGroup()` in the options | `isSelected()` | ActionPerformed: click |
 | `text`, `texttime` | Text on one line, number | `char(j.getText())` | KeyTyped: each key |
 | `textarea`, `textfreq` | Text on several lines | `char(j.getText())` | FocusLost: click on another control |
-| `combobox` | List of values: `{{'A', 'B'}}` in the options | `getSelectedIndex()`, `getSelectedItem()` | ItemStateChanged |
+| `combobox` | List of values: `{{'A', 'B'}}` in the options. With `setEditable(1)`, the user can also write a new value: the index is then -1 | `getSelectedIndex()`, `getSelectedItem()` | ItemStateChanged |
 | `spinner` | Number with arrows | `getValue()` | MouseReleased |
 | `label` | Text | | MouseClicked |
 | `toolbar`, `panel` | Contains other controls. Prefer `gui_river` for a panel | | |
-| `menu`, `menuitem`, `checkboxmenuitem`, `radiomenuitem` | Menu | `isSelected()` | ActionPerformed: click |
+| `menu` | Menu, submenu | | MenuSelected: the menu opens |
+| `menuitem`, `checkboxmenuitem`, `radiomenuitem` | Item of a menu | `isSelected()` | ActionPerformed: click |
 
 Without `gui_component` (see `panel_example.m`):
 - List: `java_create('javax.swing.JList')` in a `JScrollPane`. Values: `getSelectedIndices()`. Callbacks: `ValueChangedCallback`, `MouseClickedCallback`.
 - Slider: `javax.swing.JSlider(min, max, value)`. Value: `getValue()`. Callback: `MouseReleasedCallback`.
 - Table: `javax.swing.JTable`, see `panel_channel_editor.m`. Tabs in a window: `JTabbedPane`, see `panel_protocols.m`.
-- **Number with limits**: `gui_validate_text(jText, [], [], {min, max, precision}, unit, decimals, value, callback)`. Use it for all the numbers: it refuses the wrong values, and the arrow keys change the value.
+- **Number with limits**: `gui_validate_text(jText, [], [], {min, max, sfreq}, unit, decimals, value, callback)`. `sfreq`: number of possible values in one unit, for example 100 for steps of 0.01. Use it for all the numbers: it refuses the wrong values, and the arrow keys change the value.
 
 Other callback: `java_setcb(jControl, 'FocusLostCallback', @(h,ev)...)`.
 
@@ -629,7 +633,7 @@ For a long problem in a panel, start the Java version: the code is the same, and
 <a name="rules"></a>
 ## 7. Rules
 
-1. **The computation functions never call the interface.** An interface change must not change a result.
+1. **Keep the computation separate from the interface.** A computation function can only use `bst_progress`, `bst_report` and `bst_error`. An interface change must not change a result.
 2. Write new panels with `gui_component`, `gui_river`, `java_create`, `java_dialog`, `java_getfile`. Then they work in the two versions.
 3. Do not call real Java in new code (`java.io`, `java.util`, `java.net`...). There is a MATLAB function for almost everything: `dir`, `containers.Map`, `datestr`, `webread`.
 4. The indices of the controls start at 0, the ones of MATLAB at 1. Texts of controls: always `char(...)`.
@@ -646,7 +650,7 @@ For a long problem in a panel, start the Java version: the code is the same, and
 |---|---|---|
 | `cd web/client && npm test` | Functions of the page | 5 s |
 | `cd web/gateway && npm test` | Gateway | 10 s |
-| `node --test web/tests/code/java_functions.test.js` | All the Java functions used by Brainstorm exist in `web/nojava` | 1 s |
+| `node --test web/tests/code/java_functions.test.js` | The names of the Java functions used by Brainstorm exist in `web/nojava`. It does not check what they do: each new window also needs a test in the page | 1 s |
 | `node --test web/tests/e2e/<name>.test.js` | Real MATLAB and real web browser. Preparation: [README.md](README.md#tests) | 1 to 5 min each |
 | `node web/tests/lessons.js` | The lessons of this manual, in a temporary copy of Brainstorm | 2 min |
 
@@ -658,10 +662,39 @@ await ready();   // MATLAB finished
 assert.equal(await tab().getByLabel('Low-pass:').isChecked(), false);
 ```
 
-After an update from the main Brainstorm: run `java_functions.test.js` first, then all the tests. If a lesson does not apply anymore, `lessons.js` gives the name of the file: correct the block of code in this manual.
+After an update from the main Brainstorm: see the [next part](#update). If a lesson does not apply anymore, `lessons.js` gives the name of the file: correct the block of code in this manual.
+
+<a name="update"></a>
+## 9. Update from the official Brainstorm, and new version
+
+**Update.** The branch `web-gui` has the complete code of Brainstorm. 23 existing files have small changes, all the other files of the web version are new.
+
+1. Work in a new branch: `git fetch upstream`, `git switch -c update web-gui`, `git merge upstream/master`.
+2. Conflicts are only possible in the 23 files: `git diff --stat --diff-filter=M upstream/master...web-gui -- '*.m'`. Keep the new code of Brainstorm **and** the small change (most of them use `bst_isweb()`).
+3. Some functions of Brainstorm have another version in `web/nojava` or `web/graphics`, for the web interface only. If the original function changed, its web version can need the same change. This command displays the functions that changed since the last update (nothing displayed: nothing to do):
+
+   ```bash
+   for f in web/nojava/*.m web/graphics/*.m; do git ls-files "toolbox/**/$(basename $f)" "external/**/$(basename $f)"; done | xargs git diff web-gui...upstream/master --stat --
+   ```
+4. Run `java_functions.test.js`: it gives the names of the Java functions that are missing.
+5. Run all the tests, in the three web browsers, with the oldest and the newest MATLAB that you have. Start also the desktop version one time.
+
+**The branch `brainstorm-bugfixes`.** It contains corrections of Brainstorm itself. If the two branches are merged, there are two conflicts:
+- `db_save.m`, two places. First: keep the three lines with `bst_web_sync('Saved', ...)`, then the lines of the corrections. Second: keep the `try ... catch` of the corrections, and add `if bst_isweb(), bst_web_sync('Merged', BstMat); end` after the `bst_save` that is inside.
+- `figure_connect.m`: keep `current_arrow = RegionArrows(i);` of the corrections, then `HideSecondArrow(current_arrow);` of the web version.
+
+Then run the tests of the two branches.
+
+**New version for the users.**
+1. Copy a test database first. Never test with your only copy of a database.
+2. All the tests pass, `npm audit` in `web/client` and `web/gateway` finds nothing, `CHANGES.md` is up to date.
+3. Put a tag on the commit: `git tag web-<date>`. The page is built again on the computer of each user, at the first start after an update.
+4. **To go back**: File > Quit, `git checkout <previous tag>`, start again. The databases have the same format in the two versions.
+
+There is no compiled version of the web interface: it needs MATLAB.
 
 <a name="checklist"></a>
-## 9. Checklist before a commit
+## 10. Checklist before a commit
 
 - [ ] It works in the web version **and** in the Java version (as long as the two exist).
 - [ ] Narrow window (1024x640): no button is hidden. Dark theme: all the texts are readable.
@@ -673,7 +706,7 @@ After an update from the main Brainstorm: run `java_functions.test.js` first, th
 - [ ] `CHANGES.md` and `GUIDE.md` are up to date if the user sees the change.
 
 <a name="java"></a>
-## 10. The way out of Java
+## 11. The way out of Java
 
 The web version already runs without Java. This is a proposal for the end of the Java version, in four steps. Each step can be stopped or reversed.
 

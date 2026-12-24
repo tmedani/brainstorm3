@@ -118,13 +118,15 @@ BST_TEST_HOME=/tmp/bst_test node --test web/tests/api/api.test.js
 | `tests/api/sync.test.js` | The same database in two Brainstorm |
 | `tests/api/closing.test.js` | Connection that breaks, files that cannot be written: nothing is lost without a message |
 | `tests/api/connection.test.js` | Messages of MATLAB, connection that breaks in the middle of a message |
-| `tests/code/java_functions.test.js` | Without MATLAB: all the Java functions used by Brainstorm exist in `nojava` |
+| `tests/code/java_functions.test.js` | Without MATLAB: the names of the Java functions used by Brainstorm exist in `nojava`. It does not check what they do |
 | `tests/lessons.js` | The code of the [developer manual](DEVELOP.md), in a temporary copy of Brainstorm |
 | `tests/e2e/e2e.test.js` | The page: explorer, figures, links, two pages |
 | `tests/e2e/interface.test.js` | The page: buttons, icons, colors, shortcuts, help, surface options |
 | `tests/e2e/first_start.test.js` | The page: first start of a new user, database folder |
 | `tests/e2e/mouse.test.js` | The mouse on all the types of figures. `mouse_desktop.json`: values measured in the desktop version |
 | `tests/e2e/layout.test.js` | Panels, menus and windows with many elements or in a small page: nothing is hidden |
+| `tests/e2e/lists.test.js` | Keys of the lists, long tables, window of the files, colors of a surface |
+| `tests/matlab/test_lists.m` | Used by `lists.test.js` |
 | `tests/matlab/test_sync.m` | Changes of two Brainstorm in the same files |
 | `tests/matlab/test_components.m` | Lists, buttons, arrows, pictures of the web version |
 | `tests/matlab/test_figure.m` | Used by `mouse.test.js`: opens one type of figure, displays its limits, colors, camera and time |

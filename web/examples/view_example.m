@@ -1,7 +1,8 @@
 function varargout = view_example(varargin)
 % VIEW_EXAMPLE: Example of a new figure for the developers, explained in web/DEVELOP.md
 %
-% It uses only functions of Matlab. The same code runs in the web interface and in the Java interface.
+% It uses only the graphics of Matlab and functions of Brainstorm. The same code runs in the web interface and in the Java interface.
+% It reads imported recordings. For a continuous file (link to raw file), use in_bst_data() and in_bst().
 %
 % USAGE:  hFig = view_example(DataFile, s)      : Plots some channels. s: see GetPanelContents() in panel_example.m
 %            s = view_example('GetOptions')     : Options of the window panel_example_options.m

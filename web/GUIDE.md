@@ -219,9 +219,9 @@ To report a problem: what you did, the name of the web browser, the version of M
 
 **Are the results the same?** We ran 97 processes of the tutorials in both versions with MATLAB R2024a. 94 give exactly the same values. For two others (positions of the sensors) the difference is less than 0.1 mm: without its main window, the desktop version uses another formula. The last one (ICA Infomax) starts with random numbers.
 
-**Are the figures the same?** We compared all the lines, surfaces, texts, limits and colors of 54 types of figures. They are the same, except for the step of some axes.
+**Are the figures the same?** We compared all the lines, surfaces, texts, limits and colors of 58 types of figures. 45 are identical. 13 have a small difference, for example the number of marks on an axis. This compares the objects of the figures, not each pixel.
 
-**Can I use my scripts?** Yes, they do not need any change. In a script without display, use `brainstorm nogui` or `brainstorm server`, as before.
+**Can I use my scripts?** Most scripts of computation work without any change: we ran the scripts of three tutorials. A script can need a change if it calls Java directly, or if it opens a window or a type of figure that the web version does not have. In a script without display, use `brainstorm nogui` or `brainstorm server`, as before.
 
 **Can I work without Internet?** Yes, after the first start.
 

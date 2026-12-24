@@ -2,11 +2,33 @@
 
 "Tested" = a test was run. "Read" = checked only in the code. The commits are on the branch `web-gui`.
 
+## 2026-12-24: corrections after the seventh Codex review
+Six reviews: page, figures, functions of MATLAB, gateway, corrections of Brainstorm, documents.
+
+| What | State |
+|---|---|
+| **Results saved in the wrong subject.** In a process that asks for a subject or a folder, the user can write a new name in the list. The web version ignored this name, and the results went into the subject that was selected before. All the versions before this one have this error | Corrected (`JComboBox.m`). Tested with a real process, R2024a and R2026b (`forms.test.js`), and in the page (`lists.test.js`). The tests failed before |
+| Window with a text and other controls: error, because the text is a Java text | Corrected (`JOptionPane.m`), tested (`test_components.m`) |
+| A protocol that was renamed or removed in this window was not seen as a change to save, when only the list of the protocols changed | Corrected (`bst_web_sync.m`), tested (`test_sync.m`). The test failed before |
+| Surface: the colors on the screen did not change when a surface with values (activity) received fixed colors, or the opposite | Corrected (`scene3d.ts`), tested in 3 browsers. The test failed before |
+| List of the events: the arrow keys changed the selected event, but the time of the figures did not move | Corrected (`ListBox.tsx`), tested in 3 browsers. The test failed before |
+| Long tables (channel editor): the titles disappeared, the keys moved the selection out of the window, and all the rows were in the page | Corrected (`style.css`, `Table.tsx`), tested in 3 browsers. The test failed before |
+| Table: a value was lost if the row went out of the window before Enter | Corrected, tested in 3 browsers |
+| Window of the files: the key Enter opens a folder. The keys Page Up, Page Down, Home and End move in the list | Tested in 3 browsers (Enter). The other keys: only read |
+| Surface with edges and without faces: a click did not select it. Invisible edges are not selected | Corrected, tested (unit test) |
+| Two users of the same installation, first start at the same moment: both built the page in the same folder | Corrected (`build_page.js`), also for two computers with a shared folder. Tested with the file of another program (gateway) |
+| First start longer than 10 minutes (slow network): a second start did not wait anymore | Corrected: 3 hours, tested (gateway) |
+| Option `--home` with a folder relative to the current one: the gateway and MATLAB used two different folders | Corrected, tested (gateway) |
+| The packages of the page are a link to another folder: the update would delete the packages of the other folder | Corrected: refused with a message, tested (gateway) |
+| Speed: selection of a point in long signals, very long lines in the messages of MATLAB, large selections in the lists | Changed, same results in the unit tests. The gain was not measured in the page |
+| The test of the button OK also opened a window that has no result | Test corrected: list of 23 windows written in the test |
+| Developer manual: update from the official Brainstorm, new version, way back. Wrong sentences in the documents | Corrected |
+
 ## 2026-12-24: developer manual, and the button OK
 | What | State |
 |---|---|
-| **The button OK did nothing in 25 windows of options**, for example "Compute head model", "Compute sources", "BEM surfaces", "Import". The page displayed "This window is not available in the browser yet", and the window stayed open. Cause: `gui_release_dialog.m` calls the Java function `isModal`, and the virtual window did not have it. All the versions before this one have this error. My tests only opened these windows and closed them with Cancel | Corrected (`JDialog.m`). New test: OK in 23 windows, and the values that they return (`layout.test.js`). The windows are tested in Chromium, Firefox or WebKit, with R2024a or R2026b, not each one in all of them. The test failed before the correction |
-| New test without MATLAB: all the Java functions used by Brainstorm exist in the virtual classes. It takes one second, and finds this type of error after each update of Brainstorm | `tests/code/java_functions.test.js` |
+| **The button OK did nothing in 25 windows of options**, for example "Compute head model", "Compute sources", "BEM surfaces", "Import". The page displayed "This window is not available in the browser yet", and the window stayed open. Cause: `gui_release_dialog.m` calls the Java function `isModal`, and the virtual window did not have it. All the versions before this one have this error. My tests only opened these windows and closed them with Cancel | Corrected (`JDialog.m`). New test: OK in 23 windows: each one closes and returns a result (`layout.test.js`). The test does not check each value. The windows are tested in Chromium, Firefox or WebKit, with R2024a or R2026b, not each one in all of them. The test failed before the correction |
+| New test without MATLAB: the names of the Java functions used by Brainstorm exist in the virtual classes. It takes one second. It finds a missing name, not a function with a wrong effect | `tests/code/java_functions.test.js` |
 | [Developer manual](DEVELOP.md): nine lessons with complete code, in `examples` | `tests/lessons.js` applies the code of the manual to a copy of Brainstorm and uses it: 11 tests, 3 browsers. The example tab, window and figure were also created with the real Java, R2024a |
 
 ## 2026-12-24: second round, everything compared with the desktop version
@@ -61,11 +83,11 @@ Not changed: figures are not moved with the keyboard; each page has its own plac
 
 ### Results
 - 97 processes of the tutorials in both versions, R2024a: 94 give the same values, 2 differ by less than 0.1 mm (other formula in the server mode of the desktop version), 1 starts with random numbers (Infomax).
-- Exports and imports: 251 of 251 files are the same. FEM (small mesh): 30 of 30. Export and import of a protocol: 42 of 42.
+- Exports and imports: 251 cases with the same outcome in both versions. Some of them fail in both, because of errors of Brainstorm itself. FEM (small mesh): 30 of 30. Export and import of a protocol: 42 of 42.
 - Scripts of the tutorials: connectivity 39 files identical (2 Granger files are missing, their plugin could not be downloaded), simulations 45 files (largest difference 1.1e-15), introduction 229 files with another public recording.
 - Figures: 58 types compared with all their objects. 45 are identical, 13 have a small difference: number of marks (7), type of an object with the same look (4), rounding 1e-18 (1), width of an invisible box (1).
-- Tests without MATLAB: 95 of the page, 39 of the gateway. With the real MATLAB: 50 (R2024a). All pass.
-- Web browser, final code, in Chromium, Firefox and WebKit: `e2e.test.js` 22, `interface.test.js` 18, `layout.test.js` 12, `mouse.test.js` 21, `first_start.test.js` 1. All pass.
+- Tests without MATLAB: 95 of the page, 39 of the gateway. With the real MATLAB: 50 (R2024a). All passed.
+- Web browser, code of this round, in Chromium, Firefox and WebKit: `e2e.test.js` 22, `interface.test.js` 18, `layout.test.js` 12, `mouse.test.js` 21, `first_start.test.js` 1. All passed.
 - Chromium on our computer: with the graphics card, 1 test of the layout failed because Chromium stopped its 3D graphics. It passes with software drawing. In this case the page displays a message and tries again every 10 seconds. The 3D figure has no menu until then. With software drawing on a busy computer, 5 tests of the mouse reached their time limit. They pass with the graphics card.
 - Not tested: Windows, macOS, the real Safari, the official tutorial files (login).
 

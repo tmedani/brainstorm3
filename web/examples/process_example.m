@@ -2,7 +2,7 @@ function varargout = process_example( varargin )
 % PROCESS_EXAMPLE: Example of a process with options. Brainstorm creates the form from the list of options.
 %
 % To try it, copy this file to the folder "process" of your user folder:
-% copyfile(which('process_example'), bst_get('UserProcessDir'))
+% copyfile(fullfile(bst_get('BrainstormHomeDir'), 'web', 'examples', 'process_example.m'), bst_get('UserProcessDir'))
 % See web/DEVELOP.md
 
 % @=============================================================================
