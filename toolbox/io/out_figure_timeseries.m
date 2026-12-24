@@ -57,13 +57,24 @@ global GlobalData;
 % Check montage 
 TsInfo = getappdata(hFig, 'TsInfo');
 if ~isempty(TsInfo) && isfield(TsInfo, 'MontageName') && ~isempty(TsInfo.MontageName)
-    sMontage = panel_montage('GetMontage', TsInfo.MontageName);
-    if ~isempty(sMontage) && ~isequal(sMontage.DispNames, sMontage.ChanNames)
+    sMontage = panel_montage('GetMontage', TsInfo.MontageName, hFig);
+    if ~isempty(sMontage) && ~isequal(sMontage(1).DispNames(:), sMontage(1).ChanNames(:))
         error(['Cannot export selected montage "' TsInfo.MontageName '".' 10 'Select montage "All channels" or use process "Apply montage".']);
+    end
+    % The scaling factor of the gradiometers cannot be removed if the montage adds signals from different types of sensors
+    if ~isempty(sMontage) && IsMixedTypes(sMontage(1), hFig)
+        error(['Cannot export selected montage "' TsInfo.MontageName '": it combines different types of sensors.' 10 'Select montage "All channels" or use process "Apply montage".']);
     end
 end
 % Get values  (this takes care of the time selection)
-[TSMat, iDS, iFig] = gui_figure_data(hFig, varargin{:});
+[TSMat, iDS, iFig, iLines] = gui_figure_data(hFig, varargin{:});
+if isempty(TSMat)
+    error('There are no signals to export in this figure.');
+end
+% Get the channel corresponding to each exported signal (with a montage: not the same as the channels of the figure)
+if strcmpi(TSMat.FigType, 'DataTimeSeries')
+    iRows = GetExportedChannels(iDS, iFig, iLines{1});
+end
 
 
 %% ===== PARSE INPUTS =====
@@ -174,12 +185,6 @@ elseif strcmpi(TSFile, 'Database')
         error('You can use the "Database" option only to extract recordings time series.');
     end
     
-    % Get mouse selected channels
-    [RowNames, iRows] = figure_timeseries('GetFigSelectedRows', hFig, {GlobalData.DataSet(iDS).Channel.Name});
-    % Get the selected channels
-    if isSelectedChannels && isempty(iRows)
-        iRows = GlobalData.DataSet(iDS).Figure(iFig).SelectedChannels;
-    end
     % Get the real ammount of channels
     nChannels = length(GlobalData.DataSet(iDS).Measures.ChannelFlag);
     % Initialize returned data matrix
@@ -269,7 +274,7 @@ else
     % Get channel file
     if strcmpi(TSMat.FigType, 'DataTimeSeries')
         ChannelMat = in_bst_channel(GlobalData.DataSet(iDS).ChannelFile);
-        ChannelMat.Channel = ChannelMat.Channel(GlobalData.DataSet(iDS).Figure(iFig).SelectedChannels);
+        ChannelMat.Channel = ChannelMat.Channel(iRows);
     end
     % Save one file per axes
     for iCell = 1:nbBlocks
@@ -304,10 +309,59 @@ else
         end
     end
 end
+end
 
 
+%% ===== MONTAGE WITH DIFFERENT SENSORS =====
+% Returns 1 if one signal of the montage is computed from sensors of a different type
+function isMixed = IsMixedTypes(sMontage, hFig)
+    global GlobalData;
+    isMixed = 0;
+    [hFig, iFig, iDS] = bst_figures('GetFigure', hFig);
+    if isempty(iDS) || isempty(GlobalData.DataSet(iDS).Channel) || (size(sMontage.Matrix, 1) ~= length(sMontage.DispNames)) || (size(sMontage.Matrix, 2) ~= length(sMontage.ChanNames))
+        return;
+    end
+    AllNames = strrep({GlobalData.DataSet(iDS).Channel.Name}, ' ', '');
+    [isFound, iChan] = ismember(lower(strrep(sMontage.ChanNames(:)', ' ', '')), lower(AllNames));
+    Types = repmat({''}, 1, length(iChan));
+    Types(isFound) = {GlobalData.DataSet(iDS).Channel(iChan(isFound)).Type};
+    for i = 1:length(Types)
+        iUsed = find((sMontage.Matrix(i,:) ~= 0) & isFound);
+        if isFound(i) && ~all(strcmpi(Types(iUsed), Types{i}))
+            isMixed = 1;
+            return;
+        end
+    end
+end
 
 
-
-
-
+%% ===== GET EXPORTED CHANNELS =====
+% Indices in the channel file of the signals displayed in the figure, in the same order
+function iRows = GetExportedChannels(iDS, iFig, iLines)
+    global GlobalData;
+    sFig = GlobalData.DataSet(iDS).Figure(iFig);
+    AllNames = strrep({GlobalData.DataSet(iDS).Channel.Name}, ' ', '');
+    LinesLabels = strrep(sFig.Handles(1).LinesLabels(:)', ' ', '');
+    % No names available for all the signals: the lines are the channels of the figure
+    if (length(LinesLabels) ~= length(sFig.Handles(1).hLines))
+        iRows = sFig.SelectedChannels(iLines);
+        return;
+    end
+    % Find each signal by its name
+    iRows = zeros(1, length(iLines));
+    for i = 1:length(iLines)
+        % Same comparison as in panel_montage.m
+        iChan = find(strcmpi(LinesLabels{iLines(i)}, AllNames));
+        if (length(iChan) > 1)
+            iChan = find(strcmp(LinesLabels{iLines(i)}, AllNames));
+        end
+        % Several channels with the same name: use the channels of the figure
+        if (length(iChan) > 1)
+            iChan = intersect(iChan, sFig.SelectedChannels);
+        end
+        if (length(iChan) ~= 1) || ismember(iChan, iRows)
+            error(['Cannot export selected montage: signal "' LinesLabels{iLines(i)} '" is not one channel of the file.' 10 'Select montage "All channels" or use process "Apply montage".']);
+        end
+        iRows(i) = iChan;
+    end
+end

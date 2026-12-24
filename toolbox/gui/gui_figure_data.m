@@ -1,4 +1,4 @@
-function [FigData, iDS, iFig] = gui_figure_data( hFig, varargin )
+function [FigData, iDS, iFig, iLines] = gui_figure_data( hFig, varargin )
 % GUI_FIGURE_DATA: Retrieve the time series displayed in figure hFig.
 %
 % USAGE:  FigData = gui_figure_data( hFig )
@@ -46,6 +46,7 @@ FigData = struct('F',          [], ...
                  'AxesLegend', [], ...
                  'Events',     repmat(db_template('Event'),0));
 FigData.F = {};
+iLines = {};
 FigData.AxesTitle = {};
 FigData.AxesLegend = {};
 
@@ -73,6 +74,24 @@ FigData.FigType = GlobalData.DataSet(iDS).Figure(iFig).Id.Type;
 % Only valid for data time series (real channels)
 if strcmpi(GlobalData.DataSet(iDS).Figure(iFig).Id.Type, 'DataTimeSeries')
     iChannel = GlobalData.DataSet(iDS).Figure(iFig).SelectedChannels;
+    % With a montage, the lines are not the selected channels of the figure: use the names of the lines
+    if isfield(Handles(1), 'LinesLabels') && (length(Handles(1).LinesLabels) == length(Handles(1).hLines))
+        AllNames = strrep({GlobalData.DataSet(iDS).Channel.Name}, ' ', '');
+        iLineChannel = zeros(1, length(Handles(1).LinesLabels));
+        for i = 1:length(iLineChannel)
+            iTmp = find(strcmpi(strrep(Handles(1).LinesLabels{i}, ' ', ''), AllNames));
+            % Names that are different only by the case
+            if (length(iTmp) > 1)
+                iTmp = find(strcmp(strrep(Handles(1).LinesLabels{i}, ' ', ''), AllNames));
+            end
+            if (length(iTmp) == 1)
+                iLineChannel(i) = iTmp;
+            end
+        end
+        if all(iLineChannel > 0)
+            iChannel = iLineChannel;
+        end
+    end
     Channel = GlobalData.DataSet(iDS).Channel(iChannel);
 else
     Channel = [];
@@ -148,13 +167,13 @@ for iAxes = 1:length(Handles)
         iPosOffset = find(chOffset > 0);
         if ~isempty(iPosOffset)
             % Apply offsets
-            FigData.F{iAxes}(iPosOffset,:) = FigData.F{iAxes}(iPosOffset,:) - repmat(chOffset, 1, size(FigData.F{iAxes},2));
+            FigData.F{iAxes}(iPosOffset,:) = FigData.F{iAxes}(iPosOffset,:) - repmat(reshape(chOffset(iPosOffset), [], 1), 1, size(FigData.F{iAxes},2));
         end
     end
     % Remove display factor
     FigData.F{iAxes} = FigData.F{iAxes} ./ Factor;
     % Undo the magnetometer / gradiometer scaling (CTF + Neuromag)
-    if ~isempty(Channel)
+    if ~isempty(Channel) && (max(iDispChannels(iSel)) <= length(Channel))
         FigData.F{iAxes} = bst_scale_gradmag( FigData.F{iAxes}, Channel(iDispChannels(iSel)), 'reverse' );
     end
     
@@ -163,11 +182,14 @@ for iAxes = 1:length(Handles)
         FigData.F{iAxes} = FigData.F{iAxes}(:,iTime);
     end
     
+    % Indices of the lines corresponding to each row of F
+    iLines{iAxes} = iDispChannels(iSel);
     % If some sensors are not displayed: recreate a full matrix
     if (length(iDispChannels) ~= length(Handles(iAxes).hLines)) && (length(iSel) == length(hLines))
         Ffull = zeros(length(Handles(iAxes).hLines), size(FigData.F{iAxes},2));
         Ffull(iDispChannels(iSel),:) = FigData.F{iAxes};
         FigData.F{iAxes} = Ffull;
+        iLines{iAxes} = 1:length(Handles(iAxes).hLines);
     end
     
     % === COMMENTS ===
