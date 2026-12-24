@@ -53,7 +53,13 @@ end
 
 
 function Open(name)
+    % Figures that Brainstorm does not register (filter, histograms...)
+    close(findobj(get(0, 'Children'), 'flat', 'Type', 'figure', 'Visible', 'on'));
     sStudy  = bst_get('StudyWithCondition', 'Subject01/Sim');
+    if isempty(sStudy)
+        OpenResult(name);
+        return;
+    end
     Data    = sStudy.Data(1).FileName;
     Results = sStudy.Result(~cellfun(@isempty, strfind({sStudy.Result.FileName}, 'link|')));
     sSubject = bst_get('Subject', 0);
@@ -86,9 +92,114 @@ function Open(name)
             panel_scout('CreateScout', 5000:5040);
             panel_scout('PlotScouts', 1:2);
             panel_scout('UpdatePanel');
-            panel_scout('SetSelectedScouts', 1:2);
-            panel_scout('ViewTimeSeries');
-        otherwise,          error('Unknown figure: %s', name);
+            % Not panel_scout('ViewTimeSeries'): without the main window, there are no selected scouts
+            view_scouts({Results(1).FileName}, 1:2);
+        case 'filter'
+            % Button "View filter response" of the filters
+            [tmp, FiltSpec] = bst_bandpass_hfilter([], 1000, 1, 40, 0, 0, [], 0, 'bst-hfilter-2019'); %#ok<ASGLU>
+            [Hf, Freqs] = oc_freqz(FiltSpec.b, FiltSpec.a, 2^14, 1000);
+            [Ht, t]     = oc_impz(FiltSpec.b, FiltSpec.a, [], 1000);
+            text = '<HTML>Linear phase <B>FIR filter</B><BR>Band-pass: &nbsp;&nbsp;<B>1-40 Hz</B><BR>Stopband attenuation: &nbsp;&nbsp;<B>60 dB</B><BR>';
+            process_bandpass('HFilterDisplay', Hf, Freqs, Ht, t - t(round(length(t)/2)), FiltSpec.transient, text, text, [0 200]);
+        case 'mrihistogram', view_mri_histogram(file_fullpath(Mri));
+        case 'wavelet',     morlet_design(1, 3);
+        case 'energy'
+            % Optical flow
+            sCortex = in_tess_bst(Cortex);
+            rng(1);
+            flow = bsxfun(@times, randn(size(sCortex.Vertices, 1), 3), reshape(2 + sin((1:60) / 5), 1, 1, []));
+            bst_opticalflow_states(flow, sCortex.Faces, sCortex.Vertices, 3, 1:60, 1, true);
+        case 'armetrics'
+            % Button "View spectral metrics"
+            A = cat(3, [.5 0; .4 .3], [-.6 0; 0 -.5]);
+            process_simulate_ar('HDisplayMetrics', A, 120);
+        case 'video'
+            % Movie of a figure, then the player
+            MovieFile = fullfile(bst_get('BrainstormTmpDir'), 'test_figure.avi');
+            hFig = view_surface(Cortex);
+            set(hFig, 'Position', [100 100 400 300]);
+            hWriter = VideoWriter(MovieFile);
+            hWriter.FrameRate = 5;
+            open(hWriter);
+            for i = 1:10
+                camorbit(18, 0);
+                writeVideo(hWriter, getframe(hFig));
+            end
+            close(hWriter);
+            close(hFig);
+            [sStudy, iStudy] = bst_get('StudyWithCondition', 'Subject01/Sim'); %#ok<ASGLU>
+            [tmp, VideoFiles] = import_video(iStudy, MovieFile); %#ok<ASGLU>
+            view_video(VideoFiles{1}, 'VideoReader', 1);
+        otherwise,          OpenResult(name);
+    end
+end
+
+% Results of test_processes.m
+function OpenResult(name)
+    iProtocol = bst_get('Protocol', 'WebProcesses');
+    if isempty(iProtocol)
+        error('Run test_processes.m before.');
+    end
+    if (iProtocol ~= bst_get('iProtocol'))
+        gui_brainstorm('SetCurrentProtocol', iProtocol);
+    end
+    % Last file with these words in its name or its comment
+    TF      = @(varargin)FindFile('Timefreq', varargin{:});
+    Data    = @(varargin)FindFile('Data', varargin{:});
+    Results = @(varargin)FindFile('Result', varargin{:});
+    switch (name)
+        case 'noisecorr',    view_timefreq(TF('noise_correlation'), 'SingleSensor');
+        case 'spikefield',   view_timefreq(TF('spike_field_coherence'), 'SingleSensor');
+        case 'spikefieldall', view_timefreq(TF('spike_field_coherence'), 'AllSensors');
+        case 'raster',       view_timefreq(TF('rasterplot'), 'SingleSensor');
+        case 'phase',        view_timefreq(TF('spiking_phase_locking'), 'SingleSensor');
+        case 'phaseall',     view_timefreq(TF('spiking_phase_locking'), 'AllSensors');
+        case 'tuning'
+            bst_process('CallProcess', 'process_tuning_curves', FindFile('Data', '0raw_processes.mat'), [], 'eventsel', {'Stim On 1', 'Stim On 2', 'Stim On 3'}, ...
+                'spikesel', {'Spikes Channel C3'}, 'timewindow', [0.05, 0.12]);
+        case 'spikeavg',     view_timeseries(Data('data_STA'), 'EEG');
+        case 'epilepsy',     view_surface_data([], Results('epileptogenicity'));
+        case 'stat',         view_timeseries(FindFile('Stat', 't-test paired', 'pdata'), 'EEG');
+        case 'stattopo',     view_topography(FindFile('Stat', 't-test paired', 'pdata'), 'EEG', '2DSensorCap');
+        case 'statcluster',  view_topography(Data('pthresh'), 'EEG', '2DSensorCap');
+        case 'dspm',         view_surface_data([], Results('dSPM'));
+        case 'zscore',       view_surface_data([], Results('zscore'));
+        case 'srcmri',       view_surface_data([], Results('zscore'), [], 'NewFigure'); view_mri([], Results('zscore'));
+        case 'scoutspca',    view_matrix(FindFile('Matrix', 'scout'), 'TimeSeries');
+        case 'scoutsimage',  view_matrix(FindFile('Matrix', 'scout'), 'Image');
+        case 'arsignals',    view_matrix(FindFile('Matrix', 'Simulated AR'), 'TimeSeries');
+        case 'corr',         view_connect(TF('connectn_corr'), 'Image');
+        case 'granger',      view_connect(TF('connectn_granger'), 'GraphFull');
+        case 'pte',          view_connect(TF('connectn_pte'), 'GraphFull');
+        case 'grangerimage', view_connect(TF('connectn_granger'), 'Image');
+        case 'spgranger',    view_spectrum(TF('spgranger'), 'Spectrum');
+        case 'coherence',    view_connect(TF('connectn_cohere'), 'Image');
+        case 'plv',          view_connect(TF('plv'), 'Image');
+        case 'henv',         view_connect(TF('henv'), 'Image');
+        case 'fooof',        view_spectrum(TF('specparam'), 'Spectrum');
+        case 'morletall',    view_timefreq(TF('ersd'), 'AllSensors');
+        case 'morletlayout', view_timefreq(TF('ersd'), '2DSensorCap');
+        case 'morletseries', view_spectrum(TF('ersd'), 'TimeSeries');
+        case 'hilbert',      view_timefreq(TF('hilbert'), 'SingleSensor');
+        case 'tpac',         view_timefreq(TF('canolty'), 'SingleSensor');
+        case 'pacmap',       view_pac(TF('pac_fullmaps'));
+        otherwise,           error('Unknown figure: %s', name);
+    end
+end
+
+function fileName = FindFile(type, varargin)
+    sStudies = bst_get('ProtocolStudies');
+    fileName = '';
+    for sStudy = [sStudies.Study, sStudies.AnalysisStudy, sStudies.DefaultStudy]
+        for sFile = sStudy.(type)
+            text = [sFile.FileName, ' ', sFile.Comment];
+            if all(cellfun(@(c)~isempty(strfind(lower(text), lower(c))), varargin))
+                fileName = sFile.FileName;
+            end
+        end
+    end
+    if isempty(fileName)
+        error('No file: %s', sprintf('%s ', varargin{:}));
     end
 end
 
