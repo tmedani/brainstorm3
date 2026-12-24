@@ -14,9 +14,10 @@ const FILE = 'web_is_open.json';
 const PORT_FILE = 'web_port.json';
 const LOCK_FILE = 'web_start.lock';
 const ASK_DELAY = 2000;
-// Lock without a known owner, and lock of a program that is running: the first start downloads and builds the page
+// Lock without a known owner, and lock of a program that is running. The first start downloads and builds the page: with a slow
+// connection, this can be long. The second limit is only for another program that received the number of a program that stopped.
 const UNKNOWN_DELAY = 30000;
-const START_DELAY = 600000;
+const START_DELAY = 3 * 3600000;
 
 function read(folder) {
   try {
@@ -58,18 +59,18 @@ function removeOldLock(file, text) {
   }
 }
 
-function isOldLock(file, text) {
+function isOldLock(file, text, unknownDelay) {
   let owner = null;
   try {
     owner = JSON.parse(text);
   } catch { /* The other program writes it now, or it was stopped at this moment */ }
   const isHere = owner !== null && owner.host === hostname();
   if (isHere && !isRunning(owner.pid)) return true;
-  return Date.now() - statSync(file).mtimeMs > (isHere ? START_DELAY : UNKNOWN_DELAY);
+  return Date.now() - statSync(file).mtimeMs > (isHere ? START_DELAY : unknownDelay);
 }
 
 /** Two starts at the same moment: the second one waits, and then finds the page of the first one. */
-export async function startAlone(folder, start, { log = console.log, messageDelay = 3000 } = {}) {
+export async function startAlone(folder, start, { log = console.log, messageDelay = 3000, what = 'Brainstorm is starting', unknownDelay = UNKNOWN_DELAY } = {}) {
   const file = path.join(folder, LOCK_FILE);
   const text = JSON.stringify({ pid: process.pid, host: hostname(), id: randomBytes(8).toString('hex') });
   const begin = Date.now();
@@ -85,11 +86,11 @@ export async function startAlone(folder, start, { log = console.log, messageDela
       if (err.code !== 'EEXIST') break;
       try {
         const other = readFileSync(file, 'utf8');
-        if (isOldLock(file, other)) removeOldLock(file, other);
+        if (isOldLock(file, other, unknownDelay)) removeOldLock(file, other);
       } catch { /* The other program deleted it now */ }
       if (!hasMessage && Date.now() - begin > messageDelay) {
         hasMessage = true;
-        log(`Brainstorm is starting in another window: waiting... If this is not correct, delete this file: ${file}`);
+        log(`${what} in another window: waiting... If this is not correct, delete this file: ${file}`);
       }
       await new Promise((resolve) => setTimeout(resolve, 50 + 50 * Math.random()));
     }

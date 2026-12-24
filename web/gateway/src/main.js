@@ -11,7 +11,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { buildPage } from './build_page.js';
+import { buildPageAlone } from './build_page.js';
 import { watchIdle } from './idle.js';
 import { Matlab } from './matlab.js';
 import { findOpen, listen, removeOpenFile, startAlone, writeOpenFile } from './open_file.js';
@@ -55,13 +55,14 @@ if (options.help) {
   process.exit(0);
 }
 
-// Same folder as bst_get('BrainstormUserDir')
-const userDir = path.join(options.home ?? homedir(), '.brainstorm');
+// Same folder as bst_get('BrainstormUserDir'). MATLAB starts in another folder: the address must be complete
+const home = options.home && path.resolve(options.home);
+const userDir = path.join(home ?? homedir(), '.brainstorm');
 const webDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const brainstormDir = path.dirname(webDir);
 const pageDir = path.join(webDir, 'client', 'dist');
 const key = randomBytes(24).toString('hex');
-const matlab = new Matlab({ brainstormDir, matlab: options.matlab, isLocal: options.local, home: options.home, logFile: options.log, hasPages: () => server.countPages() > 0 });
+const matlab = new Matlab({ brainstormDir, matlab: options.matlab, isLocal: options.local, home, logFile: options.log, hasPages: () => server.countPages() > 0 });
 const commands = Object.keys(JSON.parse(readFileSync(path.join(webDir, 'contract', 'commands.json'), 'utf8')));
 const server = createServer({ matlab, key, commands, pageDir, onQuit: stop });
 
@@ -70,7 +71,7 @@ const link = await startAlone(userDir, async () => {
   if (other) return other;
   // Not before: a page that is open uses these files
   try {
-    buildPage();
+    await buildPageAlone();
   } catch (err) {
     console.error(err.message);
     process.exitCode = 1;

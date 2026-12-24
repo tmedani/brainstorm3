@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import { hostname, tmpdir } from 'node:os';
@@ -9,7 +9,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { buildPage, getPageState, getSourceHash } from '../src/build_page.js';
+import { buildPage, buildPageAlone, getPageState, getSourceHash } from '../src/build_page.js';
 import { watchIdle } from '../src/idle.js';
 import { Matlab } from '../src/matlab.js';
 import { MessageReader, toHead, toLine } from '../src/messages.js';
@@ -628,14 +628,18 @@ test('the terminal is closed: Brainstorm continues to answer, then closes correc
     const socket = net.connect(Number(process.env.BST_WEB_PORT), '127.0.0.1');
     const send = (m) => socket.write(JSON.stringify(m) + '\\n');
     send({ event: 'hello', secret: process.env.BST_WEB_SECRET }); send({ event: 'ready' });
+    fs.writeFileSync('${home}/home.txt', process.env.BST_WEB_HOME);
     setInterval(() => console.log('BST> working'), 20);
     socket.on('data', (d) => { if (String(d).includes('"quit"')) { fs.writeFileSync('${home}/closed', ''); send({ event: 'closed' }); setTimeout(() => process.exit(0), 50); } });
   `, { mode: 0o755 });
-  const main = spawn(process.execPath, [fileURLToPath(new URL('../src/main.js', import.meta.url)), '--home', home, '--matlab', program, '--no-open'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const main = spawn(process.execPath, [fileURLToPath(new URL('../src/main.js', import.meta.url)), '--home', path.basename(home), '--matlab', program, '--no-open'], { cwd: path.dirname(home), stdio: ['ignore', 'pipe', 'pipe'] });
+  after(() => main.exitCode === null && main.kill('SIGKILL'));
   let text = '';
   main.stdout.on('data', (data) => (text += data));
   for (let i = 0; i < 500 && !text.includes('working'); i++) await new Promise((resolve) => setTimeout(resolve, 20));
   const [, address, key] = /(http:\S+)#key=(\S+)/.exec(text);
+  // Folder written from the current folder: MATLAB starts in another one
+  assert.equal(readFileSync(path.join(home, 'home.txt'), 'utf8'), path.join(realpathSync(path.dirname(home)), path.basename(home)));
   main.stdout.destroy();
   main.stderr.destroy();
   await new Promise((resolve) => setTimeout(resolve, 600));
@@ -708,6 +712,60 @@ test('a new link does not cancel the previous one', async () => {
   assert.notEqual((await post(`${url}/api/open`, { code: first })).status, 200, 'only one time');
 });
 
+test('page: two users of the same installation build it one after the other', async () => {
+  const dir = path.join(mkdtempSync(path.join(tmpdir(), 'bst-client-')), 'web', 'client');
+  mkdirSync(path.join(dir, 'src'), { recursive: true });
+  mkdirSync(path.join(dir, 'node_modules'));
+  writeFileSync(path.join(dir, 'src', 'main.tsx'), 'one');
+  writeFileSync(path.join(dir, 'package-lock.json'), JSON.stringify({ packages: {} }));
+  writeFileSync(path.join(dir, 'node_modules', '.package-lock.json'), JSON.stringify({ packages: {} }));
+  const calls = [];
+  const run = (clientDir, args) => {
+    // During the build, the file of the lock exists
+    calls.push(`${args} ${existsSync(path.join(dir, 'web_start.lock'))}`);
+    mkdirSync(path.join(dir, 'dist'));
+    writeFileSync(path.join(dir, 'dist', 'index.html'), 'page');
+    writeFileSync(path.join(dir, 'dist', 'source.txt'), getSourceHash(clientDir));
+  };
+  const options = { clientDir: dir, run, log: () => {}, version: '26.13.1' };
+  await buildPageAlone(options);
+  assert.deepEqual(calls, ['run build true']);
+  assert.ok(!existsSync(path.join(dir, 'web_start.lock')));
+  // Another program builds the page now, here or on another computer: wait, then use its page
+  for (const [host, age] of [[hostname(), 0], ['another-computer', 60000]]) {
+    rmSync(path.join(dir, 'dist'), { recursive: true });
+    const lock = path.join(dir, 'web_start.lock');
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, host }));
+    utimesSync(lock, new Date(), new Date(Date.now() - age));
+    let isReady = false;
+    const second = buildPageAlone(options).then(() => (isReady = true));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.ok(!isReady && existsSync(lock) && calls.length === 1, host);
+    mkdirSync(path.join(dir, 'dist'));
+    writeFileSync(path.join(dir, 'dist', 'index.html'), 'page');
+    writeFileSync(path.join(dir, 'dist', 'source.txt'), getSourceHash(dir));
+    rmSync(lock);
+    await second;
+    assert.equal(calls.length, 1, 'the page is not built two times');
+  }
+  // The build stops with an error: the next one can start
+  rmSync(path.join(dir, 'dist'), { recursive: true });
+  await assert.rejects(buildPageAlone({ ...options, run: () => { throw new Error('no space'); } }), /no space/);
+  assert.ok(!existsSync(path.join(dir, 'web_start.lock')));
+});
+
+test('page: the packages of another installation are never replaced', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'bst-client-'));
+  const dir = path.join(root, 'copy');
+  mkdirSync(path.join(dir, 'src'), { recursive: true });
+  mkdirSync(path.join(root, 'original'));
+  symlinkSync(path.join(root, 'original'), path.join(dir, 'node_modules'), 'junction');
+  writeFileSync(path.join(dir, 'package-lock.json'), JSON.stringify({ packages: { 'node_modules/a': { version: '1.0.0' } } }));
+  const calls = [];
+  assert.throws(() => buildPage({ clientDir: dir, run: (_, args) => calls.push(args), log: () => {}, version: '26.13.1' }), /link/);
+  assert.deepEqual(calls, []);
+});
+
 test('two starts at the same moment: one after the other', { timeout: 20000 }, async () => {
   const folder = mkdtempSync(path.join(tmpdir(), 'bst-lock-'));
   const steps = [];
@@ -742,9 +800,17 @@ test('two starts at the same moment: one after the other', { timeout: 20000 }, a
   rmSync(file);
   await last;
   assert.ok(steps.includes('E'));
-  // A very old file never blocks Brainstorm
+  // The first start can be long: the program that is still running keeps its file
   writeFileSync(file, JSON.stringify({ pid: process.pid, host: hostname() }));
-  utimesSync(file, new Date(), new Date(Date.now() - 3600000));
+  utimesSync(file, new Date(), new Date(Date.now() - 1800000));
+  const slow = startAlone(folder, async () => steps.push('G'), { log: () => {} });
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.ok(!steps.includes('G') && existsSync(file));
+  rmSync(file);
+  await slow;
+  // A very old file never blocks Brainstorm: another program can have the same number
+  writeFileSync(file, JSON.stringify({ pid: process.pid, host: hostname() }));
+  utimesSync(file, new Date(), new Date(Date.now() - 4 * 3600000));
   await startAlone(folder, async () => steps.push('F'));
   assert.ok(steps.includes('F'));
 });

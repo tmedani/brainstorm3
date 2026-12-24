@@ -7,9 +7,10 @@
 // Usage: node web/gateway/src/build_page.js [--stamp]
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { startAlone } from './open_file.js';
 
 const CLIENT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'client');
 // Relative to web/client
@@ -67,6 +68,9 @@ export function buildPage({ clientDir = CLIENT_DIR, run = runNpm, log = console.
     const [major, minor] = version.split('.').map(Number);
     if (major < NODE_VERSION[0] || (major === NODE_VERSION[0] && minor < NODE_VERSION[1])) throw new Error(`Node.js ${NODE_VERSION.join('.')} or more recent is needed, this one is ${version}.`);
     if (!isInstalled(clientDir)) {
+      // npm would delete the packages of the other folder
+      const packages = path.join(clientDir, 'node_modules');
+      if (lstatSync(packages, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`The packages of the page changed, and this folder is a link: delete the link, and start again.\n${packages}`);
       log('BST> Downloading the packages of the page (Internet connection needed, only once)...');
       const text = run(clientDir, 'ci --ignore-scripts --no-audit --no-fund');
       // Without Internet, some versions of npm stop with an error message, but with the status of a success
@@ -82,12 +86,22 @@ export function buildPage({ clientDir = CLIENT_DIR, run = runNpm, log = console.
   }
 }
 
+const BUILD_DELAY = 20 * 60000;
+
+/** Several users, or several windows, can use the same installation of Brainstorm: only one of them builds the page. */
+export async function buildPageAlone(options = {}) {
+  const { clientDir = CLIENT_DIR, log = console.log } = options;
+  if (getPageState(clientDir) === 'ok') return;
+  // The folder can be shared by several computers, and the download of the packages can be long
+  await startAlone(clientDir, () => buildPage(options), { log, what: 'The page of the web interface is built', unknownDelay: BUILD_DELAY });
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   // After "npm run build": remember the source code of this page
   if (process.argv[2] === '--stamp') writeFileSync(getStampFile(CLIENT_DIR), getSourceHash(CLIENT_DIR) + '\n');
   else {
     try {
-      buildPage();
+      await buildPageAlone();
     } catch (err) {
       console.error(err.message);
       process.exitCode = 1;
