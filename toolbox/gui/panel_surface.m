@@ -721,6 +721,10 @@ function SelectHemispheres(name)
     % Get surface properties
     TessInfo = getappdata(hFig, 'Surface');
     iSurf    = getappdata(hFig, 'iSurface');
+    % No surface in this figure
+    if isempty(TessInfo) || isempty(iSurf)
+        return;
+    end
     % Ignore MRI
     if strcmpi(TessInfo(iSurf).Name, 'Anatomy')
         return;
