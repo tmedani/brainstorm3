@@ -58,8 +58,8 @@ Not changed: figures are not moved with the keyboard; each page has its own plac
 - Scripts of the tutorials: connectivity 39 files identical (2 Granger files are missing, their plugin could not be downloaded), simulations 45 files (largest difference 1.1e-15), introduction 229 files with another public recording.
 - Figures: 58 types compared with all their objects. 45 are identical, 13 have a small difference: number of marks (7), type of an object with the same look (4), rounding 1e-18 (1), width of an invisible box (1).
 - Tests without MATLAB: 95 of the page, 40 of the gateway. With the real MATLAB: 50 (R2024a). All pass.
-- Web browser, final code, in Chromium, Firefox and WebKit: `e2e.test.js` 22, `interface.test.js` 18, `layout.test.js` 12. All pass. `mouse.test.js` 21: all pass, before the last correction (iEEG tab, only in the style sheet of the panels).
-- Chromium on our computer: with software drawing and a load of 170, 5 tests of the mouse stopped at their time limit, and they pass with the graphics card. With the graphics card, 1 test of the layout failed because Chromium stopped its 3D graphics, and it passes with software drawing. In this case the page displays a message and tries again every 10 seconds. The 3D figure has no menu until then.
+- Web browser, final code, in Chromium, Firefox and WebKit: `e2e.test.js` 22, `interface.test.js` 18, `layout.test.js` 12, `mouse.test.js` 21, `first_start.test.js` 1. All pass.
+- Chromium on our computer: with the graphics card, 1 test of the layout failed because Chromium stopped its 3D graphics. It passes with software drawing. In this case the page displays a message and tries again every 10 seconds. The 3D figure has no menu until then. With software drawing on a busy computer, 5 tests of the mouse reached their time limit. They pass with the graphics card.
 - Not tested: Windows, macOS, the real Safari, the official tutorial files (login).
 
 ### Differences with the desktop version, on purpose
