@@ -1,0 +1,161 @@
+function test_open(part)
+% TEST_OPEN: Brainstorm is already open: messages of the desktop version and of the web version, see bst_web_open.m
+%
+% USAGE:  test_open('file')    : Content of is_started.txt. MATLAB without Java, after bst_web('Init')
+%         test_open('messages'): MATLAB with Java: "brainstorm web" displays its messages in this Command Window
+%         test_open('desktop') : MATLAB with Java and a display, while the web version is open with the same BST_WEB_HOME
+%
+% For the second part, the program that opens the web browser must write its address in the file $BST_TEST_LINKS.
+
+% Authors: Takfarinas Medani, 2026
+
+    switch (part)
+        case 'file',    TestFile();
+        case 'desktop', TestDesktop();
+        case 'messages', TestMessages();
+    end
+    fprintf('OK     test_open %s\n', part);
+end
+
+
+function TestFile()
+    startFile = fullfile(bst_get('BrainstormUserDir'), 'is_started.txt');
+    % This MATLAB
+    str = fileread(startFile);
+    assert(~isempty(strfind(str, sprintf('Process: %d (web browser)', feature('getpid')))), str);
+    old = str;
+    cleanup = onCleanup(@()WriteFile(startFile, old));
+    host = bst_web_open('GetHostName');
+    % A MATLAB that is open: the parent of this one, or this one with another number
+    [status, pid] = system('sleep 0.1 & echo $!'); %#ok<ASGLU>
+    pause(0.5);
+    Check(startFile, sprintf('Brainstorm started: 01-Jan-2026\nHost: %s / 1.2.3.4 (Linux)\nProcess: %d (desktop version)\n', host, str2double(pid)), 'closed', 'desktop version');
+    other = str2double(getenv('BST_TEST_PID'));
+    if ~isnan(other)
+        Check(startFile, sprintf('Brainstorm started: 01-Jan-2026\nHost: %s (Linux)\nProcess: %d (desktop version)\n', upper(host), other), 'open', 'desktop version');
+        Check(startFile, sprintf('Brainstorm started: 01-Jan-2026\nHost: other.edu / 1.2.3.4 (Linux)\nProcess: %d (desktop version)\n', other), 'unknown', 'desktop version');
+    end
+    % Written by a version without the process
+    Check(startFile, sprintf('Brainstorm started: 01-Jan-2026\nUser: me\nHost: Unknown (GLNXA64)\n'), 'unknown', '');
+    delete(startFile);
+    s = bst_web_open('ReadStart');
+    assert(strcmp(s.state, 'none'));
+end
+
+function Check(startFile, str, state, name)
+    WriteFile(startFile, str);
+    s = bst_web_open('ReadStart');
+    assert(isequal({s.state, s.name, s.date}, {state, name, '01-Jan-2026'}), jsonencode(s));
+end
+
+function WriteFile(fileName, str)
+    fid = fopen(fileName, 'w');
+    fwrite(fid, str);
+    fclose(fid);
+end
+
+
+function TestDesktop()
+    linkFile = getenv('BST_TEST_LINKS');
+    BstDir = fileparts(which('brainstorm'));
+    % "Cancel", then "Open the page": the desktop version does not start
+    for button = {'Cancel', 'Open the page'}
+        if exist(linkFile, 'file'), delete(linkFile); end
+        t = timer('StartDelay', 2, 'Period', 1, 'ExecutionMode', 'fixedSpacing', 'TimerFcn', @(h,ev)ClickButton(h, button{1}));
+        start(t);
+        brainstorm start local;
+        text = t.UserData;
+        delete(t);
+        assert(~isempty(strfind(text, 'already open in your web browser')) && ~isempty(regexp(text, 'http://127\.0\.0\.1:\d+', 'once')), text);
+        assert(~isappdata(0, 'BrainstormRunning'), 'Started');
+        pause(1);
+        if strcmp(button{1}, 'Cancel')
+            assert(~exist(linkFile, 'file'), 'Page opened');
+        else
+            assert(~isempty(regexp(fileread(linkFile), 'http://127\.0\.0\.1:\d+/#open(=|%3D)[0-9a-f]+', 'once')), 'No page');
+        end
+    end
+    % A second "brainstorm web" opens the same page
+    delete(linkFile);
+    str = evalc('brainstorm web local');
+    assert(~isempty(strfind(str, 'is open in the web browser')) && isempty(strfind(str, 'Starting')), str);
+    pause(1);
+    assert(exist(linkFile, 'file') == 2);
+    % Without window: only a message
+    cd(BstDir);
+    str = evalc('brainstorm server local');
+    assert(~isempty(strfind(str, 'already open in your web browser')), str);
+    assert(isappdata(0, 'BrainstormRunning'));
+    brainstorm stop;
+end
+
+function TestMessages()
+    userDir = bst_get('BrainstormUserDir');
+    diaryFile = [tempname '.txt'];
+    diary(diaryFile);
+    brainstorm web local;
+    % This MATLAB is free during the start
+    WaitText(diaryFile, 'Brainstorm: http://127\.0\.0\.1:\d+/#key=', 40);
+    WaitText(diaryFile, 'BST> Loading current protocol', 60);
+    if ~ispc
+        [status, res] = system(['ls -l "' fullfile(userDir, 'web_messages.log') '"']); %#ok<ASGLU>
+        assert(strncmp(res, '-rw-------', 10), res);
+    end
+    % The end is also displayed, and then the file is not read anymore
+    pid = regexp(fileread(fullfile(userDir, 'web_is_open.json')), '"pid":(\d+)', 'tokens', 'once');
+    system(['kill -INT ' pid{1}]);
+    pause(2);
+    assert(exist(fullfile(userDir, 'web_is_open.json'), 'file') == 2, 'Ctrl+C must not stop the web version');
+    system(['kill ' pid{1}]);
+    WaitText(diaryFile, 'Brainstorm is closed\.', 60);
+    pause(2);
+    t = timerfindall('Name', 'BrainstormWebMessages');
+    assert(isempty(t) || strcmp(t.Running, 'off'), 'Still reading');
+    diary off;
+end
+
+function WaitText(fileName, pattern, delay)
+    for i = 1:2*delay
+        pause(0.5);
+        diary off;
+        str = fileread(fileName);
+        diary(fileName);
+        if ~isempty(regexp(str, pattern, 'once'))
+            return;
+        end
+    end
+    error('Not displayed: %s', pattern);
+end
+
+
+function ClickButton(t, name)
+    windows = java.awt.Window.getWindows();
+    for i = 1:length(windows)
+        if windows(i).isVisible() && isa(windows(i), 'javax.swing.JDialog')
+            [jButton, text] = Find(windows(i).getContentPane(), name, '');
+            if ~isempty(jButton)
+                t.UserData = text;
+                stop(t);
+                jButton.doClick();
+                return;
+            end
+        end
+    end
+end
+
+function [jButton, text] = Find(jParent, name, text)
+    jButton = [];
+    comps = jParent.getComponents();
+    for i = 1:length(comps)
+        if isa(comps(i), 'javax.swing.JLabel')
+            text = [text 10 char(comps(i).getText())]; %#ok<AGROW>
+        elseif isa(comps(i), 'javax.swing.JButton') && strcmp(char(comps(i).getText()), name)
+            jButton = comps(i);
+        elseif isa(comps(i), 'java.awt.Container')
+            [jFound, text] = Find(comps(i), name, text);
+            if ~isempty(jFound)
+                jButton = jFound;
+            end
+        end
+    end
+end

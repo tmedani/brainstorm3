@@ -13,6 +13,7 @@ import { buildTree, EMPTY_TREE, getAncestors } from '../tree/model';
 import { forgetDrawings, graphics, openPopup, readDrawings, receiveDrawing } from './drawing';
 import { notify, run, showToast } from './messages';
 import { getState, NO_FIGURES, setState } from './store';
+import { addOutput } from '../text/terminal';
 
 // ===== SESSION =====
 export async function start(): Promise<void> {
@@ -42,6 +43,9 @@ function receive(event: ServerEvent): void {
       if ((event.state === 'ready' || event.state === 'busy') && !wasOpen) void openSession();
       break;
     }
+    case 'log':
+      setState((s) => ({ output: addOutput(event.isAll ? '' : s.output, event.text) }));
+      break;
     case 'progress':
       setState({ progress: event.isVisible ? event : null });
       break;
@@ -105,7 +109,7 @@ function receive(event: ServerEvent): void {
 }
 
 /** The browser can refuse to write in the clipboard: then, show the text. Only the page in front can do it. */
-async function copyText(text: string): Promise<void> {
+export async function copyText(text: string): Promise<void> {
   if (!document.hasFocus()) return;
   try {
     await navigator.clipboard.writeText(text);

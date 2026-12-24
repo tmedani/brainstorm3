@@ -11,6 +11,7 @@ function varargout = bst_web_tree( varargin )
 %                  bst_web_tree('Delete', ids)
 %                  bst_web_tree('Copy', ids, isCut)
 %                  bst_web_tree('Paste', ids)
+%                  bst_web_tree('Move', ids, id)         : Files moved with the mouse to another folder
 %                  bst_web_tree('SetMode', mode)         : 'Subjects', 'StudiesSubj', 'StudiesCond'
 %                  bst_web_tree('SetProtocol', iProtocol)
 %                  bst_web_tree('SendChanges')           : Tell the browser if the tree changed
@@ -334,6 +335,21 @@ end
 function Paste(ids) %#ok<DEFNU>
     CheckReadOnly();
     panel_protocols('PasteNode', GetNodes(ids));
+end
+
+% Same as protocolTreeDrop_Callback in panel_protocols.m, with the types of TreeDragTransferHandler.java
+function Move(ids, id) %#ok<DEFNU>
+    CheckReadOnly();
+    srcNodes = GetNodes(ids);
+    destNode = GetNodes({id});
+    if ~ismember(lower(char(destNode.getType())), {'defaultanat', 'study', 'studysubject', 'defaultstudy', 'condition', 'rawcondition', 'subject', 'folder'}) || ...
+            ~ismember(lower(char(srcNodes(1).getType())), {'data', 'datalist', 'results', 'kernel', 'timefreq', 'matrix', 'matrixlist', 'dipoles', 'channel', ...
+            'noisecov', 'ndatacov', 'headmodel', 'tess', 'other', 'cortex', 'innerskull', 'outerskull', 'scalp', 'anatomy'})
+        error('BstWeb:Move', 'Only files can be moved, and only to a folder.');
+    end
+    if panel_protocols('CopyNode', srcNodes, 1)
+        panel_protocols('PasteNode', destNode);
+    end
 end
 
 function CheckReadOnly()

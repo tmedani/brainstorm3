@@ -271,6 +271,53 @@ a.button:hover {
     / minmax(120px, min(var(--explorer), 38vw)) 5px minmax(150px, min(var(--tools), 30vw)) 5px minmax(min(320px, 30vw), 1fr);
 }
 
+/* ===== MESSAGES OF MATLAB ===== */
+.output {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  height: 200px;
+  min-height: 90px;
+  max-height: 70vh;
+  margin: 0 6px 6px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.output > header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px 3px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.output h2 {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.output-help {
+  flex: 1;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.output pre {
+  flex: 1;
+  margin: 0;
+  padding: 6px 10px;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .explorer {
   grid-area: explorer;
 }
@@ -556,6 +603,13 @@ a.button:hover {
   border-radius: 4px;
   background: var(--selection);
   box-shadow: inset 0 0 0 1px var(--blue-soft);
+}
+
+/* The files moved with the mouse go to this folder */
+.tree-row.is-target {
+  border-radius: 4px;
+  background: var(--selection);
+  box-shadow: inset 0 0 0 2px var(--blue);
 }
 
 .tree-content {
@@ -1397,6 +1451,12 @@ input[type='range']::-moz-range-thumb {
 
 .ui-menubar > .ui-toolbar {
   flex: 1;
+}
+
+/* A list of buttons larger than the panel (Surface: one button for each surface) continues on the next line */
+.tool-column .ui-toolbar:not(.is-vertical),
+.tool-column .ui-menubar {
+  flex-wrap: wrap;
 }
 
 .ui-toolbar.is-vertical {

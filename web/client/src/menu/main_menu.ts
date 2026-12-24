@@ -7,7 +7,7 @@ import { call, isWorking } from '../api/connection';
 import { toList } from '../api/decode';
 import type { MenuItem } from '../api/types';
 import { stopMatlab } from '../state/actions';
-import { getState } from '../state/store';
+import { getState, setState } from '../state/store';
 
 const openPage = (url: string) => () => window.open(url, '_blank', 'noopener');
 
@@ -22,6 +22,7 @@ function addPageItems(name: string, items: MenuItem[]): MenuItem[] {
     return [
       { kind: 'item', text: 'Brainstorm website', icon: 'iconExplorer', run: openPage('https://neuroimage.usc.edu/brainstorm/') },
       { kind: 'item', text: 'Brainstorm forum', icon: 'iconExplorer', run: openPage('https://neuroimage.usc.edu/forums/') },
+      { kind: 'item', text: 'Messages of MATLAB', run: () => setState((s) => ({ isOutput: !s.isOutput })) },
       { kind: 'separator' }, ...items];
   }
   return items;

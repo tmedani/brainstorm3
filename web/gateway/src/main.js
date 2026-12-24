@@ -7,12 +7,14 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { buildPage } from './build_page.js';
 import { watchIdle } from './idle.js';
 import { Matlab } from './matlab.js';
+import { findOpen, removeOpenFile, writeOpenFile } from './open_file.js';
 import { createServer } from './server.js';
 
 const HELP = `Brainstorm in a web browser
@@ -22,9 +24,12 @@ Usage: node web/gateway/src/main.js [options]
   --matlab <file>   MATLAB program (default: matlab)
   --port <number>   Port of the page (default: a free port)
   --local           Use the local database, in the folder .brainstorm
-  --home <folder>   Other home folder, for the tests
+  --home <folder>   Other home folder: it contains the folder .brainstorm
   --no-open         Do not open the web browser
   --keep            Do not stop when all the pages are closed
+  --new             Start another Brainstorm, also if it is already open in the web browser
+  --quiet           Do not display the messages of MATLAB
+  --background      Ctrl+C and the end of the terminal do not stop Brainstorm: used by "brainstorm web"
   --log <file>      Write all the messages of MATLAB in this file, to report a problem
   --help            This text
 `;
@@ -39,11 +44,23 @@ const { values: options } = parseArgs({
     log: { type: 'string' },
     'no-open': { type: 'boolean', default: false },
     keep: { type: 'boolean', default: false },
+    new: { type: 'boolean', default: false },
+    background: { type: 'boolean', default: false },
+    quiet: { type: 'boolean', default: false },
     help: { type: 'boolean', default: false },
   },
 });
 if (options.help) {
   console.log(HELP);
+  process.exit(0);
+}
+
+// Same folder as bst_get('BrainstormUserDir')
+const userDir = path.join(options.home ?? homedir(), '.brainstorm');
+const link = options.new ? null : await findOpen(userDir);
+if (link) {
+  console.log(`Brainstorm is already open in the web browser: ${options['no-open'] ? `open this page: ${link}` : 'its page opens again.'}`);
+  if (!options['no-open']) openBrowser(link);
   process.exit(0);
 }
 
@@ -71,8 +88,15 @@ server.listen(Number(options.port), '127.0.0.1', () => {
   const url = `http://127.0.0.1:${server.address().port}/`;
   console.log(`Brainstorm: ${url}#key=${key}`);
   if (!options['no-open']) openBrowser(`${url}#open=${server.createOpenCode()}`);
+  try {
+    writeOpenFile(userDir, { port: server.address().port, key });
+  } catch (err) {
+    console.log(`The desktop version cannot know that Brainstorm is open in the web browser: ${err.message}`);
+  }
   matlab.start();
 });
+process.on('exit', () => removeOpenFile(userDir, key));
+if (!options.quiet) matlab.on('event', ({ event, text }) => event === 'log' && process.stdout.write(text));
 
 // Stop when all the pages are closed: MATLAB uses memory and a license. A question without any page does not count as work.
 if (!options.keep) {
@@ -99,10 +123,15 @@ async function stop(isForced = false) {
   }
   server.closeAllConnections();
   server.close();
+  console.log('Brainstorm is closed.');
   process.exit(0);
 }
-process.on('SIGINT', () => stop(isStopping));
+// Started by the function brainstorm.m: Ctrl+C in this other MATLAB, or closing it, is not for the web version
+process.on('SIGINT', () => !options.background && stop(isStopping));
 process.on('SIGTERM', () => stop(isStopping));
+// The terminal was closed: nobody reads the messages anymore, and Brainstorm closes correctly
+process.on('SIGHUP', () => !options.background && stop());
+for (const stream of [process.stdout, process.stderr]) stream.on('error', () => {});
 
 function openBrowser(url) {
   const [program, args] =

@@ -273,6 +273,7 @@ export type SessionState = 'connecting' | 'starting' | 'ready' | 'busy' | 'stopp
 export type ServerEvent =
   | { event: 'ping' }
   | { event: 'state'; state: SessionState; reason: string; log: string }
+  | { event: 'log'; text: string; isAll?: boolean }
   | ({ event: 'progress' } & Progress)
   | ({ event: 'question' } & Question)
   | { event: 'question.closed'; id: number }

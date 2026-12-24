@@ -125,6 +125,10 @@ export function createServer({ matlab, key, commands, pageDir, onQuit, maxPendin
       case '/api/folder':
         sendJson(res, await listFolder(body.newName === undefined ? body.path : await createFolder(body.path, body.newName)));
         return;
+      case '/api/link':
+        // The desktop version, or a second start: opens this page
+        sendJson(res, { code: server.createOpenCode() });
+        return;
       case '/api/restart':
         if (await matlab.quit({ isForced: body.isForced === true })) await matlab.start();
         sendJson(res, { ok: true });

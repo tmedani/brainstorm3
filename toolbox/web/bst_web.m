@@ -195,6 +195,10 @@ end
 
 %% ===== START GATEWAY =====
 function StartGateway(BrainstormHomeDir, BrainstormDbDir)
+    % Only one web version at a time: opens its page again
+    if bst_web_open('Open')
+        return;
+    end
     % Node.js is needed
     [status, nodeVersion] = system('node --version');
     nodeNumber = sscanf(regexprep(nodeVersion, '.*v(\d+)\..*', '$1'), '%d', 1);
@@ -211,7 +215,8 @@ function StartGateway(BrainstormHomeDir, BrainstormDbDir)
     else
         matlabExe = fullfile(matlabroot, 'bin', 'matlab');
     end
-    cmd = ['node "' fullfile(gatewayDir, 'main.js') '" --matlab "' matlabExe '"'];
+    % Same user folder as in this MATLAB
+    cmd = ['node "' fullfile(gatewayDir, 'main.js') '" --background --home "' bst_get('UserDir') '" --matlab "' matlabExe '"'];
     if isequal(BrainstormDbDir, 'local')
         cmd = [cmd ' --local'];
     end
@@ -220,7 +225,14 @@ function StartGateway(BrainstormHomeDir, BrainstormDbDir)
     if ispc
         system(['start "Brainstorm" /min ' cmd]);
     else
-        system([cmd ' > /dev/null 2>&1 &']);
+        % The file contains the key of the page: only for the user
+        logFile = fullfile(bst_get('BrainstormUserDir'), 'web_messages.log');
+        if exist(logFile, 'file')
+            delete(logFile);
+        end
+        system(['(umask 077; : > "' logFile '"); ' cmd ' > "' logFile '" 2>&1 &']);
+        disp('BST> The messages of the web version are displayed here. To hide them: bst_web_open(''HideMessages'')');
+        bst_web_open('ShowMessages', logFile);
     end
 end
 
@@ -258,6 +270,7 @@ function Init(BrainstormHomeDir, BrainstormDbDir, TemplateName)
     % To detect the changes of another Brainstorm
     bst_web_sync('Update');
     bst_web_sync('Recover');
+    bst_web_sync('AskReload');
 end
 
 

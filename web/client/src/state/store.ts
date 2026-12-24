@@ -58,6 +58,9 @@ export interface State {
   notices: Notice[];
   text: { title: string; text: string } | null;
   toast: string;
+  /** Everything that MATLAB displayed, and if the user looks at it */
+  output: string;
+  isOutput: boolean;
 }
 
 /** Nothing is displayed. */
@@ -86,6 +89,8 @@ export const useStore = create<State>(() => ({
   notices: [],
   text: null,
   toast: '',
+  output: '',
+  isOutput: false,
 }));
 
 export const getState = useStore.getState;

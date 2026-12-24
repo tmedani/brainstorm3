@@ -2,6 +2,7 @@ function varargout = bst_web_sync(varargin)
 % BST_WEB_SYNC: The same database is open in two Brainstorm: desktop and web interface, or two web interfaces.
 %
 % USAGE:  isStart = bst_web_sync('AskStart')          : Question before the start, if another Brainstorm may be open
+%                   bst_web_sync('AskReload')         : After the start, if the last Brainstorm was not closed correctly
 %                   bst_web_sync('Update')            : Remember the date of the files that were just read
 %      isConflict = bst_web_sync('IsConflict', iProtocol) : True if another Brainstorm saved this protocol
 %                   bst_web_sync('Saved', iProtocol)  : This protocol was just saved
@@ -48,14 +49,39 @@ end
 %% ===== ASK START =====
 function isStart = AskStart() %#ok<DEFNU>
     isStart = 1;
-    if ~file_exist(fullfile(bst_get('BrainstormUserDir'), 'is_started.txt'))
-        return;
+    s = State();
+    sStart = bst_web_open('ReadStart');
+    s('isCrash') = strcmp(sStart.state, 'closed'); %#ok<NASGU>
+    switch (sStart.state)
+        case {'none', 'closed'}
+            return;
+        case 'open'
+            msg = sprintf('Be careful: this database is already open in the %s (MATLAB process %d, started on %s).', sStart.name, sStart.pid, sStart.date);
+        otherwise
+            msg = 'Brainstorm is already open in another window, or it was not closed correctly.';
+            if ~isempty(sStart.host) && ~strcmpi(sStart.host, 'Unknown')
+                msg = [msg 10 'It was started on ' sStart.date ', on the computer ' sStart.host '.'];
+            end
     end
-    res = bst_web_ask('question', ['Brainstorm is already open in another window, or it was not closed correctly.' 10 10 ...
+    res = bst_web_ask('question', [msg 10 10 ...
         'You can work with the same database in two windows, but not on the same protocol at the same time: ' ...
         'each window keeps its own list of files. If the list of a protocol is not up to date: right-click on the protocol > Reload.' 10 10 ...
         'Start the web interface now?'], 'Brainstorm already open', {'Start', 'Cancel'}, 'Start');
     isStart = strcmp(res, 'Start');
+end
+
+% Same question as in bst_startup.m, after a start
+function AskReload() %#ok<DEFNU>
+    global GlobalData;
+    s = State();
+    if ~s('isCrash') || (GlobalData.DataBase.iProtocol < 1)
+        return;
+    end
+    s('isCrash') = false; %#ok<NASGU>
+    if java_dialog('confirm', ['Brainstorm was not closed properly, some modifications to the current' 10 ...
+            'protocol might not have been saved properly in the database.' 10 10 'Reload the current protocol?'], 'Brainstorm was not closed')
+        db_reload_database(GlobalData.DataBase.iProtocol);
+    end
 end
 
 
@@ -73,6 +99,7 @@ function s = State()
         sState('last')      = [];
         sState('base')      = [];
         sState('isDbSaved') = true;
+        sState('isCrash')   = false;
     end
     s = sState;
 end

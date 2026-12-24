@@ -153,6 +153,16 @@ export function getNodeStyle(node: TreeNode): NodeStyle {
   };
 }
 
+// Same types as in TreeDragTransferHandler.java
+const MOVED = new Set(['data', 'datalist', 'results', 'kernel', 'timefreq', 'matrix', 'matrixlist', 'dipoles', 'channel', 'noisecov', 'ndatacov', 'headmodel', 'tess', 'other', 'cortex', 'innerskull', 'outerskull', 'scalp', 'anatomy']);
+const FOLDERS = new Set(['defaultanat', 'study', 'studysubject', 'defaultstudy', 'condition', 'rawcondition', 'subject', 'folder']);
+
+/** Files moved with the mouse to a folder: not possible to the folder that already contains them */
+export function canMove(sources: TreeNode[], target: TreeNode): boolean {
+  const getFolder = (node: TreeNode | null): TreeNode | null => (!node || FOLDERS.has(node.type) ? node : getFolder(node.parent));
+  return sources.length > 0 && MOVED.has(sources[0]!.type) && FOLDERS.has(target.type) && sources.every((node) => getFolder(node) !== target);
+}
+
 export function canRename(node: TreeNode): boolean {
   return !node.name.startsWith('(') && !['subjectdb', 'studydbsubj', 'studydbcond', 'loading'].includes(node.type);
 }

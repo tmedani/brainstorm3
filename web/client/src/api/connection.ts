@@ -14,7 +14,8 @@ let key = '';
  * It is removed from the address, and kept only for this tab.
  */
 export async function readKey(): Promise<boolean> {
-  const hash = new URLSearchParams(location.hash.slice(1));
+  // The function web() of MATLAB writes "=" as "%3D"
+  const hash = new URLSearchParams(location.hash.slice(1).replace(/%3D/i, '='));
   const code = hash.get('open');
   if (location.hash) history.replaceState(null, '', location.pathname);
   if (hash.get('key')) key = hash.get('key')!;

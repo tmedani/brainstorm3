@@ -8,7 +8,7 @@ import { decodeAnswer, EventReader, toList, type MatlabArray } from './api/decod
 import type { TreeAnswer } from './api/types';
 import { getFileName } from './dialogs/file_name';
 import { parseLabel, plainLines, plainText } from './text/parse_label';
-import { buildTree, getAncestors, getNodeIcon, getNodeStyle, getRows, restrictSelection } from './tree/model';
+import { buildTree, canMove, getAncestors, getNodeIcon, getNodeStyle, getRows, restrictSelection } from './tree/model';
 
 function encode(answer: object, bytes: ArrayBufferView): ArrayBuffer {
   const json = new TextEncoder().encode(JSON.stringify(answer));
@@ -73,6 +73,17 @@ describe('labels', () => {
 });
 
 describe('database explorer', () => {
+  test('files moved with the mouse: only to another folder', () => {
+    const { nodes } = buildTree({
+      revision: 1, context: 1, ids: ['r', 's', 'c1', 'c2', 'd', 'g', 'e', 'k', 'l'], parents: [-1, 0, 1, 1, 2, 2, 5, 2, 2],
+      types: ['studydbsubj', 'studysubject', 'condition', 'condition', 'data', 'datalist', 'data', 'channel', 'link'],
+      names: ['P', 'S', 'A', 'B', 'x', 'trials', 'y', 'ch', 'MN'], files: ['', '', '', '', 'a', '', 'b', 'c', 'k'], marked: [], bad: [], lazy: [],
+    } as unknown as TreeAnswer);
+    const is = (sources: string, target: string) => canMove([...sources].map((id) => nodes.get(id)!), nodes.get(target)!);
+    expect(['d', 'g', 'e', 'k'].map((id) => is(id, 'c2')), 'to another folder').toEqual([true, true, true, true]);
+    expect(['d', 'g', 'e'].map((id) => is(id, 'c1')), 'same folder').toEqual([false, false, false]);
+    expect([is('l', 'c1'), is('l', 'd'), is('d', 'k'), is('d', 'r'), canMove([], nodes.get('c2')!)]).toEqual([false, false, false, false, false]);
+  });
   const answer: TreeAnswer = {
     revision: 1, context: 1, ids: ['r', 's', 'c', 'd1', 'd2', 'k', 'l'], parents: [-1, 0, 1, 2, 2, 2, 1],
     types: ['studydbsubj', 'studysubject', 'condition', 'data', 'data', 'link', 'condition'],

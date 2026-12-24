@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { restart } from './api/connection';
+import { MatlabOutput } from './dialogs/MatlabOutput';
 import { Messages, ProgressBox } from './dialogs/Messages';
 import { QuestionDialog } from './dialogs/QuestionDialog';
 import { FigureDesk } from './graphics/FigureDesk';
@@ -91,6 +92,7 @@ function MainWindow({ isLost }: { isLost: boolean }) {
         <Splitter className="split-desk" onMove={change('tools', 220, 420)} label="Width of the tools" />
         <FigureDesk />
       </div>
+      <MatlabOutput />
       <Windows />
       <PopupMenu />
     </div>

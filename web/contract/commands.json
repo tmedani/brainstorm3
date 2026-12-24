@@ -10,6 +10,7 @@
   "tree.copy": "Copy nodes {ids}",
   "tree.cut": "Cut nodes {ids}",
   "tree.paste": "Paste the nodes copied before {ids}",
+  "tree.move": "Move nodes to another folder {ids, id}",
   "tree.refresh": "Update the database explorer",
   "tree.mode": "Anatomy or functional view {mode}",
   "tree.search": "Menu of the searches, or click on the tab of a search {action, index}",

@@ -35,7 +35,7 @@ describe('main menu', () => {
     isWorking.mockReturnValue(true);
     setState({ isSlow: true });
     expect(texts(await loadMainMenu('File'))).toEqual(['MATLAB is working', 'Restart MATLAB', 'Quit']);
-    expect(texts(await loadMainMenu('Help'))).toEqual(['Brainstorm website', 'Brainstorm forum', 'MATLAB is working']);
+    expect(texts(await loadMainMenu('Help'))).toEqual(['Brainstorm website', 'Brainstorm forum', 'Messages of MATLAB', 'MATLAB is working']);
   });
   test('a computation started just before: one second', async () => {
     call.mockReturnValue(new Promise(() => {}));

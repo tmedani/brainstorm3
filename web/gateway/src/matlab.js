@@ -18,6 +18,8 @@ const HELLO_DELAY = 10000;     // Time given to a program that connects to say t
 const HELLO_SIZE = 10000;      // Maximum size of this first message
 const SAVE_DELAY = 30000;      // MATLAB saves the database when it has nothing to do
 const RETRY_FACTOR = 10;       // The database could not be saved: the next try is 10 times later
+const LOG_DELAY = 150;
+const MAX_LOG = 200000;          // Messages of MATLAB for a page that opens later
 const MAX_QUEUE = 20;            // Each page sends one command at a time, but the commands of the closed pages stay in the queue
 
 const WAIT_MESSAGE = 'Brainstorm waits for the answer to a question.';
@@ -78,6 +80,8 @@ export class Matlab extends EventEmitter {
     this.state = 'stopped';
     this.reason = '';
     this.log = '';
+    this.newLog = '';
+    this.logTimer = null;
     this.queue = [];
     this.current = null;
     this.lastId = 0;
@@ -126,9 +130,12 @@ export class Matlab extends EventEmitter {
         // The interface works without this file
       }
     };
-    const addLog = (data) => {
-      this.log = (this.log + data.toString()).slice(-20000);
-      write(data);
+    // The pages receive the messages together, a few times per second: some functions display a lot of text
+    const addLog = (text) => {
+      this.log = (this.log + text).slice(-MAX_LOG);
+      this.newLog += text;
+      this.logTimer ??= setTimeout(() => this.#sendLog(), LOG_DELAY);
+      write(text);
     };
     if (logFile) {
       // Only for the user: it contains names of files. The file may exist already, with other permissions.
@@ -139,8 +146,10 @@ export class Matlab extends EventEmitter {
         console.log(`The other users of this computer may be able to read this file: ${logFile}`);
       }
     }
-    child.stdout?.on('data', addLog);
-    child.stderr?.on('data', addLog);
+    for (const stream of [child.stdout, child.stderr]) {
+      stream?.setEncoding('utf8');
+      stream?.on('data', addLog);
+    }
     child.once('error', (err) => {
       if (this.child === child) this.#lost(`MATLAB could not be started: ${err.message}`);
     });
@@ -312,6 +321,14 @@ export class Matlab extends EventEmitter {
     this.emit('event', message, binary);
   }
 
+  #sendLog() {
+    clearTimeout(this.logTimer);
+    this.logTimer = null;
+    const text = this.newLog;
+    this.newLog = '';
+    if (text) this.emit('event', { event: 'log', text });
+  }
+
   /** MATLAB stopped, was stopped, or does not answer anymore. */
   #lost(reason) {
     if (this.state === 'stopped' || this.state === 'failed') return;
@@ -397,7 +414,9 @@ export class Matlab extends EventEmitter {
 
   /** Everything that a new page has to know. */
   getSnapshot() {
-    return [this.getState(), ...(this.progress ? [this.progress] : []), ...(this.question ? [this.question] : [])];
+    // The rest of the messages is not sent two times
+    this.#sendLog();
+    return [this.getState(), ...(this.log ? [{ event: 'log', text: this.log, isAll: true }] : []), ...(this.progress ? [this.progress] : []), ...(this.question ? [this.question] : [])];
   }
 
   // ===== STOP =====

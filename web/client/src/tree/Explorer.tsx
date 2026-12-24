@@ -14,7 +14,7 @@ import { getState, setState, useStore } from '../state/store';
 import { Icon } from '../text/Icon';
 import { Text } from '../text/Label';
 import { plainText } from '../text/parse_label';
-import { canRename, DRAG_TYPE, getNodeIcon, getNodeStyle, getRows, restrictSelection, type TreeNode, type TreeRow } from './model';
+import { canMove, canRename, DRAG_TYPE, getNodeIcon, getNodeStyle, getRows, restrictSelection, type TreeNode, type TreeRow } from './model';
 
 export const ROW_HEIGHT = 22;
 
@@ -98,6 +98,12 @@ function TreeView() {
   const context = useStore((s) => s.context);
   // The menus of another protocol cannot be used anymore
   useEffect(() => setMenu(null), [context]);
+  const isReadOnly = useStore((s) => s.isReadOnly);
+  const dragged = useRef<string[]>([]);
+  const over = useRef<string | null>(null);
+  const timer = useRef(0);
+  const [target, setTarget] = useState<string | null>(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
   const cursor = selection.at(-1);
   const iCursor = rows.findIndex((r) => r.node.id === cursor);
 
@@ -203,7 +209,34 @@ function TreeView() {
     const ids = selected.has(node.id) ? selection : [node.id];
     if (!selected.has(node.id)) setState({ selection: ids });
     e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(ids));
-    e.dataTransfer.effectAllowed = 'copy';
+    e.dataTransfer.effectAllowed = 'copyMove';
+    dragged.current = ids;
+  };
+
+  // Files dropped on another folder: moved. A closed folder opens after a short time.
+  const stopDrag = () => {
+    clearTimeout(timer.current);
+    over.current = null;
+    setTarget(null);
+  };
+  const getDragged = () => dragged.current.map((id) => tree.nodes.get(id)).filter((node) => node !== undefined);
+  const isMove = (e: DragEvent, node: TreeNode) => !isReadOnly && e.dataTransfer.types.includes(DRAG_TYPE) && canMove(getDragged(), node);
+  const onDragOver = (e: DragEvent, node: TreeNode) => {
+    const isPossible = isMove(e, node);
+    if (isPossible) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+    }
+    if (over.current === node.id) return;
+    stopDrag();
+    over.current = node.id;
+    if (isPossible) setTarget(node.id);
+    if (e.dataTransfer.types.includes(DRAG_TYPE) && (node.children.length > 0 || node.isLazy) && !opened.has(node.id)) timer.current = window.setTimeout(() => setNodeOpen(node.id, true), 800);
+  };
+  const onDrop = (e: DragEvent, node: TreeNode) => {
+    e.preventDefault();
+    stopDrag();
+    if (isMove(e, node)) void run(call('tree.move', { ids: dragged.current, id: node.id }), 'Move');
   };
 
   const first = Math.max(0, Math.floor(view.top / ROW_HEIGHT) - 10);
@@ -213,6 +246,8 @@ function TreeView() {
       className="tree" role="tree" aria-label="Files of the protocol" aria-multiselectable="true" tabIndex={0} ref={box}
       aria-activedescendant={iCursor >= first && iCursor < last ? `node-${iCursor}` : undefined}
       onKeyDown={onKeyDown}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && stopDrag()}
+      onDragEnd={stopDrag}
       onScroll={(e) => setView({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}
       onContextMenu={(e) => e.preventDefault()}
     >
@@ -221,7 +256,7 @@ function TreeView() {
         {rows.slice(first, last).map((row, i) => (
           <Row
             key={row.node.id} row={row} index={first + i} isSelected={selected.has(row.node.id)} isEditing={editing === row.node.id}
-            onClick={click} onMenu={openMenu} onDragStart={onDragStart}
+            isTarget={target === row.node.id} onClick={click} onMenu={openMenu} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop}
           />
         ))}
       </div>
@@ -238,21 +273,27 @@ interface RowProps {
   onClick: (e: MouseEvent, node: TreeNode) => void;
   onMenu: (e: MouseEvent, node: TreeNode) => void;
   onDragStart: (e: DragEvent, node: TreeNode) => void;
+  onDragOver: (e: DragEvent, node: TreeNode) => void;
+  onDrop: (e: DragEvent, node: TreeNode) => void;
+  /** The files are moved to this folder */
+  isTarget: boolean;
 }
 
 const INDENT = 20;
 
-function Row({ row, index, isSelected, isEditing, onClick, onMenu, onDragStart }: RowProps) {
+function Row({ row, index, isSelected, isEditing, isTarget, onClick, onMenu, onDragStart, onDragOver, onDrop }: RowProps) {
   const { node, depth, hasChildren, isOpen, isLast, lines } = row;
   const icon = getNodeIcon(node, isOpen);
   const style = getNodeStyle(node);
   const left = depth * INDENT;
   return (
     <div
-      id={`node-${index}`} className={`tree-row${isSelected ? ' is-selected' : ''}`} style={{ top: index * ROW_HEIGHT }}
+      id={`node-${index}`} className={`tree-row${isSelected ? ' is-selected' : ''}${isTarget ? ' is-target' : ''}`} style={{ top: index * ROW_HEIGHT }}
       role="treeitem" aria-level={depth + 1} aria-selected={isSelected} aria-expanded={hasChildren ? isOpen : undefined}
       draggable={!isEditing && node.type !== 'loading'}
       onDragStart={(e) => onDragStart(e, node)}
+      onDragOver={(e) => onDragOver(e, node)}
+      onDrop={(e) => onDrop(e, node)}
       onClick={(e) => onClick(e, node)}
       onDoubleClick={() => !isEditing && openNode(node.id)}
       onContextMenu={(e) => onMenu(e, node)}

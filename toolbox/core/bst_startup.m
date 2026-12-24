@@ -97,6 +97,11 @@ if (GuiLevel >= 0) && (java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment.
     disp(' ');
     error(['Cannot create graphic interface.' 10 'If running Brainstorm in headless mode on a distant server, run "brainstorm server".']);
 end
+% Already open in a web browser
+if ~bst_isweb() && ~bst_web_open('AskDesktop')
+    GlobalData = [];
+    return;
+end
 % Splash screen
 if (GuiLevel == 1)
     bst_splash('show');
@@ -737,7 +742,7 @@ if isImportDb
     disp('BST> Reloading database...');
     db_import(BrainstormDbDir);
 % Check if the program was closed unexpectedly
-elseif file_exist(StartFile) && (GuiLevel == 1)
+elseif file_exist(StartFile) && (GuiLevel == 1) && ~bst_web_open('IsOpen')
     % Delete this file
     if (file_delete(StartFile, 1) == 1) && ~file_exist(StartFile)
         isReloadCurrent = java_dialog('confirm', ...
@@ -755,7 +760,7 @@ end
 fid = fopen(StartFile, 'w');
 fwrite(fid, ['Brainstorm started: ' datestr(now) 10]);
 if bst_isweb()
-    fwrite(fid, ['Host: Unknown (' computer ')' 10]);
+    fwrite(fid, ['Host: ' bst_web_open('GetHostName') ' (' computer ')' 10]);
 else
 fwrite(fid, ['User: ' char(java.lang.System.getProperty('user.name')) 10]);
 try
@@ -765,6 +770,7 @@ catch
     fwrite(fid, ['Host: Unknown (' char(java.lang.System.getProperty('os.name')) ' ' char(java.lang.System.getProperty('os.version')) ')' 10]);
 end
 end
+fwrite(fid, bst_web_open('StartText'));
 fclose(fid);
 
 

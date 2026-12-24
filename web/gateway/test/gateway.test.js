@@ -1,16 +1,19 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { buildPage, getPageState, getSourceHash } from '../src/build_page.js';
 import { watchIdle } from '../src/idle.js';
 import { Matlab } from '../src/matlab.js';
 import { MessageReader, toHead, toLine } from '../src/messages.js';
+import { findOpen, removeOpenFile, writeOpenFile } from '../src/open_file.js';
 import { findOwner, isSameUser } from '../src/peer.js';
 import { createServer } from '../src/server.js';
 import { fakeMatlab } from './fake_matlab.js';
@@ -591,6 +594,84 @@ test('security: only the user can read the file of messages, also if it exists a
   assert.equal(readFileSync(logFile, 'utf8'), 'old\nnew');
   assert.equal(statSync(logFile).mode & 0o777, 0o600);
   await matlab.quit();
+});
+
+test('messages of MATLAB: all the pages receive them, also the ones that open later', async () => {
+  const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), kill() {}, exitCode: 0 });
+  const matlab = new Matlab({ start: () => child });
+  const events = [];
+  matlab.on('event', (event) => event.event === 'log' && events.push(event.text));
+  await matlab.start();
+  // A character can be cut in two parts
+  const [a, b] = [Buffer.from('BST> été\n').subarray(0, 6), Buffer.from('BST> été\n').subarray(6)];
+  child.stdout.write(a);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  child.stdout.write(b);
+  child.stderr.write('Warning\n');
+  await waitFor(() => events.join('').includes('Warning'));
+  assert.equal(events.join(''), 'BST> été\nWarning\n');
+  // Many short messages: not one event for each
+  const n = events.length;
+  for (let i = 0; i < 500; i++) child.stdout.write(`${i}\n`);
+  await waitFor(() => events.join('').includes('499'));
+  assert.ok(events.length - n < 20, `${events.length - n} events`);
+  assert.deepEqual(matlab.getSnapshot().find((e) => e.event === 'log'), { event: 'log', text: events.join(''), isAll: true });
+  await matlab.quit();
+});
+
+test('the terminal is closed: Brainstorm continues to answer, then closes correctly', { skip: process.platform === 'win32' }, async () => {
+  const home = mkdtempSync(path.join(tmpdir(), 'bst-term-'));
+  // Program that replaces MATLAB: displays messages all the time, writes a file when it is closed correctly
+  const program = path.join(home, 'matlab');
+  writeFileSync(program, `#!${process.execPath}
+    const net = require('node:net'), fs = require('node:fs');
+    const socket = net.connect(Number(process.env.BST_WEB_PORT), '127.0.0.1');
+    const send = (m) => socket.write(JSON.stringify(m) + '\\n');
+    send({ event: 'hello', secret: process.env.BST_WEB_SECRET }); send({ event: 'ready' });
+    setInterval(() => console.log('BST> working'), 20);
+    socket.on('data', (d) => { if (String(d).includes('"quit"')) { fs.writeFileSync('${home}/closed', ''); send({ event: 'closed' }); setTimeout(() => process.exit(0), 50); } });
+  `, { mode: 0o755 });
+  const main = spawn(process.execPath, [fileURLToPath(new URL('../src/main.js', import.meta.url)), '--home', home, '--matlab', program, '--no-open'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let text = '';
+  main.stdout.on('data', (data) => (text += data));
+  for (let i = 0; i < 500 && !text.includes('working'); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  const [, address, key] = /(http:\S+)#key=(\S+)/.exec(text);
+  main.stdout.destroy();
+  main.stderr.destroy();
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  assert.equal(main.exitCode, null, 'the gateway is still there');
+  assert.equal((await fetch(`${address}api/link`, { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json', 'X-Brainstorm-Key': key } })).status, 200);
+  const end = new Promise((resolve) => main.on('exit', resolve));
+  main.kill('SIGHUP');
+  assert.equal(await end, 0);
+  assert.ok(existsSync(path.join(home, 'closed')), 'MATLAB was closed correctly');
+  assert.ok(!existsSync(path.join(home, '.brainstorm', 'web_is_open.json')));
+});
+
+test('a second start finds the page that is already open', async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'bst-open-'));
+  assert.equal(await findOpen(folder), null);
+  const { url, port } = await open();
+  writeOpenFile(folder, { port, key: KEY });
+  if (process.platform !== 'win32') assert.equal(statSync(path.join(folder, 'web_is_open.json')).mode & 0o777, 0o600);
+  const link = await findOpen(folder);
+  assert.match(link, new RegExp(`^${url}/#open=[0-9a-f]{48}$`));
+  // The link gives the key only one time
+  const code = link.split('=')[1];
+  assert.deepEqual(await (await fetch(`${url}/api/open`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) })).json(), { key: KEY });
+  assert.equal((await post(`${url}/api/link`, {}, { 'X-Brainstorm-Key': 'wrong' })).status, 401);
+  // Another Brainstorm wrote the file after: it is not deleted
+  removeOpenFile(folder, 'other-key');
+  assert.ok(await findOpen(folder));
+  removeOpenFile(folder, KEY);
+  assert.equal(await findOpen(folder), null);
+  // The program was killed, the file stayed: nobody answers, or another program, or a file that is not complete
+  writeOpenFile(folder, { port: 1, key: KEY });
+  assert.equal(await findOpen(folder), null);
+  writeOpenFile(folder, { port, key: 'old' });
+  assert.equal(await findOpen(folder), null);
+  writeFileSync(path.join(folder, 'web_is_open.json'), '{"port":');
+  assert.equal(await findOpen(folder), null);
 });
 
 test('security: a program that connects without the secret cannot stay or send a lot of data', async () => {

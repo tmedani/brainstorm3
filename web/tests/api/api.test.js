@@ -76,6 +76,30 @@ test('tree: copy, paste and delete, with the confirmation', async () => {
   assert.equal(count('data'), n);
 });
 
+test('tree: move a file to another folder', async () => {
+  // A second folder: "New folder" asks its name
+  const { items } = await session.call('menu.tree', { ids: [find('studysubject')] });
+  session.answers.push('Moved');
+  await session.call('menu.run', { id: toList(items).find((i) => i.text === 'New folder').id });
+  await readTree();
+  const n = count('data');
+  const inFolder = (folder) => tree.ids.filter((_, k) => tree.types[k] === 'data' && toList(tree.files)[k].split('/')[1] === folder).length;
+  const id = tree.ids.find((_, k) => tree.types[k] === 'data' && tree.names[k].startsWith('Moyenne'));
+  const name = tree.names[tree.ids.indexOf(id)];
+  await session.call('tree.move', { ids: [id], id: find('condition', 'Moved') });
+  await readTree();
+  assert.deepEqual([count('data'), inFolder('Moved')], [n, 1]);
+  // Back
+  await session.call('tree.move', { ids: [find('data', name)], id: find('condition', 'Sim') });
+  await readTree();
+  assert.deepEqual([count('data'), inFolder('Moved')], [n, 0]);
+  // Only files, and only to a folder
+  await assert.rejects(session.call('tree.move', { ids: [find('condition', 'Moved')], id: find('condition', 'Sim') }));
+  await assert.rejects(session.call('tree.move', { ids: [find('data', 'Sim ERP')], id: find('channel') }));
+  await readTree();
+  assert.equal(count('data'), n);
+});
+
 test('menus: every submenu of the files can be opened', async () => {
   for (const type of ['studydbsubj', 'studysubject', 'condition', 'channel', 'headmodel', 'data', 'results', 'link']) {
     const id = find(type);

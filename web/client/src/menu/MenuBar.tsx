@@ -21,6 +21,7 @@ export function MenuBar() {
   const bar = useRef<HTMLDivElement>(null);
   const isSlow = useStore((s) => s.isSlow);
   const theme = useTheme((s) => s.theme);
+  const isOutput = useStore((s) => s.isOutput);
   const close = useCallback(() => setOpen(null), []);
   const context = useStore((s) => s.context);
   // The menus of another protocol cannot be used anymore
@@ -73,6 +74,9 @@ export function MenuBar() {
       <div className="toolbar">
         <button type="button" className="tool-button" onClick={() => void editPreferences()} title="Edit preferences" aria-label="Edit preferences"><Icon name="iconProperties" /></button>
         <button type="button" className="tool-button menubar-button is-layout" onClick={showLayout} title="Window layout options" aria-label="Window layout options" aria-haspopup="menu"><Icon name="iconLayoutSelect" /></button>
+        <button type="button" className="tool-button is-toggle" aria-pressed={isOutput} onClick={() => setState({ isOutput: !isOutput })} title="Messages of MATLAB" aria-label="Messages of MATLAB">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.2" /><path d="M4 6l2.5 2L4 10M8 10.5h4" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>
+        </button>
         <button type="button" className="tool-button" onClick={toggleTheme} title={theme === 'light' ? 'Dark theme' : 'Light theme'} aria-label={theme === 'light' ? 'Dark theme' : 'Light theme'}>
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.3" /><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" /></svg>
         </button>

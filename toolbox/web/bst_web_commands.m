@@ -61,6 +61,8 @@ switch (commandName)
         bst_web_tree('Copy', ToCell(p.ids), 1);
     case 'tree.paste'
         bst_web_tree('Paste', ToCell(p.ids));
+    case 'tree.move'
+        bst_web_tree('Move', ToCell(p.ids), p.id);
     case 'tree.refresh'
         panel_protocols('UpdateTree');
     case 'tree.mode'
