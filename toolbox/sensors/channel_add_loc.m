@@ -147,7 +147,7 @@ for is = 1:length(iStudies)
             end
         end
         % If the channel is found has a valid 3D position
-        if ~isempty(idef) && (size(ChannelMat.Channel(ic).Loc,2) <= 1) && ~isequal(LocChannelMat.Channel(idef).Loc, [0;0;0])
+        if ~isempty(idef) && (size(ChannelMat.Channel(ic).Loc,2) <= 1) && ~isempty(LocChannelMat.Channel(idef).Loc) && ~isequal(LocChannelMat.Channel(idef).Loc, [0;0;0])
             % If the channel is already considered as EEG, do not change its type, otherwise set it to EEG
             if ~ismember(ChannelMat.Channel(ic).Type, {'EEG','SEEG','ECOG'})
                 ChannelMat.Channel(ic).Type = 'EEG';
