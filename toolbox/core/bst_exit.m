@@ -113,8 +113,8 @@ db_save(1);
 % Close file to indicate that Brainstorm was started
 StartFile = bst_fullfile(bst_get('BrainstormUserDir'), 'is_started.txt');
 fclose('all');
-% Delete the start file
-if file_exist(StartFile)
+% Delete the start file, except if another Brainstorm is open
+if file_exist(StartFile) && ~bst_web_open('RemoveStart', StartFile)
     file_delete(StartFile, 1);
 end
 

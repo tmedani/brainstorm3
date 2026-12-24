@@ -5,13 +5,15 @@ function varargout = bst_web_open(varargin)
 %          isOpen = bst_web_open('IsOpen')      : True if a page is open with the same user folder
 %          isOpen = bst_web_open('Open')        : Open this page again in the web browser
 %          sStart = bst_web_open('ReadStart')   : Content of is_started.txt: .state = 'none', 'open', 'closed' (not correctly), 'unknown'
-%             str = bst_web_open('StartText')   : Line for is_started.txt: process that runs Brainstorm
+%             str = bst_web_open('StartText')   : Lines for is_started.txt: process that runs Brainstorm, and the others that are open
+%          isKept = bst_web_open('RemoveStart', startFile) : End of this process. True if the file still shows other ones
 %                   bst_web_open('ShowMessages', logFile) : Display the messages of the web version in this Command Window
 %                   bst_web_open('HideMessages')
 %
 % DESCRIPTION:
 %     web/gateway/src/open_file.js writes the address and the key of the page in .brainstorm/web_is_open.json.
 %     The key is never displayed: the gateway gives a link that can be used only once.
+%     The key is not sent: another program could use this port now. Same proofs as in open_file.js.
 
 % @=============================================================================
 % This function is part of the Brainstorm software:
@@ -40,6 +42,8 @@ end
 %% ===== DESKTOP VERSION =====
 function isStart = AskDesktop() %#ok<DEFNU>
     isStart = 1;
+    % For StartText: bst_startup.m writes the file again
+    ReadStart();
     [link, address] = GetLink();
     if isempty(link)
         return;
@@ -93,24 +97,40 @@ function [link, address] = GetLink()
         str  = fileread(openFile);
         port = regexp(str, '"port":(\d+)', 'tokens', 'once');
         key  = regexp(str, '"key":"([0-9a-f]+)"', 'tokens', 'once');
+        pid  = regexp(str, '"pid":(\d+)', 'tokens', 'once');
+        host = regexp(str, '"host":"([^"]*)"', 'tokens', 'once');
         address = ['http://127.0.0.1:' port{1}];
+        % The computer stopped, or this folder is used by several computers: no need to wait for an answer
+        if ~isequal(ShortName(host{1}), ShortName(GetHostName())) || isequal(IsRunning(str2double(pid{1}), 'node', ''), 0)
+            return;
+        end
+        nonce = char(java.util.UUID.randomUUID().toString());
         jUrl = java.net.URL([address '/api/link']);
         jCon = jUrl.openConnection(java.net.Proxy.NO_PROXY);
         jCon.setConnectTimeout(1000);
         jCon.setReadTimeout(2000);
         jCon.setRequestMethod('POST');
         jCon.setRequestProperty('Content-Type', 'application/json');
-        jCon.setRequestProperty('X-Brainstorm-Key', key{1});
         jCon.setDoOutput(true);
         jStream = jCon.getOutputStream();
-        jStream.write(uint8('{}'));
+        jStream.write(uint8(['{"nonce":"' nonce '","proof":"' GetProof(key{1}, ['ask:' nonce]) '"}']));
         jStream.close();
         jScanner = java.util.Scanner(jCon.getInputStream());
-        code = regexp(char(jScanner.useDelimiter('\A').next()), '"code":"([0-9a-f]+)"', 'tokens', 'once');
-        link = [address '/#open=' code{1}];
+        answer = char(jScanner.useDelimiter('\A').next());
+        code  = regexp(answer, '"code":"([0-9a-f]+)"', 'tokens', 'once');
+        proof = regexp(answer, '"proof":"([0-9a-f]+)"', 'tokens', 'once');
+        if strcmp(proof{1}, GetProof(key{1}, ['answer:' nonce ':' code{1}]))
+            link = [address '/#open=' code{1}];
+        end
     catch
         link = '';
     end
+end
+
+function str = GetProof(key, text)
+    jMac = javax.crypto.Mac.getInstance('HmacSHA256');
+    jMac.init(javax.crypto.spec.SecretKeySpec(uint8(key), 'HmacSHA256'));
+    str = sprintf('%02x', typecast(jMac.doFinal(uint8(text)), 'uint8'));
 end
 
 
@@ -122,10 +142,46 @@ function str = StartText() %#ok<DEFNU>
         name = 'desktop version';
     end
     str = sprintf('Process: %d (%s)\n', feature('getpid'), name);
+    others = OpenList();
+    for i = 1:length(others)
+        str = [str, sprintf('Also open: %d (%s) %s\n', others(i).pid, others(i).name, others(i).date)]; %#ok<AGROW>
+    end
 end
 
-function sStart = ReadStart() %#ok<DEFNU>
+% Other Brainstorm that were open when is_started.txt was read
+function list = OpenList(newList)
+    persistent savedList;
+    if (nargin > 0)
+        savedList = newList;
+    end
+    list = savedList;
+end
+
+function isKept = RemoveStart(startFile) %#ok<DEFNU>
+    isKept = false;
+    try
+        sStart = ReadStart();
+        others = OpenList();
+        if strcmp(sStart.state, 'open') && ~isempty(others)
+            str = sprintf('Brainstorm started: %s\nHost: %s\nProcess: %d (%s)\n', others(1).date, GetHostName(), others(1).pid, others(1).name);
+            for i = 2:length(others)
+                str = [str, sprintf('Also open: %d (%s) %s\n', others(i).pid, others(i).name, others(i).date)]; %#ok<AGROW>
+            end
+            fid = fopen(startFile, 'w');
+            if (fid > 0)
+                fwrite(fid, str);
+                fclose(fid);
+                isKept = true;
+            end
+        end
+    catch
+        % The file is deleted, as before
+    end
+end
+
+function sStart = ReadStart()
     sStart = struct('state', 'none', 'name', '', 'date', '', 'host', '', 'pid', 0);
+    OpenList([]);
     startFile = fullfile(bst_get('BrainstormUserDir'), 'is_started.txt');
     if ~exist(startFile, 'file')
         return;
@@ -144,8 +200,21 @@ function sStart = ReadStart() %#ok<DEFNU>
     if isnan(sStart.pid) || (~isempty(sStart.host) && ~strcmpi(sStart.host, 'Unknown') && ~isequal(ShortName(sStart.host), ShortName(GetHostName())))
         return;
     end
-    if IsRunning(sStart.pid)
+    list = struct('pid', sStart.pid, 'name', sStart.name, 'date', sStart.date);
+    others = regexp(str, 'Also open: (\d+) \(([^)]*)\) ([^\r\n]*)', 'tokens');
+    for i = 1:length(others)
+        list(end+1) = struct('pid', str2double(others{i}{1}), 'name', others{i}{2}, 'date', strtrim(others{i}{3})); %#ok<AGROW>
+    end
+    isOn = arrayfun(@(s)IsRunning(s.pid, 'matlab|brainstorm', s.date), list);
+    if any(isOn == 1)
+        list = list(isOn == 1);
+        OpenList(list);
         sStart.state = 'open';
+        sStart.pid   = list(1).pid;
+        sStart.name  = list(1).name;
+        sStart.date  = list(1).date;
+    elseif any(isnan(isOn))
+        sStart.state = 'unknown';
     else
         sStart.state = 'closed';
     end
@@ -173,16 +242,34 @@ function name = ShortName(name)
     name = lower(strtok(strtrim(name), '.'));
 end
 
-% Another program can have the number of a MATLAB that stopped
-function isOn = IsRunning(pid)
+% Another program can have the number of the one that stopped: other name, or it started after the date of the file
+% OUTPUT: isOn : 1, 0, or NaN if the list of the programs is not available
+function isOn = IsRunning(pid, pattern, startDate)
     if (pid == feature('getpid'))
-        isOn = false;
+        isOn = 0;
     elseif ispc
-        [status, str] = system(sprintf('tasklist /NH /FI "PID eq %d"', pid)); %#ok<ASGLU>
-        isOn = ~isempty(regexpi(str, 'matlab|brainstorm', 'once'));
+        [status, str] = system(sprintf('tasklist /NH /FI "PID eq %d"', pid));
+        isOn = double(~isempty(regexpi(str, pattern, 'once')));
+        if (status ~= 0)
+            isOn = NaN;
+        end
     else
-        [status, str] = system(sprintf('ps -p %d -o command=', pid));
-        isOn = (status == 0) && ~isempty(regexpi(str, 'matlab|brainstorm', 'once'));
+        % Time since the start: [[days-]hours:]minutes:seconds
+        [status, str] = system(sprintf('ps -p %d -o etime= -o command=', pid));
+        if (status > 1)
+            isOn = NaN;
+            return;
+        end
+        isOn = double((status == 0) && ~isempty(regexpi(str, pattern, 'once')));
+        t = sscanf(strrep(strrep(strtok(str), '-', ' '), ':', ' '), '%d')';
+        if isOn && ~isempty(t) && ~isempty(startDate)
+            t = [zeros(1, 4 - length(t)), t];
+            try
+                isOn = double(now - sum(t ./ [1, 24, 1440, 86400]) < datenum(startDate) + 2/1440);
+            catch
+                % Date in another language
+            end
+        end
     end
 end
 

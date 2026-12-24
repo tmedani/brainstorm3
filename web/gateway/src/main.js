@@ -14,7 +14,7 @@ import { parseArgs } from 'node:util';
 import { buildPage } from './build_page.js';
 import { watchIdle } from './idle.js';
 import { Matlab } from './matlab.js';
-import { findOpen, listen, removeOpenFile, writeOpenFile } from './open_file.js';
+import { findOpen, listen, removeOpenFile, startAlone, writeOpenFile } from './open_file.js';
 import { createServer } from './server.js';
 
 const HELP = `Brainstorm in a web browser
@@ -57,13 +57,6 @@ if (options.help) {
 
 // Same folder as bst_get('BrainstormUserDir')
 const userDir = path.join(options.home ?? homedir(), '.brainstorm');
-const link = options.new ? null : await findOpen(userDir);
-if (link) {
-  console.log(`Brainstorm is already open in the web browser: ${options['no-open'] ? `open this page: ${link}` : 'its page opens again.'}`);
-  if (!options['no-open']) openBrowser(link);
-  process.exit(0);
-}
-
 const webDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const brainstormDir = path.dirname(webDir);
 const pageDir = path.join(webDir, 'client', 'dist');
@@ -79,22 +72,34 @@ const matlab = new Matlab({ brainstormDir, matlab: options.matlab, isLocal: opti
 const commands = Object.keys(JSON.parse(readFileSync(path.join(webDir, 'contract', 'commands.json'), 'utf8')));
 const server = createServer({ matlab, key, commands, pageDir, onQuit: stop });
 
-try {
-  await listen(server, userDir, Number(options.port));
-} catch (err) {
-  console.error(err.code === 'EADDRINUSE' ? `The port ${options.port} is already used.` : err.message);
-  process.exit(1);
+const link = await startAlone(userDir, async () => {
+  const other = options.new ? null : await findOpen(userDir);
+  if (other) return other;
+  try {
+    await listen(server, userDir, Number(options.port));
+  } catch (err) {
+    console.error(err.code === 'EADDRINUSE' ? `The port ${options.port} is already used.` : err.message);
+    process.exitCode = 1;
+    return null;
+  }
+  try {
+    writeOpenFile(userDir, { port: server.address().port, key });
+  } catch (err) {
+    console.log(`The desktop version cannot know that Brainstorm is open in the web browser: ${err.message}`);
+  }
+  return null;
+});
+if (process.exitCode === 1) process.exit();
+if (link) {
+  console.log(`Brainstorm is already open in the web browser: ${options['no-open'] ? `open this page: ${link}` : 'its page opens again.'}`);
+  if (!options['no-open']) openBrowser(link);
+  process.exit(0);
 }
 server.on('error', (err) => console.error(err.message));
 // The key is after "#": the browser never sends it in the address
 const url = `http://127.0.0.1:${server.address().port}/`;
 console.log(`Brainstorm: ${url}#key=${key}`);
 if (!options['no-open']) openBrowser(`${url}#open=${server.createOpenCode()}`);
-try {
-  writeOpenFile(userDir, { port: server.address().port, key });
-} catch (err) {
-  console.log(`The desktop version cannot know that Brainstorm is open in the web browser: ${err.message}`);
-}
 matlab.start();
 process.on('exit', () => removeOpenFile(userDir, key));
 if (!options.quiet) matlab.on('event', ({ event, text }) => event === 'log' && process.stdout.write(text));

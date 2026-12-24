@@ -206,7 +206,7 @@ function StartGateway(BrainstormHomeDir, BrainstormDbDir)
     end
     gatewayDir = fullfile(BrainstormHomeDir, 'web', 'gateway', 'src');
     % First start, or new version of the source code: build the page. Done here, because the messages of the gateway are not displayed.
-    if (system(['node "' fullfile(gatewayDir, 'build_page.js') '"']) ~= 0)
+    if (system(['node ' Quote(fullfile(gatewayDir, 'build_page.js'))]) ~= 0)
         error('The web interface cannot start: read the message above.');
     end
     if ispc
@@ -215,7 +215,7 @@ function StartGateway(BrainstormHomeDir, BrainstormDbDir)
         matlabExe = fullfile(matlabroot, 'bin', 'matlab');
     end
     % Same user folder as in this MATLAB
-    cmd = ['node "' fullfile(gatewayDir, 'main.js') '" --background --home "' bst_get('UserDir') '" --matlab "' matlabExe '"'];
+    cmd = ['node ' Quote(fullfile(gatewayDir, 'main.js')) ' --background --home ' Quote(bst_get('UserDir')) ' --matlab ' Quote(matlabExe)];
     if isequal(BrainstormDbDir, 'local')
         cmd = [cmd ' --local'];
     end
@@ -229,9 +229,19 @@ function StartGateway(BrainstormHomeDir, BrainstormDbDir)
         if exist(logFile, 'file')
             delete(logFile);
         end
-        system(['(umask 077; : > "' logFile '"); ' cmd ' > "' logFile '" 2>&1 &']);
+        system(['(umask 077; : > ' Quote(logFile) '); ' cmd ' > ' Quote(logFile) ' 2>&1 &']);
         disp('BST> The messages of the web version are displayed here. To hide them: bst_web_open(''HideMessages'')');
         bst_web_open('ShowMessages', logFile);
+    end
+end
+
+
+% Name of a file in a command of the system: spaces, $, quotes
+function str = Quote(str)
+    if ispc
+        str = ['"' str '"'];
+    else
+        str = ['''' strrep(str, '''', '''\''''') ''''];
     end
 end
 

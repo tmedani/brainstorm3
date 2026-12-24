@@ -11,10 +11,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { toHead } from './messages.js';
 import { isSameSecret } from './matlab.js';
+import { getProof } from './open_file.js';
 import { isSameUser } from './peer.js';
 
 const MAX_REQUEST = 64 * 1024 * 1024;    // Pictures of the figures
 const OPEN_DELAY = 2 * 60 * 1000;
+const MAX_CODES = 10;
 // The web browsers accept only 6 connections to the same address, and each page keeps one for the events
 const MAX_PAGES = 4;
 // Events that a page did not read yet: a page that does not read anymore is disconnected, it connects again when it can
@@ -60,7 +62,8 @@ export function createServer({ matlab, key, commands, pageDir, onQuit, maxPendin
   const known = new Set(commands);
   const pages = new Set();
   const root = path.resolve(pageDir);
-  let openCode = null;
+  /** Code => end of its validity */
+  const openCodes = new Map();
 
   const server = http.createServer(async (req, res) => {
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
@@ -74,11 +77,18 @@ export function createServer({ matlab, key, commands, pageDir, onQuit, maxPendin
         requireMethod(req, 'POST');
         // Not identified yet
         const { code } = await readJson(req, 4096);
-        if (openCode === null || Date.now() > openCode.end || !isSameSecret(code, openCode.value)) {
-          throw new HttpError(401, 'This link was already used, or it is too old. Start Brainstorm again.');
-        }
-        openCode = null;
+        const known = [...openCodes.keys()].find((value) => isSameSecret(code, value));
+        const isValid = known !== undefined && Date.now() <= openCodes.get(known);
+        openCodes.delete(known);
+        if (!isValid) throw new HttpError(401, 'This link was already used, or it is too old. Start Brainstorm again.');
         sendJson(res, { key });
+      } else if (pathname === '/api/link') {
+        // The desktop version, or a second start: opens this page. Both show that they know the key, without sending it
+        requireMethod(req, 'POST');
+        const { nonce, proof } = await readJson(req, 4096);
+        if (typeof nonce !== 'string' || !isSameSecret(proof, getProof(key, 'ask', nonce))) throw new HttpError(401, 'The key is not valid.');
+        const code = server.createOpenCode();
+        sendJson(res, { code, proof: getProof(key, 'answer', `${nonce}:${code}`) });
       } else if (pathname.startsWith('/api/')) {
         if (!isSameSecret(req.headers['x-brainstorm-key'] ?? '', key)) {
           throw new HttpError(401, 'The key of this page is not valid. Start Brainstorm again.');
@@ -124,10 +134,6 @@ export function createServer({ matlab, key, commands, pageDir, onQuit, maxPendin
         return;
       case '/api/folder':
         sendJson(res, await listFolder(body.newName === undefined ? body.path : await createFolder(body.path, body.newName)));
-        return;
-      case '/api/link':
-        // The desktop version, or a second start: opens this page
-        sendJson(res, { code: server.createOpenCode() });
         return;
       case '/api/restart':
         if (await matlab.quit({ isForced: body.isForced === true })) await matlab.start();
@@ -211,8 +217,11 @@ export function createServer({ matlab, key, commands, pageDir, onQuit, maxPendin
    * in the list of programs, when the web browser starts: the key itself must not be there.
    */
   server.createOpenCode = () => {
-    openCode = { value: randomBytes(24).toString('hex'), end: Date.now() + OPEN_DELAY };
-    return openCode.value;
+    // The last ones only
+    for (const [code, end] of openCodes) if (Date.now() > end || openCodes.size >= MAX_CODES) openCodes.delete(code);
+    const code = randomBytes(24).toString('hex');
+    openCodes.set(code, Date.now() + OPEN_DELAY);
+    return code;
   };
   return server;
 }

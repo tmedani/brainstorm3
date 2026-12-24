@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { after, test } from 'node:test';
@@ -13,7 +13,7 @@ import { buildPage, getPageState, getSourceHash } from '../src/build_page.js';
 import { watchIdle } from '../src/idle.js';
 import { Matlab } from '../src/matlab.js';
 import { MessageReader, toHead, toLine } from '../src/messages.js';
-import { findOpen, listen, removeOpenFile, writeOpenFile } from '../src/open_file.js';
+import { findOpen, getProof, listen, removeOpenFile, startAlone, writeOpenFile } from '../src/open_file.js';
 import { findOwner, isSameUser } from '../src/peer.js';
 import { createServer } from '../src/server.js';
 import { fakeMatlab } from './fake_matlab.js';
@@ -640,7 +640,7 @@ test('the terminal is closed: Brainstorm continues to answer, then closes correc
   main.stderr.destroy();
   await new Promise((resolve) => setTimeout(resolve, 600));
   assert.equal(main.exitCode, null, 'the gateway is still there');
-  assert.equal((await fetch(`${address}api/link`, { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json', 'X-Brainstorm-Key': key } })).status, 200);
+  assert.equal((await post(`${address}api/link`, { nonce: 'n', proof: getProof(key, 'ask', 'n') }, { 'X-Brainstorm-Key': '' })).status, 200);
   const end = new Promise((resolve) => main.on('exit', resolve));
   main.kill('SIGHUP');
   assert.equal(await end, 0);
@@ -679,6 +679,58 @@ test('the port is the same at the next start, if it is free', { timeout: 60000 }
   await new Promise((resolve) => server.close(resolve));
 });
 
+test('security: the key is never sent to the program that answers on the port', async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'bst-fake-'));
+  let received = '';
+  // Another program uses the port of an old session, and gives its own link
+  const fake = http.createServer((req, res) => {
+    received += JSON.stringify(req.headers);
+    req.on('data', (data) => (received += data)).on('end', () => res.setHeader('Content-Type', 'application/json').end(JSON.stringify({ code: 'a'.repeat(48), proof: 'b'.repeat(64) })));
+  });
+  await new Promise((resolve) => fake.listen(0, '127.0.0.1', resolve));
+  writeOpenFile(folder, { port: fake.address().port, key: 'secret-key' });
+  assert.equal(await findOpen(folder), null);
+  assert.ok(received.includes('nonce') && !received.includes('secret-key'));
+  // Home folder used by several computers: the port is the one of another computer
+  received = '';
+  const content = JSON.parse(readFileSync(path.join(folder, 'web_is_open.json'), 'utf8'));
+  writeFileSync(path.join(folder, 'web_is_open.json'), JSON.stringify({ ...content, host: 'other-computer' }));
+  assert.equal(await findOpen(folder), null);
+  assert.equal(received, '');
+  fake.close();
+});
+
+test('a new link does not cancel the previous one', async () => {
+  const { url } = await open();
+  const getLink = async (nonce) => (await (await post(`${url}/api/link`, { nonce, proof: getProof(KEY, 'ask', nonce) }, { 'X-Brainstorm-Key': '' })).json()).code;
+  const [first, second] = [await getLink('1'), await getLink('2')];
+  for (const code of [second, first]) assert.equal((await post(`${url}/api/open`, { code })).status, 200);
+  assert.notEqual((await post(`${url}/api/open`, { code: first })).status, 200, 'only one time');
+});
+
+test('two starts at the same moment: one after the other', { timeout: 20000 }, async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'bst-lock-'));
+  const steps = [];
+  const start = (name) => startAlone(folder, async () => {
+    steps.push(`${name} starts`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    steps.push(`${name} is open`);
+  });
+  await Promise.all([start('A'), start('B')]);
+  assert.equal(steps[1], steps[0].replace('starts', 'is open'), steps.join());
+  assert.equal(steps.length, 4);
+  // The program was killed during its start: the next one does not wait
+  writeFileSync(path.join(folder, 'web_start.lock'), JSON.stringify({ pid: 999999999, host: hostname() }));
+  const begin = Date.now();
+  await start('C');
+  assert.ok(Date.now() - begin < 2000);
+  // An error during the start, or a folder that cannot be written
+  await assert.rejects(startAlone(folder, async () => { throw new Error('stop'); }), /stop/);
+  assert.ok(!existsSync(path.join(folder, 'web_start.lock')));
+  await startAlone(path.join(folder, 'web_port.json', 'x'), async () => steps.push('D'));
+  assert.ok(steps.includes('D'));
+});
+
 test('a second start finds the page that is already open', async () => {
   const folder = mkdtempSync(path.join(tmpdir(), 'bst-open-'));
   assert.equal(await findOpen(folder), null);
@@ -690,7 +742,8 @@ test('a second start finds the page that is already open', async () => {
   // The link gives the key only one time
   const code = link.split('=')[1];
   assert.deepEqual(await (await fetch(`${url}/api/open`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) })).json(), { key: KEY });
-  assert.equal((await post(`${url}/api/link`, {}, { 'X-Brainstorm-Key': 'wrong' })).status, 401);
+  assert.equal((await post(`${url}/api/link`, { nonce: 'n', proof: 'wrong' }, { 'X-Brainstorm-Key': '' })).status, 401);
+  assert.equal((await post(`${url}/api/link`, {}, { 'X-Brainstorm-Key': '' })).status, 401);
   // Another Brainstorm wrote the file after: it is not deleted
   removeOpenFile(folder, 'other-key');
   assert.ok(await findOpen(folder));

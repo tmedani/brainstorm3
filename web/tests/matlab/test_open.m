@@ -32,14 +32,41 @@ function TestFile()
     Check(startFile, sprintf('Brainstorm started: 01-Jan-2026\nHost: %s / 1.2.3.4 (Linux)\nProcess: %d (desktop version)\n', host, str2double(pid)), 'closed', 'desktop version');
     other = str2double(getenv('BST_TEST_PID'));
     if ~isnan(other)
-        Check(startFile, sprintf('Brainstorm started: 01-Jan-2026\nHost: %s (Linux)\nProcess: %d (desktop version)\n', upper(host), other), 'open', 'desktop version');
+        today = datestr(now);
+        WriteFile(startFile, sprintf('Brainstorm started: %s\nHost: %s (Linux)\nProcess: %d (desktop version)\n', today, upper(host), other));
+        s = bst_web_open('ReadStart');
+        assert(isequal({s.state, s.name, s.date, s.pid}, {'open', 'desktop version', today, other}), jsonencode(s));
+        % Another MATLAB has now the number of the one that stopped: it started after this date
+        Check(startFile, sprintf('Brainstorm started: 01-Jan-2026\nHost: %s (Linux)\nProcess: %d (desktop version)\n', host, other), 'closed', 'desktop version');
+        % Two windows: the file still shows the other one when this one is closed
+        WriteFile(startFile, sprintf('Brainstorm started: %s\nHost: %s (Linux)\nProcess: %d (desktop version)\n', today, host, other));
+        bst_web_open('ReadStart');
+        WriteFile(startFile, [sprintf('Brainstorm started: %s\nHost: %s (Linux)\n', datestr(now), host), bst_web_open('StartText')]);
+        s = bst_web_open('ReadStart');
+        assert(isequal({s.state, s.pid}, {'open', other}), jsonencode(s));
+        assert(bst_web_open('RemoveStart', startFile));
+        assert(isempty(strfind(fileread(startFile), sprintf(' %d ', feature('getpid')))), fileread(startFile));
+        s = bst_web_open('ReadStart');
+        assert(isequal({s.state, s.name, s.date, s.pid}, {'open', 'desktop version', today, other}), jsonencode(s));
+        % Only this one: the file can be deleted
+        WriteFile(startFile, sprintf('Brainstorm started: %s\nHost: %s (Linux)\nProcess: %d (web browser)\n', today, host, feature('getpid')));
+        assert(~bst_web_open('RemoveStart', startFile));
         Check(startFile, sprintf('Brainstorm started: 01-Jan-2026\nHost: other.edu / 1.2.3.4 (Linux)\nProcess: %d (desktop version)\n', other), 'unknown', 'desktop version');
     end
     % Written by a version without the process
     Check(startFile, sprintf('Brainstorm started: 01-Jan-2026\nUser: me\nHost: Unknown (GLNXA64)\n'), 'unknown', '');
+    assert(~bst_web_open('RemoveStart', startFile));
     delete(startFile);
     s = bst_web_open('ReadStart');
     assert(strcmp(s.state, 'none'));
+    assert(~bst_web_open('RemoveStart', startFile));
+    % Names of folders with special characters
+    if ~ispc
+        for name = {'a b', 'a$HOME', 'a`id`', 'a$(id)', 'it''s', 'a"b'}
+            [status, str] = system(['printf %s ' bst_web('Quote', name{1})]); %#ok<ASGLU>
+            assert(strcmp(str, name{1}), str);
+        end
+    end
 end
 
 function Check(startFile, str, state, name)
