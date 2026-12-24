@@ -57,9 +57,32 @@ export function changeBox(box: Box, handle: Handle, dx: number, dy: number, desk
 export const toMatlab = (box: Box, screen: number) => ({ left: Math.round(box.x) + 1, bottom: Math.round(screen - box.y - box.height) + 1 });
 
 /** chrome: borders, title and toolbar, that are not in the size of MATLAB */
-export function fromMatlab([left, bottom, width, height]: number[], chrome: Size, desk: Size, screen: number): Box {
+export function fromMatlab([left, bottom, width, height]: number[], chrome: Size, screen: number): Box {
   const outer = { width: width! + chrome.width, height: height! + chrome.height };
-  return fit({ ...outer, x: left! - 1, y: screen - (bottom! - 1) - outer.height }, desk);
+  return { ...outer, x: left! - 1, y: screen - (bottom! - 1) - outer.height };
+}
+
+/** Figures of a larger screen, or of several ones: all visible in the page, at the same place compared to the others */
+export function fitAll(boxes: Record<number, Box>, desk: Size): Record<number, Box> {
+  const list = Object.values(boxes);
+  const getChange = (starts: number[], ends: number[], total: number) => {
+    const [first, last] = [Math.min(...starts), Math.max(...ends)];
+    const scale = Math.min(1, total / (last - first));
+    return { scale, shift: scale < 1 ? -first * scale : clamp(first, 0, total - (last - first)) - first };
+  };
+  const h = getChange(list.map((b) => b.x), list.map((b) => b.x + b.width), desk.width);
+  const v = getChange(list.map((b) => b.y), list.map((b) => b.y + b.height), desk.height);
+  const used = new Set<string>();
+  return Object.fromEntries(Object.entries(boxes).map(([id, b]) => {
+    const box = { x: Math.round(b.x * h.scale + h.shift), y: Math.round(b.y * v.scale + v.shift), width: Math.round(b.width * h.scale), height: Math.round(b.height * v.scale) };
+    // One exactly over another: the user would not see that there are two
+    for (let i = 0; i < 20 && used.has(`${box.x} ${box.y}`); i++) {
+      box.x += STEP;
+      box.y += STEP;
+    }
+    used.add(`${box.x} ${box.y}`);
+    return [id, keepTitle(box, desk)];
+  }));
 }
 
 /** New figure when the user places the figures: like the windows of a desktop */
@@ -69,7 +92,8 @@ export function getNewBox(index: number, desk: Size): Box {
   // Small page: at least another position, with a smaller figure
   if (n < 8) {
     const shift = (index % 8) * STEP;
-    return fit({ ...size, x: shift, y: shift, width: Math.min(size.width, desk.width - 8 * STEP), height: Math.min(size.height, desk.height - 8 * STEP) }, desk);
+    const reduce = (value: number, total: number, min: number) => Math.max(Math.min(value, min), Math.min(value, total - 8 * STEP));
+    return fit({ x: shift, y: shift, width: reduce(size.width, desk.width, MIN.width), height: reduce(size.height, desk.height, MIN.height) }, desk);
   }
   return { ...size, x: (index % n) * STEP, y: (index % n) * STEP };
 }

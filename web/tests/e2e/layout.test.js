@@ -246,6 +246,33 @@ test('figures: moved and sized with the mouse, layouts, saved setups', { timeout
   now = await boxes();
   assert.equal(now.length, 3);
   noOverlap(now);
+  // Figure of a script: over the others, that do not move
+  const weighted = now;
+  await command.matlab("hTest = figure('Name', 'Script'); axes('Parent', hTest)");
+  await session.wait(600);
+  now = await boxes();
+  assert.equal(now.length, 4);
+  noOverlap(now.slice(0, 3));
+  // Opened by MATLAB while the user moves a figure: the figures are arranged, none is lost
+  await layout('Tiled');
+  await command.execute("pause(1.5); hTest2 = figure('Name', 'Script 2'); axes('Parent', hTest2); disp('<opened>')");
+  const moving = await page.locator('.figure-title').first().boundingBox();
+  await page.mouse.move(moving.x + 60, moving.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(moving.x + 100, moving.y + 60, { steps: 4 });
+  assert.notDeepEqual((await boxes())[0].x, 0);
+  await page.locator('.figure').nth(4).waitFor({ timeout: 15000 });
+  await page.mouse.move(moving.x + 160, moving.y + 90, { steps: 4 });
+  await page.mouse.up();
+  await ready();
+  await session.wait(400);
+  now = await boxes();
+  assert.equal(now.length, 5);
+  noOverlap(now);
+  await command.matlab('close(hTest); close(hTest2)');
+  await session.wait(400);
+  await layout('Weighted');
+  assert.equal(weighted.length, (await boxes()).length);
   await layout('Full area');
   assert.equal((await boxes()).length, 1);
   await layout('None');

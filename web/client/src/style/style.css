@@ -2249,6 +2249,11 @@ input[type='range']::-moz-range-thumb {
 
 /* ===== SMALL SCREENS ===== */
 @media (max-width: 900px) {
+  /* Windows with two columns: one below the other */
+  .ui-window .ui-border:has(> .is-east > .ui-panel):has(> .is-center > .ui-panel) {
+    grid-template: 'north' auto 'west' auto 'center' auto 'east' auto 'south' auto / minmax(0, 1fr);
+  }
+
   body {
     overflow: auto;
   }

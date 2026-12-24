@@ -60,13 +60,6 @@ const userDir = path.join(options.home ?? homedir(), '.brainstorm');
 const webDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const brainstormDir = path.dirname(webDir);
 const pageDir = path.join(webDir, 'client', 'dist');
-try {
-  buildPage();
-} catch (err) {
-  console.error(err.message);
-  process.exit(1);
-}
-
 const key = randomBytes(24).toString('hex');
 const matlab = new Matlab({ brainstormDir, matlab: options.matlab, isLocal: options.local, home: options.home, logFile: options.log, hasPages: () => server.countPages() > 0 });
 const commands = Object.keys(JSON.parse(readFileSync(path.join(webDir, 'contract', 'commands.json'), 'utf8')));
@@ -75,6 +68,14 @@ const server = createServer({ matlab, key, commands, pageDir, onQuit: stop });
 const link = await startAlone(userDir, async () => {
   const other = options.new ? null : await findOpen(userDir);
   if (other) return other;
+  // Not before: a page that is open uses these files
+  try {
+    buildPage();
+  } catch (err) {
+    console.error(err.message);
+    process.exitCode = 1;
+    return null;
+  }
   try {
     await listen(server, userDir, Number(options.port));
   } catch (err) {

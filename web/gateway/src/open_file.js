@@ -4,7 +4,7 @@
 // Authors: Takfarinas Medani, 2026
 
 import { createHmac, randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import path from 'node:path';
 import { isSameSecret } from './matlab.js';
@@ -14,7 +14,9 @@ const FILE = 'web_is_open.json';
 const PORT_FILE = 'web_port.json';
 const LOCK_FILE = 'web_start.lock';
 const ASK_DELAY = 2000;
-const LOCK_DELAY = 30000;
+// Lock without a known owner, and lock of a program that is running: the first start downloads and builds the page
+const UNKNOWN_DELAY = 30000;
+const START_DELAY = 600000;
 
 function read(folder) {
   try {
@@ -37,11 +39,41 @@ function isRunning(pid) {
   }
 }
 
+/** Deletes the lock of a start that stopped, only if it is still the same one: another program can have the lock now. */
+function removeOldLock(file, text) {
+  const guard = `${file}.old`;
+  try {
+    writeFileSync(guard, '', { flag: 'wx' });
+  } catch {
+    // Another program does this now, or it was stopped at this moment
+    try {
+      if (Date.now() - statSync(guard).mtimeMs > UNKNOWN_DELAY) rmSync(guard, { force: true });
+    } catch { /* Already deleted */ }
+    return;
+  }
+  try {
+    if (readFileSync(file, 'utf8') === text) rmSync(file, { force: true });
+  } catch { /* Already deleted */ } finally {
+    rmSync(guard, { force: true });
+  }
+}
+
+function isOldLock(file, text) {
+  let owner = null;
+  try {
+    owner = JSON.parse(text);
+  } catch { /* The other program writes it now, or it was stopped at this moment */ }
+  const isHere = owner !== null && owner.host === hostname();
+  if (isHere && !isRunning(owner.pid)) return true;
+  return Date.now() - statSync(file).mtimeMs > (isHere ? START_DELAY : UNKNOWN_DELAY);
+}
+
 /** Two starts at the same moment: the second one waits, and then finds the page of the first one. */
-export async function startAlone(folder, start) {
+export async function startAlone(folder, start, { log = console.log, messageDelay = 3000 } = {}) {
   const file = path.join(folder, LOCK_FILE);
   const text = JSON.stringify({ pid: process.pid, host: hostname(), id: randomBytes(8).toString('hex') });
-  const end = Date.now() + LOCK_DELAY;
+  const begin = Date.now();
+  let hasMessage = false;
   let isLocked = false;
   while (!isLocked) {
     try {
@@ -51,13 +83,15 @@ export async function startAlone(folder, start) {
     } catch (err) {
       // Folder that cannot be written: start without this protection
       if (err.code !== 'EEXIST') break;
-      let owner = null;
       try {
-        owner = JSON.parse(readFileSync(file, 'utf8'));
-      } catch { /* The other program writes it or deletes it now */ }
-      const isStopped = owner !== null && owner.host === hostname() && !isRunning(owner.pid);
-      if (isStopped || Date.now() > end) rmSync(file, { force: true });
-      else await new Promise((resolve) => setTimeout(resolve, 100));
+        const other = readFileSync(file, 'utf8');
+        if (isOldLock(file, other)) removeOldLock(file, other);
+      } catch { /* The other program deleted it now */ }
+      if (!hasMessage && Date.now() - begin > messageDelay) {
+        hasMessage = true;
+        log(`Brainstorm is starting in another window: waiting... If this is not correct, delete this file: ${file}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50 + 50 * Math.random()));
     }
   }
   try {

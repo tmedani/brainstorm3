@@ -59,14 +59,15 @@ export function FigureDesk() {
   }, []);
   const columns = getColumns(Math.max(1, figures.length), size.width, size.height);
   const isFree = places !== null || isPlacedByUser(manager);
-  const isWeighted = !isFree && weights !== null && figures.every((h) => weights[h]);
+  const isWeighted = !isFree && weights !== null && figures.some((h) => weights[h]);
   const getStyle = (h: number, i: number): CSSProperties | undefined => {
     if (maximized !== null) return undefined;
-    if (isWeighted) {
+    // The figures of the scripts have no weight: over the others, as on the desktop
+    if (isWeighted && weights[h]) {
       const { x, y, width, height } = weights[h]!;
       return { left: `${100 * x}%`, top: `${100 * y}%`, width: `calc(${100 * width}% - ${x + width < 0.999 ? 6 : 0}px)`, height: `calc(${100 * height}% - ${y + height < 0.999 ? 6 : 0}px)` };
     }
-    if (!isFree) return undefined;
+    if (!isFree && !isWeighted) return undefined;
     const { x, y, width, height } = keepTitle(places?.[h] ?? getNewBox(i, size), size);
     return { left: x, top: y, width, height, zIndex: 1 + front.indexOf(h) };
   };

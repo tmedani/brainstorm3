@@ -52,6 +52,27 @@ function TestFile()
         WriteFile(startFile, sprintf('Brainstorm started: %s\nHost: %s (Linux)\nProcess: %d (web browser)\n', today, host, feature('getpid')));
         assert(~bst_web_open('RemoveStart', startFile));
         Check(startFile, sprintf('Brainstorm started: 01-Jan-2026\nHost: other.edu / 1.2.3.4 (Linux)\nProcess: %d (desktop version)\n', other), 'unknown', 'desktop version');
+        % Too old: the file can be deleted
+        assert(~bst_web_open('RemoveStart', startFile));
+        % Same home folder on another computer: it stays in the file when Brainstorm starts here, and when it is closed
+        WriteFile(startFile, sprintf('Brainstorm started: %s\nHost: other.edu / 1.2.3.4 (Linux)\nProcess: 77 (desktop version)\nAlso open: 78 (web browser) %s\n', today, today));
+        s = bst_web_open('ReadStart');
+        assert(isequal({s.state, s.host, s.pid}, {'unknown', 'other.edu', 77}), jsonencode(s));
+        WriteFile(startFile, [sprintf('Brainstorm started: %s\nHost: %s (Linux)\n', today, host), bst_web_open('StartText')]);
+        assert(length(strfind(fileread(startFile), ' on other')) == 2, fileread(startFile));
+        assert(bst_web_open('RemoveStart', startFile));
+        s = bst_web_open('ReadStart');
+        assert(isequal({s.state, s.host, s.pid, s.date}, {'unknown', 'other', 77, today}), [jsonencode(s) 10 fileread(startFile)]);
+        assert(isempty(strfind(fileread(startFile), sprintf(' %d ', feature('getpid')))), fileread(startFile));
+        % Disk full or folder that cannot be written: the other ones are still in the file
+        if ~ispc
+            text = fileread(startFile);
+            userDir = fileparts(startFile);
+            fileattrib(userDir, '-w', 'u');
+            isKept = bst_web_open('RemoveStart', startFile);
+            fileattrib(userDir, '+w', 'u');
+            assert(isKept && strcmp(fileread(startFile), text));
+        end
     end
     % Written by a version without the process
     Check(startFile, sprintf('Brainstorm started: 01-Jan-2026\nUser: me\nHost: Unknown (GLNXA64)\n'), 'unknown', '');

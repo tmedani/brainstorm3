@@ -737,6 +737,8 @@ end
 %% ===== RELOAD ALL DATABASE =====
 % Create file to indicate that Brainstorm was started
 StartFile = bst_fullfile(BrainstormUserDir, 'is_started.txt');
+% Other Brainstorm that are open: written again in the new file
+bst_web_open('ReadStart');
 % If import database was mandatory
 if isImportDb
     disp('BST> Reloading database...');

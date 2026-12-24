@@ -5,7 +5,7 @@
 
 import { expect, test } from 'vitest';
 import { readDragText, toDragText } from './tree/model';
-import { changeBox, fromMatlab, getNewBox, keepTitle, toMatlab } from './graphics/desk';
+import { changeBox, fitAll, fromMatlab, getNewBox, keepTitle, toMatlab } from './graphics/desk';
 
 const desk = { width: 1000, height: 600 };
 const box = { x: 100, y: 100, width: 400, height: 300 };
@@ -29,16 +29,34 @@ test('size of a figure: the opposite side does not move', () => {
 test('position of MATLAB: from the bottom, without the title', () => {
   const chrome = { width: 2, height: 29 };
   expect(toMatlab(box, 1080)).toEqual({ left: 101, bottom: 681 });
-  expect(fromMatlab([101, 681, 398, 271], chrome, desk, 1080)).toEqual(box);
-  // Setup saved on a larger screen
-  const other = fromMatlab([1500, 900, 1400, 800], chrome, desk, 1080);
-  expect(other.x >= 0 && other.y >= 0 && other.x + other.width <= 1000 && other.y + other.height <= 600).toBe(true);
+  expect(fromMatlab([101, 681, 398, 271], chrome, 1080)).toEqual(box);
+});
+
+test('setup saved on a larger screen: all the figures are visible, in the same order', () => {
+  expect(fitAll({ 1: box }, desk)).toEqual({ 1: box });
+  // Two screens of 1920 pixels
+  const all = fitAll({ 1: { x: 0, y: 0, width: 960, height: 540 }, 2: { x: 1920, y: 540, width: 960, height: 540 }, 3: { x: 2880, y: 0, width: 960, height: 1080 } }, desk);
+  expect(all).toEqual({ 1: { x: 0, y: 0, width: 250, height: 300 }, 2: { x: 500, y: 300, width: 250, height: 300 }, 3: { x: 750, y: 0, width: 250, height: 600 } });
+  // Screen on the left of the main one
+  expect(fitAll({ 1: { ...box, x: -500 }, 2: box }, desk)).toEqual({ 1: { ...box, x: 0 }, 2: { ...box, x: 600 } });
+  // Exactly one over the other: moved
+  const same = fitAll({ 1: box, 2: box, 3: box }, desk);
+  expect(new Set(Object.values(same).map((b) => `${b.x} ${b.y}`)).size).toBe(3);
 });
 
 test('new figures: visible, not exactly on the others', () => {
   const boxes = Array.from({ length: 30 }, (_, i) => getNewBox(i, desk));
   expect(new Set(boxes.slice(0, 8).map((b) => `${b.x} ${b.y}`)).size).toBe(8);
   for (const b of boxes) expect(b.x >= 0 && b.y >= 0 && b.x + b.width <= 1000 && b.y + b.height <= 600).toBe(true);
+  // Small page: the figure stays large enough to be used
+  for (const height of [120, 200, 315]) {
+    for (const width of [180, 300, 700]) {
+      for (let i = 0; i < 9; i++) {
+        const b = getNewBox(i, { width, height });
+        expect(b.width >= 180 && b.height >= 120 && b.x >= 0 && b.y >= 0 && b.x + b.width <= width && b.y + b.height <= height).toBe(true);
+      }
+    }
+  }
 });
 
 test('files dragged from another page are refused', () => {

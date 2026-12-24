@@ -42,8 +42,6 @@ end
 %% ===== DESKTOP VERSION =====
 function isStart = AskDesktop() %#ok<DEFNU>
     isStart = 1;
-    % For StartText: bst_startup.m writes the file again
-    ReadStart();
     [link, address] = GetLink();
     if isempty(link)
         return;
@@ -142,13 +140,17 @@ function str = StartText() %#ok<DEFNU>
         name = 'desktop version';
     end
     str = sprintf('Process: %d (%s)\n', feature('getpid'), name);
-    others = OpenList();
+    str = [str, OthersText(OpenList())];
+end
+
+function str = OthersText(others)
+    str = '';
     for i = 1:length(others)
-        str = [str, sprintf('Also open: %d (%s) %s\n', others(i).pid, others(i).name, others(i).date)]; %#ok<AGROW>
+        str = [str, sprintf('Also open: %d (%s) %s on %s\n', others(i).pid, others(i).name, others(i).date, others(i).host)]; %#ok<AGROW>
     end
 end
 
-% Other Brainstorm that were open when is_started.txt was read
+% Other Brainstorm that were open when is_started.txt was read. On another computer: not older than one week, their end is not known
 function list = OpenList(newList)
     persistent savedList;
     if (nargin > 0)
@@ -160,22 +162,26 @@ end
 function isKept = RemoveStart(startFile) %#ok<DEFNU>
     isKept = false;
     try
-        sStart = ReadStart();
+        ReadStart();
         others = OpenList();
-        if strcmp(sStart.state, 'open') && ~isempty(others)
-            str = sprintf('Brainstorm started: %s\nHost: %s\nProcess: %d (%s)\n', others(1).date, GetHostName(), others(1).pid, others(1).name);
-            for i = 2:length(others)
-                str = [str, sprintf('Also open: %d (%s) %s\n', others(i).pid, others(i).name, others(i).date)]; %#ok<AGROW>
-            end
-            fid = fopen(startFile, 'w');
-            if (fid > 0)
-                fwrite(fid, str);
-                fclose(fid);
-                isKept = true;
+        if isempty(others)
+            return;
+        end
+        % If something fails: the file stays as it is, it still shows the other ones
+        isKept = true;
+        str = [sprintf('Brainstorm started: %s\nHost: %s\nProcess: %d (%s)\n', others(1).date, others(1).host, others(1).pid, others(1).name), OthersText(others(2:end))];
+        newFile = sprintf('%s.%d', startFile, feature('getpid'));
+        fid = fopen(newFile, 'w');
+        if (fid > 0)
+            nBytes = fwrite(fid, str);
+            if (fclose(fid) == 0) && (nBytes == length(str))
+                movefile(newFile, startFile, 'f');
+            else
+                delete(newFile);
             end
         end
     catch
-        % The file is deleted, as before
+        % Without this information, the file is deleted, as before
     end
 end
 
@@ -196,27 +202,54 @@ function sStart = ReadStart()
     sStart.host = GetToken(str, 'Host: (\S+)');
     sStart.name = GetToken(str, 'Process: \d+ \(([^)]*)\)');
     sStart.pid  = str2double(GetToken(str, 'Process: (\d+)'));
-    % Written by a version without the number of the process, or by another computer
-    if isnan(sStart.pid) || (~isempty(sStart.host) && ~strcmpi(sStart.host, 'Unknown') && ~isequal(ShortName(sStart.host), ShortName(GetHostName())))
+    % Written by a version without the number of the process
+    if isnan(sStart.pid)
         return;
     end
-    list = struct('pid', sStart.pid, 'name', sStart.name, 'date', sStart.date);
+    thisHost = ShortName(GetHostName());
+    host = ShortName(sStart.host);
+    if isempty(host) || strcmp(host, 'unknown')
+        host = thisHost;
+    end
+    list = struct('pid', sStart.pid, 'name', sStart.name, 'date', sStart.date, 'host', host);
     others = regexp(str, 'Also open: (\d+) \(([^)]*)\) ([^\r\n]*)', 'tokens');
     for i = 1:length(others)
-        list(end+1) = struct('pid', str2double(others{i}{1}), 'name', others{i}{2}, 'date', strtrim(others{i}{3})); %#ok<AGROW>
+        date = strtrim(others{i}{3});
+        s = struct('pid', str2double(others{i}{1}), 'name', others{i}{2}, 'date', regexprep(date, ' on \S+$', ''), 'host', GetToken(date, ' on (\S+)$'));
+        if isempty(s.host)
+            s.host = host;
+        end
+        list(end+1) = s; %#ok<AGROW>
     end
-    isOn = arrayfun(@(s)IsRunning(s.pid, 'matlab|brainstorm', s.date), list);
+    isHere = strcmp({list.host}, thisHost);
+    isOn = NaN(1, length(list));
+    isOn(isHere) = arrayfun(@(s)IsRunning(s.pid, 'matlab|brainstorm', s.date), list(isHere));
+    isRecent = arrayfun(@(s)IsRecent(s.date), list);
+    % This computer first
+    OpenList([list(isOn == 1), list(~isHere & isRecent)]);
     if any(isOn == 1)
-        list = list(isOn == 1);
-        OpenList(list);
         sStart.state = 'open';
-        sStart.pid   = list(1).pid;
-        sStart.name  = list(1).name;
-        sStart.date  = list(1).date;
+        iStart = find(isOn == 1, 1);
     elseif any(isnan(isOn))
-        sStart.state = 'unknown';
+        iStart = find(isnan(isOn), 1);
     else
         sStart.state = 'closed';
+        return;
+    end
+    sStart.pid  = list(iStart).pid;
+    sStart.name = list(iStart).name;
+    sStart.date = list(iStart).date;
+    if (iStart > 1)
+        sStart.host = list(iStart).host;
+    end
+end
+
+function isRecent = IsRecent(date)
+    isRecent = false;
+    try
+        isRecent = (now - datenum(date) < 7);
+    catch
+        % Date in another language
     end
 end
 

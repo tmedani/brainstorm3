@@ -8,7 +8,7 @@
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { call } from '../api/connection';
 import type { LayoutAnswer } from '../api/types';
-import { changeBox, fromMatlab, toMatlab, type Handle, type Size } from '../graphics/desk';
+import { changeBox, fitAll, fromMatlab, toMatlab, type Handle, type Size } from '../graphics/desk';
 import type { Box } from '../graphics/layout';
 import { sendFigureEvent } from './drawing';
 import { getState, setState, type State } from './store';
@@ -45,12 +45,19 @@ function getChrome(h: number): Size {
 const toPlaces = (rows: number[][], convert: (h: number, box: number[]) => Box): Places =>
   Object.fromEntries(rows.map(([h, ...box]) => [h!, convert(h!, box)]));
 
+/** The page opens. Figures that nobody placed have the same position in MATLAB: they are placed like new ones. */
+function readStart(places: Places): Places {
+  const all = Object.values(places).map((b) => `${b.x} ${b.y}`);
+  return Object.fromEntries(Object.entries(places).filter(([, b]) => all.filter((s) => s === `${b.x} ${b.y}`).length === 1));
+}
+
 /** Selected in the menu, or read when the page opens */
 export function applyLayout({ manager, isSetup, screen, boxes, weights }: LayoutAnswer, isStart = false): void {
   desk.screen = screen;
   const { active, figures } = getState();
   if (isPlacedByUser(manager)) {
-    const places = isSetup || isStart ? toPlaces(boxes, (h, box) => fromMatlab(box, getChrome(h), desk, desk.screen)) : readPlaces();
+    const read = () => toPlaces(boxes, (h, box) => fromMatlab(box, getChrome(h), desk.screen));
+    const places = isSetup ? fitAll(read(), desk) : isStart ? readStart(read()) : readPlaces();
     setState({ manager, places, weights: null, maximized: null });
     // Also after a setup: MATLAB can have received other places while it was loading
     if (!isStart) sendPlaces();
@@ -103,13 +110,22 @@ export function startChange(e: ReactPointerEvent<HTMLElement>, h: number, handle
       if (!box) return;
       setState({ places });
     }
+    // Another figure was opened or closed: all of them were arranged again
+    if (getState().places === null || !getState().figures.includes(h)) {
+      box = null;
+      end();
+      return;
+    }
     const next = changeBox(box, handle, dx, dy, desk);
     setState((s) => ({ places: { ...s.places, [h]: next } }));
   };
+  const end = () => {
+    for (const [type, listener] of listeners) element.removeEventListener(type, listener as EventListener);
+  };
   const stop = (ev: PointerEvent) => {
     if (ev.pointerId !== pointerId) return;
-    for (const [type, listener] of listeners) element.removeEventListener(type, listener as EventListener);
-    if (box) sendPlaces();
+    end();
+    if (box && getState().places !== null) sendPlaces();
   };
   const listeners = [['pointermove', move], ['pointerup', stop], ['pointercancel', stop], ['lostpointercapture', stop]] as const;
   // Before the capture, a fast mouse can leave a thin border

@@ -42,9 +42,18 @@ export function findHidden(selector) {
       }
       if (box.left < -TOLERANCE || box.top < -TOLERANCE || box.right > innerWidth + TOLERANCE || box.bottom > innerHeight + TOLERANCE) found.push(`${describe(e)} outside of the page`);
       else if (/^(BUTTON|LABEL|LEGEND)$/.test(e.tagName) && e.scrollWidth > e.clientWidth + TOLERANCE && getComputedStyle(e).overflowX !== 'visible' && !e.title) found.push(`${describe(e)} text cut`);
+      else if (/^(BUTTON|INPUT|SELECT|TEXTAREA)$/.test(e.tagName)) {
+        // Another element is over the middle of this one, and receives the click
+        const [x, y] = [(Math.max(r.left, box.left) + Math.min(r.right, box.right)) / 2, (Math.max(r.top, box.top) + Math.min(r.bottom, box.bottom)) / 2];
+        // Not at the limit of a list with a scroll bar
+        const isShown = r.left >= box.left - 1 && r.right <= box.right + 1 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+        const over = isShown ? document.elementFromPoint(x, y) : null;
+        if (over && !e.contains(over) && !over.contains(e) && !over.closest('label')?.contains(e)) found.push(`${describe(e)} covered by ${describe(over)}`);
+      }
     }
   }
   return [...new Set(found)];
 }
 
-export const SIZES = [[1920, 1080], [1400, 900], [1200, 700], [1024, 640]];
+// The last one: 1400 x 900 with a zoom of 200 %
+export const SIZES = [[1920, 1080], [1400, 900], [1200, 700], [1024, 640], [700, 450]];

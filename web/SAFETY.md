@@ -11,7 +11,7 @@ For users and developers without knowledge of computer safety. State: 2026-12-24
 
 ## Six rules for the users
 1. Do not share the address of the page, also not in a screenshot, an e-mail or a bug report (the part after `#`).
-2. Save your changes, then quit with the red button of Brainstorm. Do not only close the tab.
+2. Save your changes, then select File > Quit. Do not only close the tab. (The red cross only closes the figures.)
 3. Use only one Brainstorm at a time for one database: desktop or web, not both. The web version shows a warning, but it cannot prevent every loss.
 4. Open only files, scripts and plugins from people that you trust. As in the desktop version, they can run code.
 5. From another computer, use only an SSH tunnel (see README). Never open the port of Brainstorm in the firewall.
@@ -26,7 +26,7 @@ For users and developers without knowledge of computer safety. State: 2026-12-24
 | Another user of the same server connects | Linux: only the programs of the same user and of the administrator are accepted. This check does not work if the system hides its list of connections (`/proc`), and it is weaker in Linux inside Windows (WSL). In these cases, and on Windows and macOS, only the key protects | Attack test on Linux, IPv4 and IPv6 |
 | Another user sees the start link in the list of programs | The link works once, for 2 minutes. On Linux the user check refuses the others. **On Windows and macOS, another user who is faster than your browser could use it** (the page then says that the link was already used: quit and start again) | Attack test on Linux. Not tested on Windows and macOS |
 | The page asks for a file that is not part of the page | Refused, also for a link in the folder of the page that points to another place. Not protected: a program of your own account that replaces a file at the same moment | Attack test, 5 forms; automatic test for the links |
-| Another user reads the key in a file. While the page is open, two files of the folder `.brainstorm` contain it: `web_is_open.json` (used by the desktop version to open the page) and `web_messages.log` (messages, when you start with `brainstorm web`) | Linux and macOS: both files are created readable only by you. Windows: the rules of your user folder apply, and `web_messages.log` is not created. The key does not work anymore when Brainstorm is closed. Do not send these files in a bug report | Automatic test on Linux. Not tested on Windows and macOS |
+| Another user reads the key in a file. While the page is open, two files of the folder `.brainstorm` contain it: `web_is_open.json` (used by the desktop version to open the page) and `web_messages.log` (messages, when you start with `brainstorm web`) | Linux and macOS: both files are created readable only by you. Windows: the rules of your user folder apply, and `web_messages.log` is not created. The key does not work anymore when Brainstorm is closed. Do not send these files in a bug report. The key is never sent to the program that answers on the port: both must show that they know it | Automatic test on Linux. Not tested on Windows and macOS |
 | The port is the same at each start (`web_port.json`): another program can use it before Brainstorm | Brainstorm then takes another port. The port is not a secret: only the key protects, and it is new at each start | Automatic test |
 | A very large message fills the memory before the login | Limit of 4 KB before the login | Attack test |
 | A wrong program pretends to be MATLAB | A second secret between MATLAB and the gateway | Automatic test |

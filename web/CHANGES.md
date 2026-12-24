@@ -13,6 +13,7 @@
 | Files moved with the mouse in the explorer, and to Process1 and Process2 | Tested |
 | Same port at each start: the web browser remembers the colors, the 3D quality and the size of the panels | Tested (gateway) |
 | A page of an old session says why it does not work | Text tested. Not tested in a web browser |
+| Figures moved and sized with the mouse. Layouts Weighted and None. Setups of the figures: created, applied and deleted by the functions of the desktop version, saved in its preferences | Tested in 3 browsers (`layout.test.js`) |
 | [User guide](GUIDE.md) | - |
 
 ### Corrections
@@ -23,6 +24,27 @@
 | Mouse: direction of the rotation, zoom, click distance, selection rectangle, position | 21 types of figures with the values of the desktop version (`mouse.test.js`), 3 browsers |
 | Directed connectivity graphs, colors of the fibers, DICS figure, windows of SPM, export of movies | Tested |
 | Small page: the toolbar was larger than the page | Tested from 320 to 1000 pixels |
+
+### Corrections after the sixth Codex review (22 findings, then a check of the corrections)
+| What | State |
+|---|---|
+| Two starts at the same moment opened two Brainstorm on the same database | Tested (gateway) |
+| The key was sent to the program that uses the port of an old session, also on another computer with the same home folder | Tested (gateway, and the desktop version with the real MATLAB) |
+| A new link canceled the previous one | Tested (gateway) |
+| Two windows open: when one was closed, the warning for the other one disappeared (`is_started.txt`) | Tested with the real MATLAB (`test_open.m`) |
+| Another MATLAB with the number of a closed one: Brainstorm did not propose to reload the protocol | Tested with the real MATLAB |
+| Names of folders with `$` or quotes | Tested on Linux. On Windows, the character `%` is not protected |
+| Time axis longer than 10000 s: labels divided by 10000. Data of `surf(axes, Z, C)` | Compared with MATLAB |
+| Files dragged from another page: wrong files could be moved, or added to Process1 | Tested (unit test) |
+| Windows out of the page when the web browser becomes smaller. Submenus that did not follow their menu. Test of the graphics card interrupted | Windows tested in 3 browsers, the others only read |
+| Import window at a zoom of 200 %: two columns were one over the other | Tested. The tests now also check this zoom, and the controls that are covered |
+| Wrong sentences in the documents | Corrected |
+| Several starts after a start that was killed: two of them could continue at the same time | Tested with 8 programs. The test failed before the correction |
+| Brainstorm is open and its source code changed: a second start built the page again under the open one | Corrected, only read |
+| `is_started.txt`: a Brainstorm open on another computer (same home folder) disappeared from the file. Now it stays, one week at most. The file is replaced only if it was written completely | Tested with the real MATLAB |
+| Another figure opened during a movement: places lost. Figure of a script: layout Weighted stopped. Setups of a larger screen: figures one over the other. Small page: figures too small | Tested |
+
+Not changed: figures are not moved with the keyboard; each page has its own places. On Windows, a new program with the number of a stopped MATLAB is recognized only by its name. Speed of two functions (measured: 0.05 s for 300 signals, 0.03 s for a surface with 300000 points). Wrong arrows between regions: error of Brainstorm itself, see below. Windows: the protection of the files is the one of your user folder.
 
 ### Results
 - 97 processes of the tutorials in both versions, R2024a: 94 give the same values, 2 differ by less than 0.1 mm (other formula in the server mode of the desktop version), 1 starts with random numbers (Infomax).
@@ -134,7 +156,7 @@ Not corrected, on purpose: a lock for two programs on the same database, and saf
 | 2bfe69c7 | 12-22 21:48 | MATLAB side of the connection with the browser |
 | ad54c240 | 12-22 21:36 | run the database tree and its menus without Java |
 
-## Existing Brainstorm files that were changed (22)
+## Existing Brainstorm files that were changed (23)
 All the other code is in new files (`web`, `toolbox/web`).
 | File | Why | Effect on the desktop |
 |---|---|---|
@@ -142,6 +164,7 @@ All the other code is in new files (`web`, `toolbox/web`).
 | bst_error, bst_progress, java_dialog, java_getfile, view_text | In web mode, the message goes to the page | None: only in web mode |
 | db_save | In web mode: detects the changes of another Brainstorm | None: only in web mode |
 | bst_get | User folder and fonts without Java | None with Java |
+| bst_exit | Does not delete `is_started.txt` if another Brainstorm is open | Only if two are open |
 | bst_startup | User folder without Java. Message if the page is already open. The number of the program is added to `is_started.txt` | Message only if the page is open |
 | bst_colormaps, panel_protocols, tree_callbacks | Same instruction written in a form that works without Java | Same result expected |
 | bst_figures, bst_userstat, figure_3d, figure_connect, figure_timeseries, gui_figure_data, panel_ieeg, panel_surface, process_ft_sourceanalysis_dics, view_contactsheet | `get`/`set` instead of the dot (`hAxes.XTick`) | Same result expected |

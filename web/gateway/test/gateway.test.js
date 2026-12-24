@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import { hostname, tmpdir } from 'node:os';
@@ -729,6 +729,42 @@ test('two starts at the same moment: one after the other', { timeout: 20000 }, a
   assert.ok(!existsSync(path.join(folder, 'web_start.lock')));
   await startAlone(path.join(folder, 'web_port.json', 'x'), async () => steps.push('D'));
   assert.ok(steps.includes('D'));
+  // A slow start, for example the first build of the page: the other one waits
+  const file = path.join(folder, 'web_start.lock');
+  writeFileSync(file, JSON.stringify({ pid: process.pid, host: hostname() }));
+  utimesSync(file, new Date(), new Date(Date.now() - 60000));
+  const messages = [];
+  const last = startAlone(folder, async () => steps.push('E'), { log: (text) => messages.push(text), messageDelay: 200 });
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  assert.ok(!steps.includes('E') && existsSync(file));
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /starting/);
+  rmSync(file);
+  await last;
+  assert.ok(steps.includes('E'));
+  // A very old file never blocks Brainstorm
+  writeFileSync(file, JSON.stringify({ pid: process.pid, host: hostname() }));
+  utimesSync(file, new Date(), new Date(Date.now() - 3600000));
+  await startAlone(folder, async () => steps.push('F'));
+  assert.ok(steps.includes('F'));
+});
+
+test('several programs find the file of a stopped start: only one at a time', async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'bst-lock-'));
+  const steps = path.join(folder, 'steps.txt');
+  writeFileSync(path.join(folder, 'web_start.lock'), JSON.stringify({ pid: 999999999, host: hostname() }));
+  const code = `import { appendFileSync } from 'node:fs';
+    import { startAlone } from ${JSON.stringify(new URL('../src/open_file.js', import.meta.url).href)};
+    await new Promise((resolve) => setTimeout(resolve, ${Date.now() + 1500} - Date.now()));
+    await startAlone(${JSON.stringify(folder)}, async () => {
+      appendFileSync(${JSON.stringify(steps)}, 'start ' + process.pid + '\\n');
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      appendFileSync(${JSON.stringify(steps)}, 'end ' + process.pid + '\\n');
+    });`;
+  await Promise.all(Array.from({ length: 8 }, () => new Promise((resolve) => spawn(process.execPath, ['--input-type=module', '-e', code]).on('exit', resolve))));
+  const lines = readFileSync(steps, 'utf8').trim().split('\n');
+  assert.equal(lines.length, 16);
+  for (let i = 0; i < 16; i += 2) assert.equal(lines[i + 1], lines[i].replace('start', 'end'), lines.join());
 });
 
 test('a second start finds the page that is already open', async () => {

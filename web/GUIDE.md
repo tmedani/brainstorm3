@@ -71,7 +71,7 @@ If you close the tab, Brainstorm continues for 10 minutes. Type `brainstorm web`
 ## 4. The window
 
 - **Left**: database explorer. Double click, right click, F2, Delete, Ctrl+C, Ctrl+V as in the desktop version. You can drag files to another folder, or to Process1 and Process2.
-- **Center**: figures. Move them with their title, change their size with their borders.
+- **Center**: figures. Move them with their title, change their size with their borders. Double click on the title: full area.
 - **Right**: panels (Record, Filter, Surface, Scout...). The button **+** adds or removes panels.
 - **Bottom**: files to process.
 - **Lines between the parts**: drag them to change the sizes. Also with the keyboard: Tab, then the arrows. The sizes are remembered.
@@ -80,7 +80,7 @@ If you close the tab, Brainstorm continues for 10 minutes. Type `brainstorm web`
 | Button at the top right | Effect |
 |---|---|
 | Preferences | Preferences of Brainstorm |
-| Window layout | Arrangement of the figures, saved layouts, display and 3D graphics |
+| Window layout | Arrangement of the figures, saved setups, display and 3D graphics |
 | Messages of MATLAB | The text that MATLAB displays |
 | Half circle | Light or dark colors |
 | Red cross | Closes all the figures and clears the memory |
@@ -94,11 +94,14 @@ If you close the tab, Brainstorm continues for 10 minutes. Type `brainstorm web`
 | Quality and speed of the 3D figures | Window layout > Display and 3D graphics | In this web browser |
 | Size of the panels | Drag the lines between them | In this web browser |
 | Which panels are visible | Button **+** of the panels | By Brainstorm |
-| Arrangement of the figures | Window layout | By Brainstorm |
+| Arrangement of the figures | Window layout: Tiled, Weighted (more place for the recordings), Full area, None (your own places) | By Brainstorm |
+| Your own arrangement, to use it again with other recordings | Window layout > User setups > New setup | By Brainstorm, also for the desktop version |
 | Colormaps, contrast | Menu Colormaps, or right click on a figure. Contrast: drag in the color bar | By Brainstorm |
 | Background, axes, grid, view of one figure | Right click on the figure > Figure | In this figure |
 | Transparency, smoothing, color of a surface | Panel Surface | In this figure |
 | Database, filters, memory, plugins | Preferences | By Brainstorm |
+
+With Tiled and Weighted, the figures are arranged again when a figure is opened or closed, also if you moved one. To keep your own places, select None.
 
 "In this web browser" = on this computer, for this web browser only. To return to the first values: select the default values again, or delete the data of the site `127.0.0.1` in the web browser.
 They are kept for the address of the page. The port in this address is the same at each start, except when another program uses it.
@@ -177,6 +180,8 @@ If a list of files is not up to date: right click on the protocol > **Reload**. 
 Limits:
 - MATLAB must be on the computer where Brainstorm runs. The version without MATLAB ("compiled") has no web interface yet.
 - One user. It is not a web site for a laboratory.
+- The figures stay inside the page. For a second screen, open a second page: it shows the same figures. Each page keeps its own places until it is loaded again. There is no option "Two screens" or "Full screen": use the key F11.
+- Figures cannot be moved with the keyboard. With the keyboard, use the layouts Tiled or Full area.
 - Tested on Linux with Chrome (Chromium), Firefox and the engine of Safari. **Not tested on Windows, on macOS, and with the real Safari.**
 - Figures saved as `.fig` of MATLAB are not opened. Files `.mff` need Java. The export to Plotly is only in the desktop version.
 - "Generate script" writes a file: open it in the editor of MATLAB.
@@ -226,7 +231,7 @@ To report a problem: what you did, the name of the web browser, the version of M
 
 **Can two persons work together?** No. The same session can be open in 4 pages, but it is for one person.
 
-**Is the desktop version changed?** Very little. It starts with `brainstorm`, as before. 22 of its files have small changes, and the list is in [CHANGES.md](CHANGES.md). The only difference that you can see: a message when the page is already open.
+**Is the desktop version changed?** Very little. It starts with `brainstorm`, as before. 23 of its files have small changes, and the list is in [CHANGES.md](CHANGES.md). The only difference that you can see: a message when the page is already open.
 
 **How do I remove it?** Delete the folders `web/client/node_modules` and `web/client/dist`, or go back to the branch `master`. Your database is not changed.
 
