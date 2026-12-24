@@ -136,6 +136,7 @@ function [Comment, fileTag] = FormatComment(sProcess)
         fileTag = 'low';
     else
         Comment = '';
+        fileTag = '';
     end
 end
 
@@ -150,6 +151,12 @@ end
 function sInput = Run(sProcess, sInput) %#ok<DEFNU>
     % Get options
     [HighPass, LowPass, isMirror, isRelax, Method, TranBand] = GetOptions(sProcess);
+    % Nothing to do
+    if isempty(HighPass) && isempty(LowPass)
+        bst_report('Error', sProcess, sInput, 'Both cutoff frequencies are zero: set at least one of them.');
+        sInput = [];
+        return;
+    end
     % Filter signals
     sfreq = 1 ./ (sInput.TimeVector(2) - sInput.TimeVector(1));
     [sInput.A, FiltSpec, Messages] = Compute(sInput.A, sfreq, HighPass, LowPass, Method, isMirror, isRelax, TranBand);
