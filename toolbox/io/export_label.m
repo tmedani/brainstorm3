@@ -100,6 +100,8 @@ switch (FileFormat)
             [filePath, fileBase, fileExt] = bst_fileparts(OutputFile);
             OutputFile = bst_fullfile(filePath, ['scout_' fileBase fileExt]);
         end
+        % Number of vertices of the surface: needed to import the file
+        sAtlas.TessNbVertices = size(sSurf.Vertices, 1);
         % Save file
         bst_save(OutputFile, sAtlas, 'v7');
 
