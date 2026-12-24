@@ -3,6 +3,8 @@
 // Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
 // Authors: Takfarinas Medani, 2026
 
+import { fileURLToPath } from 'node:url';
+
 /** Runs MATLAB code in the tab "Command" of the page, and reads the messages. Session: see open_page.js */
 export async function openCommand({ page, ready, address }) {
   const box = page.locator('.tools textarea');
@@ -44,6 +46,6 @@ export async function openCommand({ page, ready, address }) {
       return text;
     },
   };
-  await command.matlab(`addpath('${new URL('../matlab', import.meta.url).pathname}')`);
+  await command.matlab(`addpath('${fileURLToPath(new URL('../matlab', import.meta.url)).replaceAll("'", "''")}')`);
   return command;
 }
