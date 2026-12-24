@@ -57,6 +57,7 @@ BstMat.ProtocolsListInfo     = GlobalData.DataBase.ProtocolInfo;
 BstMat.ProtocolsListSubjects = GlobalData.DataBase.ProtocolSubjects;
 BstMat.ProtocolsListStudies  = GlobalData.DataBase.ProtocolStudies;
 BstMat.isProtocolLoaded      = GlobalData.DataBase.isProtocolLoaded;
+BstMat.isProtocolModified    = GlobalData.DataBase.isProtocolModified;
 BstMat.BrainStormDbDir       = GlobalData.DataBase.BrainstormDbDir;
 BstMat.DbVersion             = GlobalData.DataBase.DbVersion;
 BstMat.CloneLock             = GlobalData.Program.CloneLock;
@@ -115,6 +116,7 @@ for iProtocol = 1:length(GlobalData.DataBase.ProtocolInfo)
     BstMat.ProtocolsListSubjects(iProtocol) = db_template('ProtocolSubjects');
     BstMat.ProtocolsListStudies(iProtocol)  = db_template('ProtocolStudies');
     BstMat.isProtocolLoaded(iProtocol)      = 0;
+    BstMat.isProtocolModified(iProtocol)    = 0;
     % Unload all the protocols that are not currently used
     if (iProtocol ~= GlobalData.DataBase.iProtocol)
         GlobalData.DataBase.ProtocolSubjects(iProtocol) = db_template('ProtocolSubjects');
