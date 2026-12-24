@@ -147,7 +147,7 @@ sMri.Voxsize = Voxsize;
 sMri.Comment = 'MRI';
 sMri.Header  = hdr;
 % Transformation info
-if ~isempty(hdr.nifti.vox2ras)
+if ~isempty(hdr.nifti) && ~isempty(hdr.nifti.vox2ras)
     sMri = bst_history('add', sMri, 'vox2ras', sprintf(['"%s" transformation, %s %d. ' ...
         'See fields "[sq]form" and "[sq]form_code" in "Hearder.nifti" for more info.'], ...
         hdr.nifti.vox2ras_type, [hdr.nifti.vox2ras_type, '_code'], hdr.nifti.([hdr.nifti.vox2ras_type, '_code'])));
