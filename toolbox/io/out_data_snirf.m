@@ -50,6 +50,7 @@ end
 
 nirs_channels = strcmpi({ChannelMatOut.Channel.Type}, 'NIRS')';
 nirs_aux = ~nirs_channels;
+iNirs = find(nirs_channels);
 
 n_channel = sum(nirs_channels);
 n_aux = sum(nirs_aux);
@@ -89,7 +90,8 @@ det_Index   = zeros(length(unique(isrcs)),1);
 % Set Measurment list
 nSrc = 1;
 nDet = 1;
-for ichan=1:n_channel
+for i_nirs=1:n_channel
+    ichan = iNirs(i_nirs);
     [isrc, idet, chan_measures, measure_type] = nst_unformat_channels({ChannelMatOut.Channel(ichan).Name});
 
     if ~any(cellfun(@(x)strcmp(x, sprintf('S%d',isrc )), src_label))
@@ -117,7 +119,8 @@ if isProcessed
     snirfdata.SNIRFData.data.measurementList.dataTypeLabel = '';
 end
 
-for ichan=1:n_channel
+for i_nirs=1:n_channel
+    ichan = iNirs(i_nirs);
     measurement=struct('sourceIndex',[],'detectorIndex', [], 'wavelengthIndex', [], 'dataType',1, 'dataTypeIndex', 1); 
     [isrc, idet, chan_measures, measure_type] = nst_unformat_channels({ChannelMatOut.Channel(ichan).Name});
 
@@ -135,7 +138,7 @@ for ichan=1:n_channel
         measurement.wavelengthIndex = find(ChannelMatOut.Nirs.Wavelengths==chan_measures);
     end
     
-    snirfdata.SNIRFData.data.measurementList(ichan) = measurement;      
+    snirfdata.SNIRFData.data.measurementList(i_nirs) = measurement;      
 end 
 
 if isProcessed && contains(DataMat.DisplayUnits, 'mol')
