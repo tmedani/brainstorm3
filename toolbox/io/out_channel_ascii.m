@@ -137,7 +137,12 @@ for i = 1:nLoc
             case 'z',       str = sprintf('%1.4f', Loc(3,i));
             case '-z',      str = sprintf('%1.4f', -Loc(3,i));
             case 'indice',  str = sprintf('%d', i);
-            case 'name',    str = Label{i};
+            case 'name'
+                str = Label{i};
+                % Head points: the label can be a number
+                if isnumeric(str)
+                    str = sprintf('%d', str);
+                end
             otherwise,      str = ' ';
         end
         % Write value
