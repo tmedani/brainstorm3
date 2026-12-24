@@ -74,11 +74,7 @@ if isempty(isNested)
     if isempty(res) || isCancel
         return
     end
-end
-if strcmpi(res, 'yes')
-    isNested = 1;
-else
-    isNested = 0;
+    isNested = strcmpi(res, 'yes');
 end
 
 %% ===== INSTALL ISO2MESH =====
