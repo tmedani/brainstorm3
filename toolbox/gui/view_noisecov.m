@@ -55,10 +55,18 @@ if isempty(Modality)
 % One sensor type only
 else
     % Get channels corresponding to the selected modality
-    iChan = find(cellfun(@(c)isequal(c, Modality), {ChannelMat.Channel.Type}));
+    % (MEG: all the magnetometers and gradiometers)
+    iChan = good_channel(ChannelMat.Channel, [], Modality);
+    if isempty(iChan)
+        error(['No sensor of type "' Modality '" in this file.']);
+    end
+    ChannelMat.Channel = ChannelMat.Channel(iChan);
     % Normalize and keep only this modality
-    maxMod = max(max(abs(NoiseCov(iChan,iChan))));
-    NoiseCov = NoiseCov(iChan,iChan) ./ maxMod;
+    NoiseCov = NoiseCov(iChan,iChan);
+    maxMod = max(NoiseCov(:));
+    if (maxMod ~= 0)
+        NoiseCov = NoiseCov ./ maxMod;
+    end
 end
 
 switch FigureType

@@ -780,12 +780,12 @@ function [Data, Labels, DimLabels, DataMinMax, ShowLabels, PageName, ShortLabels
     Data = Data(:,:,1,1);
     % Get labels: dimension 1
     Labels{1} = AllLabels{iDims(1)};
-    if ~isempty(Labels{1}) && (max(ind{iDims(1)}) < length(Labels{1}))
+    if ~isempty(Labels{1}) && (max(ind{iDims(1)}) <= length(Labels{1}))
         Labels{1} = Labels{1}(ind{iDims(1)});
     end
     % Get labels: dimension 1
     Labels{2} = AllLabels{iDims(2)};
-    if ~isempty(Labels{2}) && (max(ind{iDims(2)}) < length(Labels{2}))
+    if ~isempty(Labels{2}) && (max(ind{iDims(2)}) <= length(Labels{2}))
         Labels{2} = Labels{2}(ind{iDims(2)});
     end
     % If maximum is not defined yet: Update figure handles
