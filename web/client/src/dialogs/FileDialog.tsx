@@ -105,6 +105,12 @@ export function FileDialog({ question, onAnswer }: { question: FileQuestion; onA
           <button
             key={entry.name} type="button" role="option" aria-selected={selected.includes(entry.name)}
             onClick={(e) => click(entry, e.ctrlKey || e.metaKey)}
+            onKeyDown={(e) => {
+              // Same as a double click
+              if (e.key !== 'Enter' || !entry.isFolder || !isCurrent) return;
+              e.preventDefault();
+              open(join(entry.name));
+            }}
             onDoubleClick={() => {
               if (!isCurrent) return;
               if (entry.isFolder) open(join(entry.name));

@@ -3,7 +3,7 @@
 // Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
 // Authors: Takfarinas Medani, 2026
 
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { toList } from '../api/decode';
 import type { TableColumn } from '../api/types';
 import { plainText } from '../text/parse_label';
@@ -14,8 +14,8 @@ const ROW = 22;
 
 /** Table that can be edited: channel file, for example. Only the visible rows are in the page. */
 export function Table({ id, c }: { id: number; c: Component }) {
-  const columns = toList(c.columns as TableColumn | TableColumn[]);
-  const rows = toList(c.rows as (string | boolean)[][]).map((row) => toList(row));
+  const columns = useMemo(() => toList(c.columns as TableColumn | TableColumn[]), [c.columns]);
+  const rows = useMemo(() => toList(c.rows as (string | boolean)[][]).map((row) => toList(row)), [c.rows]);
   const selected = toList(c.index as number | number[]);
   const [editing, setEditing] = useState<{ row: number; column: number } | null>(null);
   const [scroll, setScroll] = useState({ top: 0, height: 600 });
@@ -63,6 +63,13 @@ export function Table({ id, c }: { id: number; c: Component }) {
   useEffect(() => {
     if (c.reveal !== undefined && c.reveal >= 0) show(c.reveal);
   }, [c.reveal]);
+  useEffect(() => {
+    // The window can have another size later
+    const element = box.current!;
+    const observer = new ResizeObserver(() => element.clientHeight > 0 && setScroll({ top: element.scrollTop, height: element.clientHeight }));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const edit = (cell: { row: number; column: number }) => {
     const editor = columns[cell.column]?.editor;
     if (isDisabled || !editor || editor === 'none' || !rows[cell.row]) return;
@@ -95,23 +102,27 @@ export function Table({ id, c }: { id: number; c: Component }) {
     e.stopPropagation();
   };
   // The widths are proportional to the ones of Java, but the short values are always complete (names of the channels)
-  const getMinimum = (col: TableColumn, k: number) => {
-    const length = rows.slice(0, 400).reduce((n, row) => Math.max(n, String(row[k] ?? '').length), plainText(col.title).length);
-    const complete = 7.6 * length + 14;
-    return Math.round(Math.max(28, Math.min(col.width, 220), complete <= 110 ? complete : 0));
-  };
-  const total = columns.reduce((sum, col) => sum + col.width, 0) || 1;
-  const template = columns.map((col, k) => `minmax(${getMinimum(col, k)}px, ${(col.width / total).toFixed(3)}fr)`).join(' ');
+  const template = useMemo(() => {
+    const getMinimum = (col: TableColumn, k: number) => {
+      const length = rows.slice(0, 400).reduce((n, row) => Math.max(n, String(row[k] ?? '').length), plainText(col.title).length);
+      const complete = 7.6 * length + 14;
+      return Math.round(Math.max(28, Math.min(col.width, 220), complete <= 110 ? complete : 0));
+    };
+    const total = columns.reduce((sum, col) => sum + col.width, 0) || 1;
+    return columns.map((col, k) => `minmax(${getMinimum(col, k)}px, ${(col.width / total).toFixed(3)}fr)`).join(' ');
+  }, [columns, rows]);
 
   return (
     <div
-      ref={(element) => {
-        box.current = element;
-        if (element && element.clientHeight > 0 && element.clientHeight !== scroll.height) setScroll((s) => ({ ...s, height: element.clientHeight }));
-      }}
+      ref={box}
       className={`ui-table${isDisabled ? ' is-disabled' : ''}`} role="grid" tabIndex={isDisabled ? -1 : 0} aria-multiselectable aria-activedescendant={selected.length > 0 ? `cell-${id}-${getFocus(selected, focus.current)}-${column}` : undefined} aria-rowcount={rows.length} data-ui={id}
       style={{ '--columns': template } as React.CSSProperties}
-      onScroll={(e) => setScroll({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}
+      onScroll={(e) => {
+        const { scrollTop: top, clientHeight: height } = e.currentTarget;
+        // The cell that is edited leaves the page: keep its value first
+        if (editing && (editing.row < Math.floor(top / ROW) - 10 || editing.row >= Math.ceil((top + height) / ROW) + 10)) (document.activeElement as HTMLElement | null)?.blur();
+        setScroll({ top, height });
+      }}
       onMouseDown={(e) => e.shiftKey && e.preventDefault()}
       onClick={(e) => onMouse(e, 1)}
       onDoubleClick={(e) => {

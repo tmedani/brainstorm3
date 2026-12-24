@@ -634,13 +634,13 @@ export class Scene3D {
     const mesh = object.type === 'line' ? null : getMesh(object);
     const positions = mesh ? mesh.positions : getLinePoints(object);
     // Same surface with other colors: only the colors are sent to the graphics card
-    if (old && mesh && this.updateColors(object, old, mesh, view)) return old;
+    if (old && mesh && this.updateColors(object, old, mesh, view, ratio)) return old;
     if (old) this.removeItem(old);
     const item: Item = { meshes: [], version: 0, key: '', data: [], ...getSphere(positions) };
     if (mesh) {
       this.addFaces(item, object, mesh, view);
       this.addEdges(item, object, mesh, view, ratio);
-      item.data = [mesh, getStructure(object)];
+      item.data = [mesh, getStructure(object), ratio];
     } else {
       this.addLine(item, object, positions, ratio);
     }
@@ -649,20 +649,25 @@ export class Scene3D {
   }
 
   // ===== FACES =====
-  private updateColors(object: GraphicObject, item: Item, mesh: Mesh, view: AxesView): boolean {
-    if (item.data[0] !== mesh || item.data[1] !== getStructure(object) || object.type !== 'patch' || object.get('facecolor') !== 'interp') return false;
-    if (object.str('marker') !== 'none' || object.get('edgecolor') === 'interp') return false;
+  private updateColors(object: GraphicObject, item: Item, mesh: Mesh, view: AxesView, ratio: number): boolean {
+    // The width of the edges depends on the pixels of the screen
+    if (item.data[0] !== mesh || item.data[1] !== getStructure(object) || item.data[2] !== ratio || object.type !== 'patch' || object.get('facecolor') !== 'interp') return false;
+    if (object.str('marker') !== 'none' || ['interp', 'flat'].includes(object.str('edgecolor'))) return false;
     const colors = getVertexColors(object, mesh, view);
     if (!colors) return false;
+    let isUpdated = false;
     for (const part of item.meshes) {
-      const { geometry } = part as ThreeMesh<BufferGeometry, ShaderMaterial>;
-      const attribute = geometry.getAttribute(colors.name) as BufferAttribute | undefined;
-      if (!attribute) continue;
+      // Edges
+      if (part.userData.colors === undefined) continue;
+      // Values before and RGB colors now, or the opposite: the faces must be created again
+      if (part.userData.colors !== colors.name) return false;
+      const attribute = (part as ThreeMesh<BufferGeometry, ShaderMaterial>).geometry.getAttribute(colors.name) as BufferAttribute;
       if (attribute.array.length !== colors.values.length || colors.isTransparent !== part.userData.isTransparent) return false;
       attribute.array.set(colors.values);
       attribute.needsUpdate = true;
+      isUpdated = true;
     }
-    return true;
+    return isUpdated;
   }
 
   private addFaces(item: Item, object: GraphicObject, mesh: Mesh, view: AxesView): void {
@@ -734,6 +739,7 @@ export class Scene3D {
       material.depthWrite = !isTransparent;
       const part = new ThreeMesh(geometry, material);
       part.userData.isTransparent = colors?.isTransparent;
+      part.userData.colors = colors?.name;
       this.add(item, part, layer);
     };
     if (!isTransparent) {

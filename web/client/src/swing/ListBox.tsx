@@ -56,6 +56,7 @@ export function ListBox({ id, c, name }: { id: number; c: Component; name?: stri
   const box = useRef<HTMLUListElement>(null);
   const typed = useRef({ text: '', time: 0 });
   const isDisabled = c.enabled === false;
+  const selection = new Set(selected);
   useReveal(box, c.reveal, selected[0]);
 
   const select = (next: number[], type: string, params: Record<string, unknown>) => {
@@ -90,6 +91,8 @@ export function ListBox({ id, c, name }: { id: number; c: Component; name?: stri
       if (!e.shiftKey) anchor.current = next;
       focus.current = next;
       select(getSelection(selected, anchor.current, next, false, e.shiftKey, c.isMultiple ?? false), 'change', {});
+      // As in Java, the panel receives the key too: the list of the events goes to the previous or next event
+      if (toList(c.on).some((name) => name.startsWith('KeyPressed'))) sendEvent(id, 'key', getKey(e)!);
       return;
     }
     if (c.isMultiple && e.key === 'a' && (e.ctrlKey || e.metaKey)) {
@@ -133,7 +136,7 @@ export function ListBox({ id, c, name }: { id: number; c: Component; name?: stri
         const { color } = item;
         const isBadge = c.renderer === 'BstClusterListRenderer' || c.renderer === 'BstColorListRenderer';
         return (
-          <li key={i} id={`item-${id}-${i}`} role="option" aria-selected={selected.includes(i)} data-index={i}>
+          <li key={i} id={`item-${id}-${i}`} role="option" aria-selected={selection.has(i)} data-index={i}>
             {color && isBadge && <span className="ui-badge" style={{ background: css(color) }} />}
             <span className="ui-list-text" style={!isBadge && color ? { color: textColor(color) } : undefined}>{/^\s*<html>/i.test(item.text) ? <Label text={item.text} /> : item.text}</span>
             {item.comment && <span className="ui-list-note">{item.comment}</span>}

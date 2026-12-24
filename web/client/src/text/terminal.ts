@@ -19,5 +19,7 @@ export function addOutput(old: string, added: string): string {
   }
   if (out.length <= MAX_OUTPUT) return out;
   const start = out.length - MAX_OUTPUT;
-  return out.slice(out.indexOf('\n', start - 1) + 1);
+  const end = out.indexOf('\n', start - 1);
+  // Only one very long line: cut in the middle
+  return out.slice(end < 0 ? start : end + 1);
 }

@@ -178,7 +178,17 @@ function find3D(view: AxesView, camera: Camera, x: number, y: number): GraphicOb
         const near = getRadius(object);
         for (let i = 0; i < n; i++) if (Math.hypot(screen[3 * i]! - x, screen[3 * i + 1]! - y) <= near) keep(object, screen[3 * i + 2]! + margin);
       }
-      if (object.get('facecolor') === 'none' || object.get('facealpha') === 0) continue;
+      if (object.get('facecolor') === 'none' || object.get('facealpha') === 0) {
+        // Only the edges are visible: fibers, for example
+        if (object.get('edgecolor') === 'none' || object.get('edgealpha') === 0 || object.str('linestyle') === 'none') continue;
+        const { edges } = mesh;
+        for (let i = 0; i < edges.length; i += 2) {
+          const a = 3 * edges[i]!;
+          const b = 3 * edges[i + 1]!;
+          if (isCrossing(x, y, screen[a]!, screen[a + 1]!, screen[b]!, screen[b + 1]!)) keep(object, (screen[a + 2]! + screen[b + 2]!) / 2 + margin);
+        }
+        continue;
+      }
       const { triangles } = mesh;
       for (let t = 0; t < triangles.length; t += 3) {
         const depth = getTriangleDepth(screen, 3 * triangles[t]!, 3 * triangles[t + 1]!, 3 * triangles[t + 2]!, x, y);

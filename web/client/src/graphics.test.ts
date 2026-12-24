@@ -8,10 +8,10 @@ import type { MatlabArray } from './api/decode';
 import type { AxesInfo, Camera, DrawMessage } from './api/types';
 import { getProjection, panCamera, project, rollCamera, rotateCamera, zoomCamera } from './graphics/camera';
 import { getColorIndex, toRgba } from './graphics/colors';
-import { drawAxesBackground, drawObject, getAxesView, getPatchAlpha, scanTriangle, type Context } from './graphics/canvas2d';
+import { drawAxesBackground, drawObject, getAxesView, getPatchAlpha, scanTriangle, traceLine, type Context } from './graphics/canvas2d';
 import { getMesh } from './graphics/geometry';
 import { ClickCounter, getMatlabKey } from './graphics/keys';
-import { getBox, getScale } from './graphics/layout';
+import { getBox, getScale, type Scale } from './graphics/layout';
 import { drawSample } from './graphics/legend';
 import { Graphics } from './graphics/objects';
 import { isBlended } from './graphics/painter';
@@ -194,6 +194,22 @@ describe('drawing', () => {
     expect(draw(0.7)).toBe('strokeStyle=axis');
     expect(draw(0.8)).toBe('strokeStyle=grid');
   });
+  test.each([1, -1])('long signal: the lines that cross the border of the axes stay visible (direction %s)', (direction) => {
+    // 3000 points, but only two of them are close to the axes: one on each side
+    const n = 3000;
+    const x = Float64Array.from({ length: n }, (_, i) => (i < n / 2 ? -1 - (n / 2 - i) : 1 + (i - n / 2)));
+    const y = Float64Array.from({ length: n }, (_, i) => (i < n / 2 ? 0 : 100));
+    const { calls, ctx } = record();
+    const box = { x: 0, y: 0, width: 200, height: 100 };
+    // x from -0.5 to 0.5 in the axes
+    traceLine(ctx, x, y, { linearX: [direction * 200, 100], linearY: [1, 0], box } as unknown as Scale);
+    const points = calls.map((c) => c.match(/^(moveTo|lineTo)\((\S+) (\S+)\)$/)!).map((m) => [Number(m[2]), Number(m[3])] as const);
+    expect(points.length).toBe(2);
+    const [left, right] = [...points].sort((a, b) => a[0] - b[0]) as [readonly [number, number], readonly [number, number]];
+    expect(left[0]).toBeLessThan(0);
+    expect(right[0]).toBeGreaterThan(200);
+    expect([left[1], right[1]].sort((a, b) => a - b)).toEqual([0, 100]);
+  });
 });
 
 describe('object under the mouse', () => {
@@ -218,6 +234,24 @@ describe('object under the mouse', () => {
     expect(reach({ xdata: row(50, 350), ydata: row(50, 250) }, is3D)).toBe(5);
     const marker = (size: number) => reach({ xdata: row(200), ydata: row(150), linestyle: 'none', marker: 'o', markersize: size }, is3D);
     expect([2, 4, 8].map(marker)).toEqual([4, 5, 8]);
+  });
+  test('mesh without faces: only its edges can be clicked', () => {
+    const graphics = new Graphics();
+    const column = (rows: number, ...values: number[]): MatlabArray => ({ rows, columns: values.length / rows, pages: 1, values: new Float64Array(values) });
+    graphics.apply({ ...empty, objects: [
+      { h: 1, type: 'figure', parent: 0, set: { position: [1, 1, 400, 300] } },
+      { h: 2, type: 'axes', parent: 1, set: { units: 'normalized', position: [0, 0, 1, 1] } },
+      { h: 3, type: 'patch', parent: 2, set: { vertices: column(3, 100, 300, 200, 100, 100, 250, 0, 0, 0), faces: column(1, 1, 2, 3), facecolor: 'none', edgecolor: [1, 0, 0] } },
+    ], axes: { h: 2, xlim: [0, 400], ylim: [0, 300], clim: [0, 1], is3D: true } });
+    const view = getAxesView(graphics, graphics.get(2)!, 300, null);
+    const camera: Camera = { position: [200, 150, 1000], target: [200, 150, 0], up: [0, 1, 0], half: 150 };
+    const click = (x: number, y: number) => findObject({} as Context, view, camera, x, y).h;
+    // The line at the bottom (y is from the top in the page), the middle of the triangle
+    expect(click(200, 200)).toBe(3);
+    expect(click(200, 150)).toBe(2);
+    // Edges completely transparent: nothing to click
+    graphics.apply({ ...empty, number: empty.number + 1, objects: [{ h: 3, type: 'patch', parent: 2, set: { edgealpha: 0 } }] });
+    expect(click(200, 200)).toBe(2);
   });
 });
 

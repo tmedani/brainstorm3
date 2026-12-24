@@ -11,8 +11,11 @@ function test_window(name)
     sS = bst_get('Subject', 1);
     switch (name)
         case 'dialogs'
-            names = regexp(fileread([mfilename('fullpath') '.m']), 'case ''(\w+)''((?!case '').)*?Show\(', 'tokens');
-            fprintf('LIST %s\n', strjoin(cellfun(@(c)c{1}, names, 'UniformOutput', 0), ','));
+            % Windows with a result: explicit list, to see immediately if one is missing
+            names = {'headmodel', 'inverse', 'grid', 'bem', 'openmeeg', 'duneuro', 'femname', 'femselect', 'femcond', 'wmne', ...
+                     'inverse2009', 'inverse2016', 'conditions', 'tfoptions', 'pca', 'bids', 'importdata', 'ascii', 'pet', ...
+                     'opticalflow', 'search', 'noisecov', 'electrodes'};
+            fprintf('LIST %s\n', strjoin(names, ','));
         case 'list'
             names = regexp(fileread([mfilename('fullpath') '.m']), 'case ''(\w+)''', 'tokens');
             names = cellfun(@(c)c{1}, names, 'UniformOutput', 0);

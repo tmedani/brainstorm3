@@ -1761,6 +1761,11 @@ html[data-theme='dark'] .is-on-black .icon.is-dark {
   user-select: none;
 }
 
+/* The table has the scroll bar, not the panel around it: titles that stay, only the visible rows in the page */
+.ui-scroll > .ui-table {
+  height: auto;
+}
+
 .ui-table:focus-visible {
   outline-width: 1px;
   outline-offset: -1px;

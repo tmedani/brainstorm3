@@ -298,7 +298,11 @@ test('channels: 3D display, and the table of the channel editor', async () => {
   const table = page.locator('.ui-table').first();
   await table.waitFor({ timeout: 20000 });
   assert.equal(await table.getAttribute('aria-rowcount'), '65');
-  await table.locator('[role="gridcell"]', { hasText: /^Cz$/ }).first().click();
+  // Only the visible rows are in the page: move in the table until this channel is there
+  const channel = table.locator('[role="gridcell"]', { hasText: /^Cz$/ }).first();
+  await table.locator('[role="gridcell"]').first().click();
+  for (let i = 0; i < 10 && await channel.count() === 0; i++) await page.keyboard.press('PageDown');
+  await channel.click();
   await ready();
   assert.ok(await table.locator('[aria-selected="true"]').count() > 0);
   await closeAll();

@@ -22,3 +22,8 @@ test('messages of MATLAB: only the last ones are kept, from the start of a line'
   expect(text.startsWith('line of text\n')).toBe(true);
   expect(text.length).toBeGreaterThan(MAX_OUTPUT - 100);
 });
+
+test('messages of MATLAB: a very long line is cut too', () => {
+  expect(addOutput('', 'x'.repeat(2 * MAX_OUTPUT)).length).toBe(MAX_OUTPUT);
+  expect(addOutput('first line\n', 'y'.repeat(2 * MAX_OUTPUT)).length).toBe(MAX_OUTPUT);
+});

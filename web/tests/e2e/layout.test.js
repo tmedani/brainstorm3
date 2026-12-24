@@ -140,7 +140,7 @@ test('windows: all the buttons and fields can be reached', { timeout: 300000 }, 
 
 test('windows: the button OK closes the window and gives the values', { timeout: 300000 }, async () => {
   const names = (process.env.BST_TEST_WINDOWS ?? /LIST (.*)/.exec(await command.matlab("test_window('dialogs')"))[1]).split(',');
-  assert.ok(names.length > 0);
+  assert.ok(process.env.BST_TEST_WINDOWS || names.length === 23, `${names.length} windows`);
   const found = [];
   for (const name of names) {
     await command.clear();

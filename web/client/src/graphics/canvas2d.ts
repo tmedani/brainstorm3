@@ -174,6 +174,18 @@ function isIncreasing(x: ArrayLike<number>): boolean {
   return res;
 }
 
+/** First index for which the condition is true: false for all the previous ones, true for all the next ones. */
+function findFirst(n: number, isTrue: (i: number) => boolean): number {
+  let low = 0;
+  let high = n;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (isTrue(middle)) high = middle;
+    else low = middle + 1;
+  }
+  return low;
+}
+
 function traceReduced(ctx: Context, x: ArrayLike<number>, y: ArrayLike<number>, n: number, [ax, bx]: [number, number], [ay, by]: [number, number], box: Box): void {
   let column = NaN;
   let min = 0;
@@ -183,7 +195,7 @@ function traceReduced(ctx: Context, x: ArrayLike<number>, y: ArrayLike<number>, 
   let isStart = true;
   const flush = () => {
     if (Number.isNaN(column)) return;
-    const px = column + 0.5;
+    const px = limit(column + 0.5);
     if (isStart) ctx.moveTo(px, limit(ay * first + by));
     else ctx.lineTo(px, limit(ay * first + by));
     isStart = false;
@@ -195,10 +207,13 @@ function traceReduced(ctx: Context, x: ArrayLike<number>, y: ArrayLike<number>, 
   };
   const left = box.x - 2;
   const right = box.x + box.width + 2;
-  for (let i = 0; i < n; i++) {
-    const px = ax * x[i]! + bx;
+  // x is increasing: only the points in the axes, and one more on each side for the lines that cross the border
+  const at = (i: number) => ax * x[i]! + bx;
+  const start = findFirst(n, (i) => (ax > 0 ? at(i) >= left : at(i) <= right));
+  const stop = findFirst(n, (i) => (ax > 0 ? at(i) > right : at(i) < left));
+  for (let i = Math.max(0, start - 1); i <= Math.min(n - 1, stop); i++) {
+    const px = at(i);
     const v = y[i]!;
-    if (px < left || px > right) continue;
     if (Number.isNaN(v)) {
       flush();
       column = NaN;

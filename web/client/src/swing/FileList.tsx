@@ -9,7 +9,7 @@ import { Icon } from '../text/Icon';
 import { Text } from '../text/Label';
 import { DRAG_TYPE, getNodeIcon, getNodeStyle, readDragText, type TreeNode } from '../tree/model';
 import { components, getKey, getModifiers, sendEvent, type Component } from './components';
-import { getSelection } from './ListBox';
+import { getSelection, useReveal } from './ListBox';
 
 /** List of files to process: the files are dropped here from the database explorer. */
 export function FileList({ id, c }: { id: number; c: Component }) {
@@ -18,6 +18,9 @@ export function FileList({ id, c }: { id: number; c: Component }) {
   const nodes = toList(c.nodes);
   const selected = toList(c.index as number | number[]);
   const isDisabled = c.enabled === false;
+  const selection = new Set(selected);
+  const box = useRef<HTMLUListElement>(null);
+  useReveal(box, undefined, selected.at(-1));
   const select = (index: number[], type: string, params: Record<string, unknown>) => {
     components.change(id, { index });
     sendEvent(id, type, { value: index, ...params });
@@ -37,7 +40,7 @@ export function FileList({ id, c }: { id: number; c: Component }) {
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (isDisabled) return;
-    const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+    const step = { ArrowUp: -1, ArrowDown: 1, PageUp: -10, PageDown: 10, Home: -Infinity, End: Infinity }[e.key];
     if (step && nodes.length > 0) {
       const next = Math.max(0, Math.min(nodes.length - 1, (selected.at(-1) ?? -1) + step));
       anchor.current = next;
@@ -59,6 +62,7 @@ export function FileList({ id, c }: { id: number; c: Component }) {
   };
   return (
     <ul
+      ref={box} aria-activedescendant={selected.length > 0 ? `file-${id}-${selected.at(-1)}` : undefined}
       className={`ui-list ui-files${isOver ? ' is-over' : ''}${isDisabled ? ' is-disabled' : ''}`} role="listbox" aria-label="Files to process" aria-multiselectable tabIndex={isDisabled ? -1 : 0} data-ui={id}
       onClick={(e) => onMouse(e, 1)}
       onContextMenu={(e) => {
@@ -80,7 +84,7 @@ export function FileList({ id, c }: { id: number; c: Component }) {
         const node: TreeNode = { ...n, id: '', parent: null, children: [], isMarked: false, isLazy: false };
         const icon = getNodeIcon(node, false);
         return (
-          <li key={i} role="option" aria-selected={selected.includes(i)} data-index={i}>
+          <li key={i} id={`file-${id}-${i}`} role="option" aria-selected={selection.has(i)} data-index={i}>
             {icon && <span className="tree-icon"><Icon name={icon} />{node.isBad && <span className="tree-bad"><Icon name="iconModifBad" /></span>}</span>}
             <span className="ui-list-text"><Text text={getNodeStyle(node).text} /></span>
           </li>
