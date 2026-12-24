@@ -3411,7 +3411,7 @@ function [sOutputs, sProcesses] = ShowPanel(FileNames, ProcessNames, FileTimeVec
                     option = sProc.options.(optNames{iOpt});
                     % Test file lists A and B
                     if (isfield(option, 'InputTypes') && iscell(option.InputTypes) && ~any(strcmpi(sInputs(1).FileType, option.InputTypes))) || ...
-                       (~isempty(sInputs2) && isfield(option, 'InputTypesB') && iscell(option.InputTypesB) && ~any(strcmpi(sInputsB(1).FileType, option.InputTypesB)))
+                       (~isempty(sInputs2) && isfield(option, 'InputTypesB') && iscell(option.InputTypesB) && ~any(strcmpi(sInputs2(1).FileType, option.InputTypesB)))
                         % Not a valid option for this type of data: remove
                         sProc.options = rmfield(sProc.options, optNames{iOpt});
                     end
