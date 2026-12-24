@@ -56,7 +56,7 @@ function s = State()
         sState('Queue')          = cell(0, 3);
         sState('Focus')          = 0;
         sState('MouseIndex')     = -1;
-        sState('Time')           = 0;
+        sState('Time')           = struct();
     end
     s = sState;
 end
@@ -568,10 +568,18 @@ end
 %    - p.value     : New value of the control
 %    - p.isMoving  : The user did not release the mouse yet
 %    - p.time      : Time of the action in the page
+%    - p.page      : Name of the page
 function Event(p) %#ok<DEFNU>
     s = State();
     if isfield(p, 'time')
-        s('Time') = max(s('Time'), double(p.time));
+        % One time for each page: an action of a page does not confirm the ones of another page
+        times = s('Time');
+        page  = 'page';
+        if isfield(p, 'page') && isvarname(p.page)
+            page = p.page;
+        end
+        times.(page) = double(p.time);
+        s('Time') = times;
     end
     list = s('Components');
     if (p.id < 1) || (p.id > length(list)) || isempty(list{p.id}) || (list{p.id}.WebId ~= p.id)

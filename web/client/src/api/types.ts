@@ -3,6 +3,8 @@
 // Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
 // Authors: Takfarinas Medani, 2026
 
+import type { ActionTime } from './page_time';
+
 // Messages of toolbox/web/bst_web*.m
 
 export type List<T> = T | T[];
@@ -21,7 +23,7 @@ export interface TreeAnswer {
   selected: List<string>;
   reveal: string;
   /** Last click that MATLAB received: "reveal" is not older. See selectNodes() */
-  clickTime?: number;
+  clickTime?: ActionTime;
   mode: ExplorerMode;
   protocols: List<string>;
   iProtocols: List<number>;
@@ -126,7 +128,7 @@ export interface UiChanges {
   windows?: List<number>;
   changed?: List<UiDescription>;
   /** Last action of the user that MATLAB received before, see sendEvent() */
-  time?: number;
+  time?: ActionTime;
 }
 
 /** Control of Brainstorm, see bst_web_panel.m. The properties with their default value are not sent. */
@@ -307,7 +309,7 @@ export type ServerEvent =
   | { event: 'link'; url: string }
   | { event: 'clipboard'; text: string }
   /** tree: sent during a long command, when the page cannot ask for it */
-  | { event: 'tree'; revision: number; reveal: string; clickTime?: number; tree?: TreeAnswer }
+  | { event: 'tree'; revision: number; reveal: string; clickTime?: ActionTime; tree?: TreeAnswer }
   | { event: 'tree.marked'; ids: List<string>; bad: List<string> }
   | { event: 'tree.edit'; id: string }
   | ({ event: 'draw' } & DrawMessage)

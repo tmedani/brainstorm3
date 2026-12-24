@@ -486,6 +486,16 @@ function BstMat = Merge(BstMat) %#ok<DEFNU>
     GlobalData.ChannelMontages = BstMat.ChannelMontages;
     GlobalData.Processes.Pipelines = BstMat.Pipelines;
     GlobalData.DataBase.Searches.All = BstMat.Searches;
+    % Protocols renamed in the other window, and not here
+    for i = 1:length(BstMat.ProtocolsListInfo)
+        sInfo  = BstMat.ProtocolsListInfo(i);
+        iBase  = FindProtocol(base.ProtocolsListInfo,  sInfo.STUDIES);
+        iOther = FindProtocol(other.ProtocolsListInfo, sInfo.STUDIES);
+        if (length(iBase) == 1) && (length(iOther) == 1) && strcmp(sInfo.Comment, base.ProtocolsListInfo(iBase).Comment)
+            BstMat.ProtocolsListInfo(i).Comment = other.ProtocolsListInfo(iOther).Comment;
+            GlobalData.DataBase.ProtocolInfo(i).Comment = other.ProtocolsListInfo(iOther).Comment;
+        end
+    end
     % New protocols
     known = {};
     for list = {BstMat.ProtocolsListInfo, base.ProtocolsListInfo}
@@ -508,6 +518,13 @@ function BstMat = Merge(BstMat) %#ok<DEFNU>
         GlobalData.DataBase.ProtocolStudies  = AddItem(GlobalData.DataBase.ProtocolStudies,  db_template('ProtocolStudies'));
         GlobalData.DataBase.isProtocolLoaded(n)   = 0;
         GlobalData.DataBase.isProtocolModified(n) = 0;
+    end
+end
+
+function i = FindProtocol(list, STUDIES)
+    i = [];
+    if ~isempty(list)
+        i = find(strcmp({list.STUDIES}, STUDIES));
     end
 end
 

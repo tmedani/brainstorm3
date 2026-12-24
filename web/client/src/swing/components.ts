@@ -5,6 +5,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { toList } from '../api/decode';
+import { getActionTime, PAGE } from '../api/page_time';
 import type { UiChanges, UiDescription } from '../api/types';
 import { sendInput } from '../state/input';
 
@@ -34,10 +35,10 @@ class Components {
   }
 
   apply(changes: UiChanges): void {
-    for (const description of toList(changes.changed)) this.add(description, false, changes.time ?? Infinity);
+    for (const description of toList(changes.changed)) this.add(description, false, changes.time === undefined ? Infinity : getActionTime(changes.time));
   }
 
-  /** time: last action that MATLAB received before */
+  /** time: last action of this page that MATLAB received before */
   private add(description: UiDescription, isChild: boolean, time: number): void {
     const old = this.list.get(description.id);
     const { children, menuBar, ...rest } = description;
@@ -114,7 +115,7 @@ let lastTime = 0;
 export function sendEvent(id: number, type: string, params: Record<string, unknown> = {}, key?: string): void {
   lastTime = Math.max(Date.now(), lastTime + 1);
   components.setTime(id, lastTime);
-  sendInput({ command: 'panel.event', params: { id, type, ...params, time: lastTime }, key: key && `${key}-${id}` });
+  sendInput({ command: 'panel.event', params: { id, type, ...params, time: lastTime, page: PAGE }, key: key && `${key}-${id}` });
 }
 
 /** Modifiers of Java */

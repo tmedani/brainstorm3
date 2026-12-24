@@ -166,6 +166,24 @@ Check(bst_web_sync('IsDbChanged'), 'last protocol detached');
 GlobalData.DataBase = db;
 Check(~bst_web_sync('IsDbChanged'), 'same protocols');
 
+% ===== PROTOCOL RENAMED IN THE OTHER WINDOW =====
+name  = GlobalData.DataBase.ProtocolInfo(1).Comment;
+other = load(DbFile);
+other.ProtocolsListInfo(1).Comment = 'Renamed in the other window';
+Write(DbFile, other);
+GlobalData.Processes.Pipelines(1).Processes = 'changed here';
+db_save(1);
+saved = load(DbFile);
+Check(strcmp(saved.ProtocolsListInfo(1).Comment, 'Renamed in the other window') && strcmp(GlobalData.DataBase.ProtocolInfo(1).Comment, 'Renamed in the other window'), 'protocol renamed in the other window');
+% Renamed in the two windows: the name of this one stays
+other = saved;
+other.ProtocolsListInfo(1).Comment = 'Other name again';
+Write(DbFile, other);
+GlobalData.DataBase.ProtocolInfo(1).Comment = name;
+db_save(1);
+saved = load(DbFile);
+Check(strcmp(saved.ProtocolsListInfo(1).Comment, name), 'protocol renamed in the two windows');
+
 % ===== REGISTRATION OF THE DESKTOP VERSION =====
 % The web version never changes this value: the one that the other window saved stays in the file
 other = load(DbFile);

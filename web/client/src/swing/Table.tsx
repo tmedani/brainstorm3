@@ -28,6 +28,10 @@ export function Table({ id, c }: { id: number; c: Component }) {
   const first = Math.max(0, Math.floor(scroll.top / ROW) - 10);
   const last = Math.min(rows.length, Math.ceil((scroll.top + scroll.height) / ROW) + 10);
 
+  // The current cell can be out of the page, or replaced by its editor
+  const current = getFocus(selected, focus.current);
+  const isCurrentShown = selected.length > 0 && current >= first && current < last && !(editing?.row === current && editing.column === column);
+
   const select = (next: number[], type: string, params: Record<string, unknown>) => {
     components.change(id, { index: next });
     sendEvent(id, type, { value: next, ...params });
@@ -115,7 +119,7 @@ export function Table({ id, c }: { id: number; c: Component }) {
   return (
     <div
       ref={box}
-      className={`ui-table${isDisabled ? ' is-disabled' : ''}`} role="grid" tabIndex={isDisabled ? -1 : 0} aria-multiselectable aria-activedescendant={selected.length > 0 ? `cell-${id}-${getFocus(selected, focus.current)}-${column}` : undefined} aria-rowcount={rows.length} data-ui={id}
+      className={`ui-table${isDisabled ? ' is-disabled' : ''}`} role="grid" tabIndex={isDisabled ? -1 : 0} aria-multiselectable aria-activedescendant={isCurrentShown ? `cell-${id}-${getFocus(selected, focus.current)}-${column}` : undefined} aria-rowcount={rows.length + 1} data-ui={id}
       style={{ '--columns': template } as React.CSSProperties}
       onScroll={(e) => {
         const { scrollTop: top, clientHeight: height } = e.currentTarget;
@@ -135,12 +139,12 @@ export function Table({ id, c }: { id: number; c: Component }) {
       }}
       onKeyDown={onKeyDown}
     >
-      <div className="ui-table-header" role="row">{columns.map((col, k) => <span key={k} role="columnheader">{plainText(col.title)}</span>)}</div>
+      <div className="ui-table-header" role="row" aria-rowindex={1}>{columns.map((col, k) => <span key={k} role="columnheader">{plainText(col.title)}</span>)}</div>
       <div style={{ height: first * ROW }} />
       {rows.slice(first, last).map((row, n) => {
         const i = first + n;
         return (
-          <div key={i} className="ui-table-row" role="row" aria-selected={selection.has(i)}>
+          <div key={i} className="ui-table-row" role="row" aria-rowindex={i + 2} aria-selected={selection.has(i)}>
             {columns.map((col, k) => {
               const value = row[k] ?? '';
               if (editing?.row === i && editing.column === k) {

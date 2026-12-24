@@ -297,7 +297,7 @@ test('channels: 3D display, and the table of the channel editor', async () => {
   await session.runItem(row('10-10 (65)'), 'Edit channel file');
   const table = page.locator('.ui-table').first();
   await table.waitFor({ timeout: 20000 });
-  assert.equal(await table.getAttribute('aria-rowcount'), '65');
+  assert.equal(await table.getAttribute('aria-rowcount'), '66', '65 channels and the titles');
   // Only the visible rows are in the page: move in the table until this channel is there
   const channel = table.locator('[role="gridcell"]', { hasText: /^Cz$/ }).first();
   await table.locator('[role="gridcell"]').first().click();

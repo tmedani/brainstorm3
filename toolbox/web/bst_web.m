@@ -205,6 +205,10 @@ function StartGateway(BrainstormHomeDir, BrainstormDbDir)
         error(['The web interface needs Node.js, version 20 or more recent.' 10 'Install it from https://nodejs.org and start MATLAB again.']);
     end
     gatewayDir = fullfile(BrainstormHomeDir, 'web', 'gateway', 'src');
+    % The command window of Windows replaces %NAME% in the names of the folders
+    if ispc && any(~cellfun(@isempty, regexp({BrainstormHomeDir, bst_get('UserDir'), matlabroot}, '%[^%]+%', 'once')))
+        error('The web interface cannot start: the name of a folder contains two characters "%". Rename this folder.');
+    end
     % First start, or new version of the source code: build the page. Done here, because the messages of the gateway are not displayed.
     if (system(['node ' Quote(fullfile(gatewayDir, 'build_page.js'))]) ~= 0)
         error('The web interface cannot start: read the message above.');

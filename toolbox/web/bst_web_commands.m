@@ -49,7 +49,10 @@ switch (commandName)
     case 'tree.expand'
         bst_web_tree('Expand', p.id);
     case 'tree.click'
-        bst_web_tree('Click', p.id, p.time);
+        if ~isfield(p, 'page') || ~isvarname(p.page)
+            p.page = 'page';
+        end
+        bst_web_tree('Click', p.id, p.time, p.page);
     case 'tree.open'
         bst_web_tree('Open', p.id);
     case 'tree.rename'

@@ -283,8 +283,8 @@ end
 
 % INPUT: id   : Node, or empty if there is nothing to do
 %        time : Time of the click in the page
-function Click(id, time) %#ok<DEFNU>
-    ClickTime(time);
+function Click(id, time, page) %#ok<DEFNU>
+    ClickTime(time, page);
     if isempty(id)
         return;
     end
@@ -294,15 +294,16 @@ function Click(id, time) %#ok<DEFNU>
 end
 
 % The page ignores a selection of MATLAB that is older than the last click of the user
-function lastTime = ClickTime(time)
-    persistent savedTime;
-    if isempty(savedTime)
-        savedTime = 0;
+% One time for each page: a click in a page says nothing about the clicks of another one
+function times = ClickTime(time, page)
+    persistent savedTimes;
+    if isempty(savedTimes)
+        savedTimes = struct();
     end
     if (nargin > 0)
-        savedTime = max(savedTime, double(time));
+        savedTimes.(page) = double(time);
     end
-    lastTime = savedTime;
+    times = savedTimes;
 end
 
 function Open(id) %#ok<DEFNU>

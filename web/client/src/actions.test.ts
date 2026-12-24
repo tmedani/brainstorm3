@@ -323,7 +323,7 @@ test('actions of the user: one by one, only the last position of the mouse', asy
   }
   expect(api.call.mock.calls).toEqual([
     ['draw.event', { id: 5, type: 'down', x: 0 }], ['draw.event', { id: 5, type: 'move', x: 2 }], ['draw.event', { id: 5, type: 'wheel', count: 3 }],
-    ['panel.event', { id: 7, type: 'click', time: expect.any(Number) }], ['draw.event', { id: 5, type: 'move', x: 3 }],
+    ['panel.event', { id: 7, type: 'click', time: expect.any(Number), page: expect.any(String) }], ['draw.event', { id: 5, type: 'move', x: 3 }],
   ]);
 });
 
@@ -351,4 +351,17 @@ test('menu: search in all the submenus', () => {
   expect(searchItems(items, 'zzz')).toEqual({ items: [], number: 0 });
   const many = Array.from({ length: 70 }, (_, id): MenuItem => ({ kind: 'item', id, text: `Process ${id}` }));
   expect(searchItems(many, 'process')).toMatchObject({ number: 70, items: { length: 60 } });
+});
+
+test('other protocol with a file of the same name: it is not selected, the key Delete would delete it', async () => {
+  const file = (n: number): TreeAnswer => ({ ...answer(n), ids: ['r', 'a'], parents: [-1, 0], types: ['studydbsubj', 'data'], names: ['P', 'A'], files: ['', 'A'] });
+  let tree = file(1);
+  api.call.mockImplementation(async (command: string) => (command === 'tree.get' ? tree : null));
+  await refreshTree();
+  selectNodes(['a']);
+  expect(getState().selection).toEqual(['a']);
+  // Another page opens the other protocol
+  tree = file(2);
+  await refreshTree();
+  expect(getState()).toMatchObject({ context: 2, selection: [] });
 });

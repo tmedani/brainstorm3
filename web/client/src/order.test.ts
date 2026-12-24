@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { call } from './api/connection';
 import { forgetInputs, isWaiting, sendInput } from './state/input';
 import './state/drawing';
+import { PAGE, type ActionTime } from './api/page_time';
 import { components, sendEvent } from './swing/components';
 
 const sent: string[] = [];
@@ -132,4 +133,18 @@ describe('panels: MATLAB sends its state after each action', () => {
       expect(components.get(3)!.index).toBe(0);
     });
   });
+});
+
+test('two pages: an action of the other page does not confirm the value written in this one', () => {
+  components.clear();
+  const field = (text: string, time: ActionTime) => components.apply({ changed: [{ id: 9, kind: 'JTextField', text }], time } as never);
+  field('old', {});
+  components.change(9, { text: 'mine' });
+  components.setTime(9, 1000);
+  // The other page acted later, but MATLAB received its action first
+  field('other', { pOther: 1001 });
+  expect(components.get(9)!.text).toBe('mine');
+  field('mine', { pOther: 1001, [PAGE]: 1000 });
+  field('other', { pOther: 1002, [PAGE]: 1000 });
+  expect(components.get(9)!.text).toBe('other');
 });

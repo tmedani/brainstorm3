@@ -4,6 +4,7 @@
 // Authors: Takfarinas Medani, 2026
 
 import { call, listen, quit, readKey, restart, sendAnswer, setContext } from '../api/connection';
+import { getActionTime, PAGE } from '../api/page_time';
 import { toList } from '../api/decode';
 import type {
   ExplorerMode, MenuItem, ServerEvent, SessionInfo, TreeAnswer,
@@ -74,7 +75,7 @@ function receive(event: ServerEvent): void {
       void copyText(event.text);
       break;
     case 'tree':
-      if (event.reveal) [revealId, revealTime] = [event.reveal, event.clickTime ?? 0];
+      if (event.reveal) [revealId, revealTime] = [event.reveal, getActionTime(event.clickTime ?? 0)];
       if (event.tree) {
         // Before the first reading, openSession() reads everything
         if (getState().info === null) break;
@@ -242,6 +243,8 @@ function applyTree(answer: TreeAnswer): void {
   const { opened, selection, mode, context } = getState();
   const isOtherProtocol = context !== answer.context;
   setContext(answer.context);
+  // The same names of files can exist in the two protocols: nothing stays selected, the key Delete would delete a file of the other one
+  if (isOtherProtocol && context !== 0) revealId = '';
   const isOther = isOtherProtocol || mode !== answer.mode;
   const next = new Set(isOther ? [] : [...opened].filter((id) => tree.nodes.has(id)));
   // Result of a search
@@ -250,7 +253,7 @@ function applyTree(answer: TreeAnswer): void {
   for (const root of tree.roots) next.add(root.id);
   const isAnswer = tree.nodes.has(answer.reveal);
   const reveal = tree.nodes.get(isAnswer ? answer.reveal : revealId);
-  const isNewer = (isAnswer ? (answer.clickTime ?? 0) : revealTime) >= lastClick;
+  const isNewer = (isAnswer ? getActionTime(answer.clickTime ?? 0) : revealTime) >= lastClick;
   // Not in this tree: maybe in the next one
   if (reveal || !isTreeOld) revealId = '';
   if (reveal) [...getAncestors(reveal), reveal.id].forEach((id) => next.add(id));
@@ -258,7 +261,7 @@ function applyTree(answer: TreeAnswer): void {
   if (isOther && tree.roots[0]?.children.filter((n) => n.type === 'studysubject' || n.type === 'subject').length === 1) {
     tree.roots[0].children.forEach((n) => next.add(n.id));
   }
-  const kept = selection.filter((id) => tree.nodes.has(id));
+  const kept = isOtherProtocol ? [] : selection.filter((id) => tree.nodes.has(id));
   setState({
     tree,
     opened: next,
@@ -303,7 +306,7 @@ export function selectNodes(ids: string[], isClick = ids.length === 1): void {
   const time = Math.max(Date.now(), lastClick + 1);
   lastClick = time;
   setState({ selection: ids });
-  void call('tree.click', { id: isClick ? ids[0] : '', time }).catch(() => {
+  void call('tree.click', { id: isClick ? ids[0] : '', time, page: PAGE }).catch(() => {
     // MATLAB does not know this click
     if (lastClick === time) lastClick = 0;
   });
