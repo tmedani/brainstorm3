@@ -57,6 +57,10 @@ if bst_get('MatlabVersion') < 901
     % Parse element data
     for iElement = 1: length(elementTags)
         iLines = strcmp(elementTags{iElement}, allData(:,1));
+        % No line of this type in the file (for example: no texture)
+        if ~any(iLines)
+            continue;
+        end
         elementTmp = regexp(allData(iLines, 2), '([e|\-|\.|\d])*', 'match')';
         elementTmp = cat(1, elementTmp{:});
         elementSize = size(elementTmp);
