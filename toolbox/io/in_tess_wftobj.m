@@ -74,7 +74,8 @@ if bst_get('MatlabVersion') < 901
         faces      = elementData{1, 3};
         textureIdx = zeros(size(faces));
     else
-        faces      = elementData{1, 3}(:, [3,6,9]);
+        % "f v1/t1/n1 v2/t2/n2 v3/t3/n3"
+        faces      = elementData{1, 3}(:, [1,4,7]);
         textureIdx = elementData{1, 3}(:, [2,5,8]);
     end
 else
