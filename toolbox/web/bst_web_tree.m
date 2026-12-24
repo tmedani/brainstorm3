@@ -158,6 +158,7 @@ function result = Get() %#ok<DEFNU>
         result.reveal = jTree.Reveal.WebId;
         jTree.Reveal  = [];
     end
+    result.clickTime = ClickTime();
     result.expand = jTree.Expand;
     jTree.Expand  = '';
     % Searches: one tab for each of them, first = all the files
@@ -208,7 +209,7 @@ function SendChanges() %#ok<DEFNU>
     end
     jTree = ctrl.jTreeProtocols;
     if jTree.isChanged
-        sEvent = struct('revision', jTree.Revision, 'reveal', '');
+        sEvent = struct('revision', jTree.Revision, 'reveal', '', 'clickTime', ClickTime());
         % Node to show: all the pages receive it
         if ~isempty(jTree.Reveal)
             GetIndex();
@@ -280,10 +281,28 @@ function Select(nodes)
     end
 end
 
-function Click(id) %#ok<DEFNU>
+% INPUT: id   : Node, or empty if there is nothing to do
+%        time : Time of the click in the page
+function Click(id, time) %#ok<DEFNU>
+    ClickTime(time);
+    if isempty(id)
+        return;
+    end
     node = GetNodes(id);
     Select(node);
     bst_call(@tree_callbacks, node, 'click');
+end
+
+% The page ignores a selection of MATLAB that is older than the last click of the user
+function lastTime = ClickTime(time)
+    persistent savedTime;
+    if isempty(savedTime)
+        savedTime = 0;
+    end
+    if (nargin > 0)
+        savedTime = max(savedTime, double(time));
+    end
+    lastTime = savedTime;
 end
 
 function Open(id) %#ok<DEFNU>

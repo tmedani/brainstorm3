@@ -74,7 +74,7 @@ function receive(event: ServerEvent): void {
       void copyText(event.text);
       break;
     case 'tree':
-      if (event.reveal) revealId = event.reveal;
+      if (event.reveal) [revealId, revealTime] = [event.reveal, event.clickTime ?? 0];
       if (event.tree) {
         // Before the first reading, openSession() reads everything
         if (getState().info === null) break;
@@ -141,6 +141,7 @@ let generation = 0;
 
 function closeSession(): void {
   generation++;
+  lastClick = 0;
   forgetDrawings();
   setState({
     ...NO_FIGURES, info: null, tree: EMPTY_TREE, selection: [], progress: null, question: null, searches: [], iSearch: 0,
@@ -201,8 +202,11 @@ let treeRequest: Promise<boolean> | null = null;
 let isTreeOld = false;
 /** The last tree was received during a command */
 let isSnapshot = false;
-/** Node to show after the next update of the tree */
+/** Node to show after the next update of the tree, and the last click that MATLAB received before */
 let revealId = '';
+let revealTime = 0;
+/** Last selection of the user, in milliseconds: MATLAB cannot replace it with an older one. The key Delete would delete another file. */
+let lastClick = 0;
 
 /**
  * Several changes at the same time: the tree is read only once.
@@ -244,7 +248,9 @@ function applyTree(answer: TreeAnswer): void {
   if (answer.expand === 'all') tree.nodes.forEach((n) => n.children.length > 0 && next.add(n.id));
   if (answer.expand === 'none') next.clear();
   for (const root of tree.roots) next.add(root.id);
-  const reveal = tree.nodes.get(answer.reveal) ?? tree.nodes.get(revealId);
+  const isAnswer = tree.nodes.has(answer.reveal);
+  const reveal = tree.nodes.get(isAnswer ? answer.reveal : revealId);
+  const isNewer = (isAnswer ? (answer.clickTime ?? 0) : revealTime) >= lastClick;
   // Not in this tree: maybe in the next one
   if (reveal || !isTreeOld) revealId = '';
   if (reveal) [...getAncestors(reveal), reveal.id].forEach((id) => next.add(id));
@@ -256,7 +262,7 @@ function applyTree(answer: TreeAnswer): void {
   setState({
     tree,
     opened: next,
-    selection: reveal ? [reveal.id] : kept,
+    selection: reveal && isNewer ? [reveal.id] : kept,
     mode: answer.mode,
     iProtocol: answer.iProtocol,
     context: answer.context,
@@ -292,10 +298,15 @@ export function openNode(id: string): void {
   else void run(call('tree.open', { id }), 'Open file');
 }
 
-export function selectNodes(ids: string[]): void {
+/** The user selects files. isClick: the study of this node becomes the current one */
+export function selectNodes(ids: string[], isClick = ids.length === 1): void {
+  const time = Math.max(Date.now(), lastClick + 1);
+  lastClick = time;
   setState({ selection: ids });
-  // The study of this node becomes the current one
-  if (ids.length === 1) void call('tree.click', { id: ids[0] }).catch(() => {});
+  void call('tree.click', { id: isClick ? ids[0] : '', time }).catch(() => {
+    // MATLAB does not know this click
+    if (lastClick === time) lastClick = 0;
+  });
 }
 
 export async function renameNode(id: string, name: string): Promise<void> {

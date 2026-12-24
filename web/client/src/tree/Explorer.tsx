@@ -140,7 +140,8 @@ function TreeView() {
       selectNodes(selected.has(node.id) ? nodes.map((n) => n.id) : restrictSelection([...nodes, node], node).map((n) => n.id));
       return;
     }
-    if (selection.length !== 1 || cursor !== node.id) selectNodes([node.id]);
+    // Already selected: nothing to do in MATLAB, but this is a new click
+    selectNodes([node.id], selection.length !== 1 || cursor !== node.id);
   };
 
   const showMenu = (ids: string[], place: Place) =>
@@ -153,8 +154,8 @@ function TreeView() {
     if (!selected.has(node.id)) {
       ids = [node.id];
       anchor.current = node.id;
-      setState({ selection: ids });
     }
+    selectNodes(ids, false);
     showMenu(ids, { x: e.clientX, y: e.clientY });
   };
 
@@ -208,7 +209,7 @@ function TreeView() {
 
   const onDragStart = (e: DragEvent, node: TreeNode) => {
     const ids = selected.has(node.id) ? selection : [node.id];
-    if (!selected.has(node.id)) setState({ selection: ids });
+    selectNodes(ids, false);
     e.dataTransfer.setData(DRAG_TYPE, toDragText(ids));
     e.dataTransfer.effectAllowed = 'copyMove';
     dragged.current = ids;

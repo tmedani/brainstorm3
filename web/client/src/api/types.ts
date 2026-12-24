@@ -20,6 +20,8 @@ export interface TreeAnswer {
   lazy: List<number>;
   selected: List<string>;
   reveal: string;
+  /** Last click that MATLAB received: "reveal" is not older. See selectNodes() */
+  clickTime?: number;
   mode: ExplorerMode;
   protocols: List<string>;
   iProtocols: List<number>;
@@ -303,7 +305,7 @@ export type ServerEvent =
   | { event: 'link'; url: string }
   | { event: 'clipboard'; text: string }
   /** tree: sent during a long command, when the page cannot ask for it */
-  | { event: 'tree'; revision: number; reveal: string; tree?: TreeAnswer }
+  | { event: 'tree'; revision: number; reveal: string; clickTime?: number; tree?: TreeAnswer }
   | { event: 'tree.marked'; ids: List<string>; bad: List<string> }
   | { event: 'tree.edit'; id: string }
   | ({ event: 'draw' } & DrawMessage)

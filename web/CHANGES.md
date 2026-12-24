@@ -19,6 +19,7 @@
 ### Corrections
 | What | State |
 |---|---|
+| **Wrong file deleted.** After F3 (next file) or another command that selects a file, a late answer of MATLAB replaced a newer click of the user in the explorer. The key Delete then deleted the other file, after the usual question. All the versions before this one have this error | Found by the final tests, when the computer was busy. The new test fails in the old version and passes now (`actions.test.ts`, `layout.test.js`, R2024a and R2026b) |
 | Surface tab with many surfaces: some were hidden and could not be selected. All the panels, menus and windows were checked for the same problem | Tested in 3 browsers (`layout.test.js`) |
 | Figures: limits, marks, exponents, fonts, colors, frame, legend, bars, polar and tabs as in MATLAB | 54 types of figures compared with the desktop version, R2024a |
 | Mouse: direction of the rotation, zoom, click distance, selection rectangle, position | 21 types of figures with the values of the desktop version (`mouse.test.js`), 3 browsers |

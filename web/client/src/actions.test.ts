@@ -29,7 +29,7 @@ const api = vi.hoisted(() => {
 vi.mock('./api/connection', () => api);
 
 import { countActions, findNext, searchItems } from './menu/keyboard';
-import { refreshTree, start, stopMatlab } from './state/actions';
+import { refreshTree, selectNodes, start, stopMatlab } from './state/actions';
 import { forgetDrawings, getFigureVersion, graphics, readDrawings, receiveDrawing, sendFigureEvent } from './state/drawing';
 import { isWaiting } from './state/input';
 import { getState, setState, useStore } from './state/store';
@@ -105,6 +105,60 @@ test('other page: the folder to show arrives with the event, even if the tree is
   setState({ opened: new Set(['r']) });
   await refreshTree();
   expect([...getState().opened]).toEqual(['r']);
+});
+
+describe('the user clicks on a file while MATLAB selects another one', () => {
+  const files: TreeAnswer = { ...answer(1), ids: ['r', 'f', 'a', 'b'], parents: [-1, 0, 1, 1], types: ['studydbsubj', 'condition', 'data', 'data'], names: ['P', 'F', 'A', 'B'], files: ['', 'F', 'A', 'B'] };
+  const getClick = () => api.call.mock.calls.filter(([command]) => command === 'tree.click').at(-1)![1] as { id: string; time: number };
+  const open = async (reveal: Partial<TreeAnswer> = {}) => {
+    const send = await startPage();
+    send({ event: 'state', state: 'starting', reason: '', log: '' } as ServerEvent);
+    api.call.mockImplementation(async (command: string) => (command === 'tree.get' ? { ...files, ...reveal } : command === 'draw.get' ? noDrawing : null));
+    await refreshTree();
+    return send;
+  };
+
+  test('an older selection of MATLAB never replaces the click: the key Delete would delete another file', async () => {
+    const send = await open();
+    selectNodes(['a']);
+    const { time } = getClick();
+    selectNodes(['b']);
+    // MATLAB did not receive the second click when it sent this
+    send({ event: 'tree', revision: 2, reveal: 'a', clickTime: time });
+    await refreshTree();
+    expect(getState().selection).toEqual(['b']);
+    // Also the click with the right button, and several files
+    selectNodes(['a', 'b'], false);
+    expect(getClick()).toMatchObject({ id: '' });
+    send({ event: 'tree', revision: 3, reveal: 'a', clickTime: time });
+    await refreshTree();
+    expect(getState().selection).toEqual(['a', 'b']);
+  });
+
+  test('the same with the answer of tree.get', async () => {
+    await open({ reveal: 'a', clickTime: 5 });
+    selectNodes(['b']);
+    await refreshTree();
+    expect(getState().selection).toEqual(['b']);
+    // The folder is opened
+    expect([...getState().opened]).toEqual(['r', 'f', 'a']);
+  });
+
+  test('a selection of MATLAB after the click is displayed', async () => {
+    const send = await open();
+    selectNodes(['b']);
+    send({ event: 'tree', revision: 2, reveal: 'a', clickTime: getClick().time });
+    await vi.waitFor(() => expect(getState().selection).toEqual(['a']));
+  });
+
+  test('the click was refused: the next selections of MATLAB are displayed', async () => {
+    const send = await open();
+    api.call.mockImplementation((command: string) => (command === 'tree.click' ? Promise.reject(new Error('This item does not exist anymore')) : Promise.resolve(files)));
+    selectNodes(['b']);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    send({ event: 'tree', revision: 2, reveal: 'a', clickTime: 0 });
+    await vi.waitFor(() => expect(getState().selection).toEqual(['a']));
+  });
 });
 
 test('search: all the folders are opened, or closed', async () => {

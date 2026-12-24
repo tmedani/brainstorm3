@@ -3,7 +3,7 @@
   "memory.unload": "Close all figures and clear memory",
   "tree.get": "All the nodes of the database explorer",
   "tree.expand": "Read the files of a folder {id}",
-  "tree.click": "Select a node {id}",
+  "tree.click": "Select a node {id, time}. id empty: only the time of the click, see selectNodes() in actions.ts",
   "tree.open": "Double-click on a node {id}",
   "tree.rename": "Rename a node {id, name}",
   "tree.delete": "Delete nodes {ids}",

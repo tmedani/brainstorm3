@@ -191,6 +191,31 @@ test('explorer: move a file with the mouse', { timeout: 60000 }, async () => {
   assert.equal(await page.locator('.is-target').count(), 0);
 });
 
+test('explorer: MATLAB never replaces the selection of a newer click', { timeout: 60000 }, async () => {
+  await page.getByTitle('Functional data (sorted by subjects)').click();
+  await ready();
+  await session.openRow('Subject01');
+  await session.openRow('Sim');
+  const selected = () => page.locator('.tree-row.is-selected').allInnerTexts();
+  await page.locator('.tree-row', { hasText: /^Sim$/ }).first().click();
+  await ready();
+  // Two files of the same type, the first one selected by MATLAB
+  await command.matlab("[tmp, iStudy] = bst_get('StudyWithCondition', 'Subject01/Sim'); sTest = bst_get('Study', iStudy); fileA = sTest.Data(1).FileName; fileB = sTest.Data(2).FileName; panel_protocols('SelectNode', [], fileB); fprintf('A=%s|B=%s|', sTest.Data(1).Comment, sTest.Data(2).Comment)");
+  const [, a, b] = /A=(.*?)\|B=(.*?)\|/.exec(await command.messages());
+  await page.waitForFunction((name) => document.querySelector('.tree-row.is-selected')?.textContent === name, b);
+  // MATLAB is working, and selects A at the end. The user selects B during this time
+  await command.execute("pause(2); panel_protocols('SelectNode', [], fileA); disp('<selected>')");
+  await session.wait(500);
+  await page.locator('.tree-row', { hasText: b }).first().click();
+  await page.waitForFunction(() => document.querySelector('.output pre').textContent.includes('<selected>'), null, { timeout: 20000 });
+  await ready();
+  await session.wait(500);
+  assert.deepEqual(await selected(), [b], `The user clicked on ${b}, not on ${a}`);
+  // Without a new click: the selection of MATLAB is displayed
+  await command.matlab("panel_protocols('SelectNode', [], fileA)");
+  await page.waitForFunction((name) => document.querySelector('.tree-row.is-selected')?.textContent === name, a);
+});
+
 test('figures: moved and sized with the mouse, layouts, saved setups', { timeout: 250000 }, async () => {
   const boxes = () => page.evaluate(() => {
     const desk = document.querySelector('.figures').getBoundingClientRect();

@@ -192,7 +192,7 @@ test('protocol changed in another page: nothing is done in the new protocol', as
   rmSync(path.join(dbDir, 'WebTest', 'data', file.split('/')[0]), { recursive: true });
   // Commands without files, and the same protocol again
   await session.call('menu.main', { name: 'File' }, old.context);
-  await session.call('tree.click', { id: data }, tree.context);
+  await session.call('tree.click', { id: data, time: 1 }, tree.context);
 });
 
 test('read-only protocol: no new subject', { skip: process.platform === 'win32' }, async () => {
