@@ -2051,6 +2051,8 @@ end
 %% ===== GET SELECTED CHANNELS =====
 function [SelChan, iSelChan] = GetSelectedChannels(iDS)
     global GlobalData;
+    SelChan = {};
+    iSelChan = [];
     % No channel file: return
     if isempty(GlobalData.DataSet(iDS).Channel)
         return;
@@ -2059,8 +2061,6 @@ function [SelChan, iSelChan] = GetSelectedChannels(iDS)
     % Remove spaces in channel names
     AllChanNoSpace = cellfun(@(c)strrep(c,' ',''), AllChan, 'UniformOutput', 0);
     % Get the channel names and indices
-    SelChan = {};
-    iSelChan = [];
     for i = 1:length(GlobalData.DataViewer.SelectedRows)
         iChan = find(strcmpi(GlobalData.DataViewer.SelectedRows{i}, AllChanNoSpace));
         if ~isempty(iChan)
