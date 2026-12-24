@@ -132,6 +132,37 @@ pause(1.1);
 bst_web_flush();
 Check(~jTree.isChanged && ~isempty(t.bytes), 'long command: the explorer is sent');
 clear cleanup;
+% ===== ZOOM OUT IN 3D: same as MATLAB R2024a =====
+hFig  = figure('Visible', 'on');
+hAxes = axes('Parent', hFig);
+patch('Parent', hAxes, 'Vertices', [0 0 0; 1 0 0; 0 1 0; 0 0 1], 'Faces', [1 2 3; 1 2 4; 1 3 4; 2 3 4]);
+view(hAxes, 30, 20);
+axis(hAxes, 'vis3d');
+old = [get(hAxes, 'CameraTarget'), get(hAxes, 'CameraPosition'), get(hAxes, 'CameraViewAngle')];
+camera = @()[get(hAxes, 'CameraTarget'), get(hAxes, 'CameraPosition'), get(hAxes, 'CameraViewAngle')];
+set(hAxes, 'CameraTarget', [.2 .1 0], 'CameraPosition', get(hAxes, 'CameraPosition') + [.2 .1 0]);
+zoom(hAxes, 'out');
+Check(isequal(get(hAxes, 'CameraTarget'), [.2 .1 0]), 'zoom out without zoom: nothing changes');
+zoom(hAxes, 1.5);
+zoom(hAxes, 'out');
+Check(max(abs(camera() - old)) < 1e-6, 'zoom out: center, position and angle of the first view');
+set(hAxes, 'CameraTarget', [.2 .1 0]);
+zoom(hAxes, 'reset');
+set(hAxes, 'CameraTarget', [.4 .1 0]);
+zoom(hAxes, 'out');
+Check(isequal(get(hAxes, 'CameraTarget'), [.2 .1 0]), 'zoom reset, zoom out: saved view');
+close(hFig);
+% Horizontal zoom: the pixels stay square with "axis image"
+hFig  = figure('Visible', 'on');
+hAxes = axes('Parent', hFig);
+imagesc(rand(10), 'Parent', hAxes);
+gui_zoom(hFig, 'horizontal', 2);
+Check(isequal([get(hAxes, 'XLim'), get(hAxes, 'YLim')], [3 8 .5 10.5]), 'horizontal zoom');
+zoom(hAxes, 'out');
+axis(hAxes, 'image');
+gui_zoom(hFig, 'horizontal', 2);
+Check(isequal([get(hAxes, 'XLim'), get(hAxes, 'YLim')], [3 8 3 8]), 'horizontal zoom, square pixels');
+close(hFig);
 disp('test_components: OK');
 end
 

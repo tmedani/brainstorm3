@@ -8,6 +8,7 @@ import type { Camera } from '../api/types';
 import { closeFigure, graphics, sendFigureEvent, toggleMaximized, useFigureVersion } from '../state/drawing';
 import { isWaiting } from '../state/input';
 import { useStore } from '../state/store';
+import { useDisplay } from '../state/display';
 import { useTheme } from '../state/theme';
 import { Icon } from '../text/Icon';
 import { panCamera, rollCamera, rotateCamera, zoomCamera } from './camera';
@@ -113,6 +114,7 @@ function FigureContent({ figure, version, isHidden }: { figure: GraphicObject; v
       if (element.height !== hh) element.height = hh;
       element.style.width = `${size.width}px`;
       element.style.height = `${size.height}px`;
+      painter.quality = useDisplay.getState().quality;
       setIsComplete(painter.draw(element.getContext('2d')!, plotTheme, ratio));
     });
   }, [h, painter, plotTheme, ratio]);

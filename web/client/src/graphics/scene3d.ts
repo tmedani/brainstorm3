@@ -5,11 +5,12 @@
 
 import {
   BackSide, BufferAttribute, BufferGeometry, Camera as ThreeCamera, ClampToEdgeWrapping, DataTexture, DoubleSide, DynamicDrawUsage, FrontSide, InstancedBufferAttribute,
-  InstancedBufferGeometry, LinearFilter, LinearSRGBColorSpace, Matrix4, Mesh as ThreeMesh, NearestFilter, Points, RGBAFormat, Scene, ShaderMaterial, Sphere, Vector2,
-  Vector3, WebGLRenderer, type Object3D, type Side, type Texture,
+  InstancedBufferGeometry, LinearFilter, LinearSRGBColorSpace, Matrix4, Mesh as ThreeMesh, NearestFilter, PerspectiveCamera, Points, RGBAFormat, Scene, ShaderMaterial, Sphere,
+  SphereGeometry, Vector2, Vector3, WebGLRenderer, type Object3D, type Side, type Texture,
 } from 'three';
 import type { MatlabArray } from '../api/decode';
 import type { Camera } from '../api/types';
+import { isSoftware, useDisplay, type GraphicsInfo, type GraphicsTest } from '../state/display';
 import { getProjection, getScreenAxes, type Projection } from './camera';
 import { getLineWidth, getTextBlock, type AxesView } from './canvas2d';
 import { getEdgeColor, toRgba } from './colors';
@@ -321,7 +322,8 @@ export const onGraphicsRestored = (callback: () => void) => void (onRestored = c
 function getRenderer(): WebGLRenderer | null {
   if (renderer === undefined && Date.now() >= nextTry) {
     try {
-      renderer = new WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: true, powerPreference: 'high-performance' });
+      const { isSmooth, isLowPower } = useDisplay.getState();
+      renderer = new WebGLRenderer({ antialias: isSmooth, alpha: true, premultipliedAlpha: true, powerPreference: isLowPower ? 'low-power' : 'high-performance' });
       renderer.outputColorSpace = LinearSRGBColorSpace;
       renderer.setPixelRatio(1);
       renderer.autoClear = false;
@@ -336,11 +338,7 @@ function getRenderer(): WebGLRenderer | null {
       // The browser does not always give the graphics card back: try again with another canvas
       current.domElement.addEventListener('webglcontextlost', () => setTimeout(() => {
         if (renderer !== current || !current.getContext().isContextLost()) return;
-        // The objects of the scenes stay, but the old renderer must not keep them
-        for (const scene of scenes) scene.release();
-        current.dispose();
-        renderer = undefined;
-        onRestored();
+        restart(current);
       }, 2000));
     } catch {
       if (hasWorked) {
@@ -352,6 +350,83 @@ function getRenderer(): WebGLRenderer | null {
   }
   return renderer ?? null;
 }
+/** New canvas: the objects of the scenes stay, but the old renderer must not keep them */
+function restart(current: WebGLRenderer): void {
+  for (const scene of scenes) scene.release();
+  current.dispose();
+  kept.clear();
+  renderer = undefined;
+  onRestored();
+}
+useDisplay.subscribe((now, old) => {
+  if (renderer && (now.isSmooth !== old.isSmooth || now.isLowPower !== old.isLowPower)) {
+    const current = renderer;
+    restart(current);
+    // The web browser limits the number of canvas
+    current.forceContextLoss();
+  } else onRestored();
+});
+
+/** Null: no 3D graphics */
+export function getGraphicsInfo(): GraphicsInfo | null {
+  const gl = getRenderer()?.getContext();
+  if (!gl || gl.isContextLost()) return null;
+  const more = gl.getExtension('WEBGL_debug_renderer_info');
+  const name = String(gl.getParameter(more ? more.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
+  return { name, isSoftware: isSoftware(name), version: String(gl.getParameter(gl.VERSION) ?? ''), maxSize: Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) };
+}
+
+/** Draws a turning ball with 80 000 triangles, about the size of a cortex, and checks its colors. */
+export async function testGraphics(output: HTMLCanvasElement): Promise<GraphicsTest | null> {
+  const gl = getRenderer();
+  if (!gl) return null;
+  const { width, height } = output;
+  const scene = new Scene();
+  const camera = new PerspectiveCamera(30, width / height, 1, 10);
+  camera.position.z = 4.5;
+  const ball = new ThreeMesh(new SphereGeometry(1, 200, 200), new ShaderMaterial({
+    vertexShader: 'varying vec3 n; varying vec3 p; void main() { n = normalMatrix * normal; p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'varying vec3 n; varying vec3 p; void main() { float s = 0.35 + 0.65 * max(0.0, normalize(n).z); gl_FragColor = vec4(s * (p.y > 0.0 ? vec3(0.9, 0.2, 0.15) : vec3(0.15, 0.4, 0.95)), 1.0); }',
+  }));
+  scene.add(ball);
+  const context = gl.getContext();
+  const canvas = gl.domElement;
+  const target = output.getContext('2d')!;
+  const read = (x: number, y: number) => {
+    const pixel = new Uint8Array(4);
+    context.readPixels(Math.round(x * width), Math.round(y * height), 1, 1, context.RGBA, context.UNSIGNED_BYTE, pixel);
+    return [...pixel] as [number, number, number, number];
+  };
+  let isCorrect = true;
+  let n = 0;
+  let total = 0;
+  // The first image also prepares the program of the graphics card: not measured
+  for (let i = 0; i < 200 && total < 700; i++) {
+    const start = performance.now();
+    if (canvas.width < width || canvas.height < height) gl.setSize(Math.max(canvas.width, width), Math.max(canvas.height, height), false);
+    gl.setViewport(0, 0, width, height);
+    gl.setScissor(0, 0, width, height);
+    gl.setScissorTest(true);
+    gl.setClearColor(0x000000, 0);
+    ball.rotation.y = i / 20;
+    gl.clear(true, true, true);
+    gl.render(scene, camera);
+    const [top, bottom, corner] = [read(0.5, 0.65), read(0.5, 0.35), read(0.01, 0.01)];
+    if (i > 0) {
+      isCorrect &&= top[0] > 2 * top[2] && bottom[2] > 2 * bottom[0] && top[3] === 255 && corner[3] === 0;
+      n++;
+    }
+    target.clearRect(0, 0, width, height);
+    target.drawImage(canvas, 0, canvas.height - height, width, height, 0, 0, width, height);
+    if (i > 0) total += performance.now() - start;
+    // The page stays alive
+    if (i % 5 === 0) await new Promise(requestAnimationFrame);
+  }
+  ball.geometry.dispose();
+  ball.material.dispose();
+  return { isCorrect: isCorrect && !context.isContextLost(), rate: Math.round((1000 * n) / total) };
+}
+
 /** False: this browser has no 3D graphics. True: it has, but maybe they do not work now. */
 export const isWebGL = (): boolean => getRenderer() !== null || hasWorked;
 
@@ -377,11 +452,13 @@ export class Scene3D {
    * @param ratio Pixels of the screen for each pixel of the page
    * @returns False if the graphics card does not work now: nothing was drawn
    */
-  draw(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, view: AxesView, camera: Camera, width: number, height: number, ratio: number): boolean {
+  draw(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, view: AxesView, camera: Camera, width: number, height: number, screenRatio: number, quality = 1): boolean {
     const gl = getRenderer();
     if (!gl || gl.getContext().isContextLost()) return false;
     scenes.add(this);
     const objects = [...view.graphics.walk(view.axes)];
+    // Not larger than what the graphics card can draw
+    const ratio = Math.min(screenRatio * quality, Math.max(screenRatio, gl.capabilities.maxTextureSize / Math.max(width, height)));
     this.update(view, objects, ratio);
     // Projection
     const w = Math.round(width * ratio);
@@ -413,7 +490,7 @@ export class Scene3D {
     if (context.isContextLost()) return false;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(canvas, 0, canvas.height - h, w, h, 0, 0, w, h);
+    ctx.drawImage(canvas, 0, canvas.height - h, w, h, 0, 0, Math.round(width * screenRatio), Math.round(height * screenRatio));
     ctx.restore();
     return true;
   }

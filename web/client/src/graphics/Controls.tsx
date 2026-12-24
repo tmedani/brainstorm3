@@ -15,6 +15,7 @@ import { getDash, getLineWidth } from './canvas2d';
 import { getBox, getFigureSize, getFontSize, type Box } from './layout';
 import { getLegend } from './legend';
 import type { GraphicObject } from './objects';
+import { isBlended } from './painter';
 
 const place = ({ x, y, width, height }: Box): CSSProperties => ({ left: x, top: y, width, height });
 
@@ -69,7 +70,7 @@ function Control({ figure, control, box, figureHeight, name }: ControlProps) {
   const color = control.rgb('foregroundcolor') ?? [0, 0, 0];
   const background = control.rgb('backgroundcolor');
   const isBlack = Math.max(...color) < 0.02;
-  const isLight = background !== null && Math.min(...background) > 0.8;
+  const isLight = background !== null && (Math.min(...background) > 0.8 || isBlended(graphics, figure, control));
   const style: CSSProperties = {
     ...place(box), fontSize: Math.min(13, getFontSize(control, figureHeight) * 1.1), fontWeight: control.str('fontweight') === 'bold' ? 600 : undefined,
     // Black on light gray: colors of the page

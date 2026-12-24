@@ -18,8 +18,9 @@ function apply(theme: Theme) {
 }
 apply(useTheme.getState().theme);
 
-export function toggleTheme(): void {
-  const theme = useTheme.getState().theme === 'light' ? 'dark' : 'light';
+export const toggleTheme = (): void => setTheme(useTheme.getState().theme === 'light' ? 'dark' : 'light');
+
+export function setTheme(theme: Theme): void {
   localStorage.setItem(STORAGE_KEY, theme);
   // Before the figures are drawn again: they read the colors of the page
   apply(theme);

@@ -310,13 +310,26 @@ function [desc, bin] = GetArray(obj, name, value, bin)
             return;
         end
         lastValue = value;
-        [desc, bin] = bst_web('AddArray', bin, value);
+        [desc, bin] = AddArray(bin, value);
         lastDesc = desc;
         iLastBin = length(bin);
         lastBin  = bin{end};
         return;
     end
-    [desc, bin] = bst_web('AddArray', bin, value);
+    [desc, bin] = AddArray(bin, value);
+end
+
+
+%% ===== ADD ARRAY =====
+% Large arrays are sent in binary after the JSON
+% USAGE:  [desc, bin] = bst_web_draw('AddArray', bin, values)
+function [desc, bin] = AddArray(bin, values) %#ok<DEFNU>
+    % 'length' is much faster than @length: a graph has thousands of lines
+    offset = sum(cellfun('length', bin));
+    desc = struct('binary', struct('type', class(values), 'size', size(values), 'offset', offset));
+    bytes = typecast(values(:)', 'uint8');
+    % Each array starts at a multiple of 8 bytes
+    bin{end+1} = [bytes, zeros(1, mod(-length(bytes), 8), 'uint8')];
 end
 
 
@@ -472,7 +485,7 @@ function Event(p) %#ok<DEFNU>
             if ~isempty(obj)
                 % Initial zoom, for zoom(hAxes, 'out')
                 if ~isappdata(p.axes, 'WebZoomInit')
-                    setappdata(p.axes, 'WebZoomInit', struct('angle', get(p.axes, 'CameraViewAngle')));
+                    setappdata(p.axes, 'WebZoomInit', struct('angle', get(p.axes, 'CameraViewAngle'), 'camera', {{}}));
                 end
                 SetCamera(obj, p.camera);
             end

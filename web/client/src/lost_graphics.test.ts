@@ -17,6 +17,7 @@ vi.mock('three', async (importOriginal) => ({
     }
     domElement = { width: 0, height: 0, addEventListener: (type: string, callback: () => void) => void (type === 'webglcontextlost' && (gpu.lost = callback)) };
     info = { programs: [] };
+    capabilities = { maxTextureSize: 16384 };
     dispose = gpu.dispose;
     setPixelRatio() {}
     setSize() {}

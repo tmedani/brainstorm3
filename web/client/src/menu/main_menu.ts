@@ -23,6 +23,7 @@ function addPageItems(name: string, items: MenuItem[]): MenuItem[] {
       { kind: 'item', text: 'Brainstorm website', icon: 'iconExplorer', run: openPage('https://neuroimage.usc.edu/brainstorm/') },
       { kind: 'item', text: 'Brainstorm forum', icon: 'iconExplorer', run: openPage('https://neuroimage.usc.edu/forums/') },
       { kind: 'item', text: 'Messages of MATLAB', run: () => setState((s) => ({ isOutput: !s.isOutput })) },
+      { kind: 'item', text: 'Display and 3D graphics...', run: () => setState({ isDisplay: true }) },
       { kind: 'separator' }, ...items];
   }
   return items;

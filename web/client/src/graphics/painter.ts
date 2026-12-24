@@ -28,6 +28,9 @@ export class Painter {
   /** Cameras moved with the mouse: MATLAB has not answered yet */
   readonly cameras = new Map<number, Camera>();
 
+  /** 3D objects: number of points computed for one point of the canvas */
+  quality = 1;
+
   constructor(private readonly graphics: Graphics, readonly h: number) {}
 
   /** @returns False if the 3D graphics are not available */
@@ -70,7 +73,7 @@ export class Painter {
     if (isWebGL()) {
       let scene = this.scenes.get(view.axes.h);
       if (!scene) this.scenes.set(view.axes.h, (scene = new Scene3D()));
-      isDrawn = scene.draw(ctx, view, camera, width, height, ratio);
+      isDrawn = scene.draw(ctx, view, camera, width, height, ratio, this.quality);
     }
     // Texts at a position of the figure
     for (const object of this.graphics.walk(view.axes)) if (object.type === 'text' && object.str('units') !== 'data') drawObject(ctx, view, object);
@@ -137,6 +140,12 @@ export function isThemed(graphics: Graphics, figure: GraphicObject): boolean {
   if (color && !isLightGray(color)) return false;
   for (const object of getContainers(graphics, figure)) if (object.str('tag') === 'Axes3D' || object.axes?.is3D) return false;
   return true;
+}
+
+/** Label with the color of the figure: it must also have the color of the page. Example: the time above the recordings */
+export function isBlended(graphics: Graphics, figure: GraphicObject, control: GraphicObject): boolean {
+  const color = figure.rgb('color');
+  return isThemed(graphics, figure) && (control.rgb('backgroundcolor')?.every((v, i) => Math.abs(v - (color?.[i] ?? 0.94)) < 0.01) ?? true);
 }
 
 const getPlotTheme = (graphics: Graphics, figure: GraphicObject, theme: PlotTheme): PlotTheme | null => (isThemed(graphics, figure) ? theme : null);

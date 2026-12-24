@@ -34,8 +34,8 @@ configureTerminator(t, 'LF');
 bst_web('Connection', t);
 
 % ===== HEADER, THEN EACH ARRAY =====
-[desc1, bin] = bst_web('AddArray', {}, single([1.5 -2; 0 4]));
-[desc2, bin] = bst_web('AddArray', bin, uint8(1:8));
+[desc1, bin] = bst_web_draw('AddArray', {}, single([1.5 -2; 0 4]));
+[desc2, bin] = bst_web_draw('AddArray', bin, uint8(1:8));
 bst_web('Write', struct('id', 1, 'values', desc1, 'list', desc2, 'bytes', sum(cellfun(@length, bin))), bin);
 Check(~isempty(bst_web('Connection')), 'The connection stays open');
 

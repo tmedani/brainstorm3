@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { restart } from './api/connection';
+import { DisplayDialog } from './dialogs/DisplayDialog';
 import { MatlabOutput } from './dialogs/MatlabOutput';
 import { Messages, ProgressBox } from './dialogs/Messages';
 import { QuestionDialog } from './dialogs/QuestionDialog';
@@ -33,6 +34,7 @@ export function App() {
     <>
       {isOpen ? <MainWindow isLost={isLost} /> : <StartScreen />}
       <ProgressBox />
+      <DisplayDialog />
       <QuestionDialog />
       <Messages />
     </>

@@ -48,7 +48,13 @@ if ischar(args{1})
         zoomInit = getappdata(h, 'WebZoomInit');
         if isempty(zoomInit)
             return;
+        % 3D: center and position of the camera also
         elseif isfield(zoomInit, 'angle')
+            if isempty(zoomInit.camera)
+                set(h, 'CameraTargetMode', 'auto', 'CameraPositionMode', 'auto', 'CameraUpVectorMode', 'auto');
+            else
+                set(h, 'CameraTarget', zoomInit.camera{1}, 'CameraPosition', zoomInit.camera{2}, 'CameraUpVector', zoomInit.camera{3});
+            end
             set(h, 'CameraViewAngle', zoomInit.angle);
         else
             set(h, 'XLim', zoomInit.xlim, 'YLim', zoomInit.ylim);
@@ -56,7 +62,7 @@ if ischar(args{1})
     % The current zoom becomes the initial one
     elseif strcmpi(args{1}, 'reset')
         if bst_web_axes('Is3D', bst_web_handles(h))
-            setappdata(h, 'WebZoomInit', struct('angle', get(h, 'CameraViewAngle')));
+            setappdata(h, 'WebZoomInit', struct('angle', get(h, 'CameraViewAngle'), 'camera', {get(h, {'CameraTarget', 'CameraPosition', 'CameraUpVector'})}));
         else
             setappdata(h, 'WebZoomInit', struct('xlim', get(h, 'XLim'), 'ylim', get(h, 'YLim')));
         end
@@ -66,7 +72,7 @@ end
 factor = args{1};
 if bst_web_axes('Is3D', bst_web_handles(h))
     if ~isappdata(h, 'WebZoomInit')
-        setappdata(h, 'WebZoomInit', struct('angle', get(h, 'CameraViewAngle')));
+        setappdata(h, 'WebZoomInit', struct('angle', get(h, 'CameraViewAngle'), 'camera', {{}}));
     end
     camzoom(h, factor);
 else
@@ -80,6 +86,10 @@ else
     if isappdata(hFig, 'WebZoom')
         hZoom  = getappdata(hFig, 'WebZoom');
         motion = hZoom.Motion;
+    end
+    % The pixels stay square, for example in a connectivity matrix
+    if strcmp(get(h, 'DataAspectRatioMode'), 'manual')
+        motion = 'both';
     end
     if ~strcmp(motion, 'vertical')
         set(h, 'XLim', mean(xl) + [-.5 .5] * diff(xl) / factor);

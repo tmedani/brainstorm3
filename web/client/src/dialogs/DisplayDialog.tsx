@@ -1,0 +1,75 @@
+// This file is part of the Brainstorm software: https://neuroimage.usc.edu/brainstorm
+// Copyright (c) University of Southern California & McGill University
+// Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
+// Authors: Takfarinas Medani, 2026
+
+import { useEffect, useRef, useState } from 'react';
+import { getGraphicsInfo, testGraphics } from '../graphics/scene3d';
+import { getAdvice, useDisplay, type GraphicsTest } from '../state/display';
+import { setState, useStore } from '../state/store';
+import { setTheme, useTheme } from '../state/theme';
+import { Dialog } from './Dialog';
+
+const QUALITY_NAMES = [[0.5, 'Fast'], [1, 'Normal'], [2, 'Sharp']] as const;
+
+/** Replaces the options "OpenGL rendering" and "Use smooth Matlab graphics" of the desktop version: here, the web browser draws. */
+export function DisplayDialog() {
+  const isDisplay = useStore((s) => s.isDisplay);
+  return isDisplay ? <DisplayWindow /> : null;
+}
+
+function DisplayWindow() {
+  const settings = useDisplay();
+  const theme = useTheme((s) => s.theme);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [test, setTest] = useState<GraphicsTest | null>(null);
+  const [isTesting, setIsTesting] = useState(false);
+  // Another graphics card after a change of the settings
+  const [info, setInfo] = useState(getGraphicsInfo);
+  useEffect(() => {
+    setInfo(getGraphicsInfo());
+    setTest(null);
+  }, [settings.isLowPower, settings.isSmooth]);
+  const close = () => setState({ isDisplay: false });
+  const runTest = async () => {
+    setIsTesting(true);
+    try {
+      setTest(await testGraphics(canvas.current!));
+    } finally {
+      setIsTesting(false);
+    }
+  };
+  return (
+    <Dialog title="Display and 3D graphics" className="is-display" onClose={close} footer={<button type="button" className="button is-primary" onClick={close}>Close</button>}>
+      <fieldset>
+        <legend>Colors</legend>
+        <label><input type="radio" name="theme" checked={theme === 'light'} onChange={() => setTheme('light')} />Light</label>
+        <label><input type="radio" name="theme" checked={theme === 'dark'} onChange={() => setTheme('dark')} />Dark</label>
+        <p>Size of the texts: use the zoom of the web browser (Ctrl and +, Ctrl and -).</p>
+      </fieldset>
+      <fieldset>
+        <legend>3D figures</legend>
+        {QUALITY_NAMES.map(([quality, name]) => (
+          <label key={quality}><input type="radio" name="quality" checked={settings.quality === quality} onChange={() => useDisplay.setState({ quality })} />{name}</label>
+        ))}
+        <label className="is-line"><input type="checkbox" checked={settings.isSmooth} onChange={(e) => useDisplay.setState({ isSmooth: e.target.checked })} />Smooth edges (antialiasing)</label>
+        <label className="is-line"><input type="checkbox" checked={settings.isLowPower} onChange={(e) => useDisplay.setState({ isLowPower: e.target.checked })} />Computer with two graphics cards: ask for the one that uses less energy</label>
+        <p>"Fast" is for slow computers and remote desktops. The pictures that you save are always drawn with the normal quality or better.</p>
+      </fieldset>
+      <fieldset>
+        <legend>Graphics card</legend>
+        <div className="display-test">
+          <canvas ref={canvas} width="480" height="360" aria-label="Test picture: a ball, red at the top and blue at the bottom" role="img" />
+          <dl>
+            <dt>Drawn by</dt><dd>{info ? (info.isSoftware ? 'the processor (slow)' : 'the graphics card') : 'nothing'}</dd>
+            <dt>Name</dt><dd>{info?.name || '-'}</dd>
+            <dt>Version</dt><dd>{info?.version || '-'}</dd>
+            <dt>Test</dt><dd>{test ? `${test.isCorrect ? 'Correct picture' : 'Picture not correct'}, ${test.rate} images per second` : '-'}</dd>
+          </dl>
+        </div>
+        <p role="status">{getAdvice(info, test)}</p>
+        <button type="button" className="button" disabled={!info || isTesting} onClick={() => void runTest()}>{isTesting ? 'Testing...' : 'Test'}</button>
+      </fieldset>
+    </Dialog>
+  );
+}

@@ -96,8 +96,11 @@ test('tree: move a file to another folder', async () => {
   // Only files, and only to a folder
   await assert.rejects(session.call('tree.move', { ids: [find('condition', 'Moved')], id: find('condition', 'Sim') }));
   await assert.rejects(session.call('tree.move', { ids: [find('data', 'Sim ERP')], id: find('channel') }));
+  // The other tests use the first folder of the list
+  session.answers.push('Yes');
+  await session.call('tree.delete', { ids: [find('condition', 'Moved')] });
   await readTree();
-  assert.equal(count('data'), n);
+  assert.deepEqual([count('data'), find('condition', 'Moved')], [n, undefined]);
 });
 
 test('menus: every submenu of the files can be opened', async () => {

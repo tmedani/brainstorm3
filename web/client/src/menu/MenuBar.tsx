@@ -43,6 +43,8 @@ export function MenuBar() {
       items: Promise.resolve<MenuItem[]>([
         { kind: 'check', isRadio: true, text: 'Tiled', icon: 'iconLayoutTile', checked: !isFull, run: () => setState({ maximized: null }) },
         { kind: 'check', isRadio: true, text: 'Full area', icon: 'iconLayoutFullarea', checked: isFull, enabled: active !== null, run: () => setState({ maximized: active }) },
+        { kind: 'separator' },
+        { kind: 'item', text: 'Display and 3D graphics...', run: () => setState({ isDisplay: true }) },
       ]),
     });
   };

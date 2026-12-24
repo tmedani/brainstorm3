@@ -1661,7 +1661,7 @@ function LinkButtonDownFcn(src, ~)
                 Scale = 2.0;
             end
             Arrow = Arrows(Index);
-            ArrowSize = Arrow.LineWidth;
+            ArrowSize = get(Arrow, 'LineWidth');
             
             set(Arrow, 'LineWidth', Scale*ArrowSize);
         end
@@ -1674,7 +1674,7 @@ function LinkClickEvent(hFig, LinkIndex, LinkType, IsDirectional, Node1Index, No
     if (LinkType)
         MeasureLinks = getappdata(hFig, 'MeasureLinks');
         Link = MeasureLinks(LinkIndex);
-        CurSize = Link.LineWidth;
+        CurSize = get(Link, 'LineWidth');
         set(Link, 'LineWidth', CurSize/2.0);
         
         if (IsDirectional)
@@ -1684,7 +1684,7 @@ function LinkClickEvent(hFig, LinkIndex, LinkType, IsDirectional, Node1Index, No
     else % region links
         RegionLinks = getappdata(hFig, 'RegionLinks');
         Link = RegionLinks(LinkIndex);
-        CurSize = Link.LineWidth;     
+        CurSize = get(Link, 'LineWidth');     
         set(Link, 'LineWidth', CurSize/2.0);
         
         if (IsDirectional)
@@ -1696,7 +1696,7 @@ function LinkClickEvent(hFig, LinkIndex, LinkType, IsDirectional, Node1Index, No
     % arrowheads
     if (IsDirectional)
         Arrow = Arrows(LinkIndex);
-        ArrowSize = Arrow.LineWidth;
+        ArrowSize = get(Arrow, 'LineWidth');
         set(Arrow, 'LineWidth', ArrowSize/Scale);
     end
     
@@ -1889,14 +1889,14 @@ function ArrowButtonDownFcn(src, ~)
 
             AllLinks = getappdata(hFig, 'MeasureLinks');
             Link = AllLinks(Index);
-            LinkSize = Link.LineWidth;
+            LinkSize = get(Link, 'LineWidth');
             set(Link, 'LineWidth', Scale*LinkSize);
         else
             Scale = 2.0;
             
             AllLinks = getappdata(hFig, 'RegionLinks');
             Link = AllLinks(Index);
-            LinkSize = Link.LineWidth;
+            LinkSize = get(Link, 'LineWidth');
             set(Link, 'LineWidth', Scale*LinkSize);
         end
         % increase size of the selected arrow
@@ -1910,7 +1910,7 @@ function ArrowClickEvent(hFig, ArrowIndex, LinkType, Node1Index, Node2Index)
     if (LinkType)
         MeasureLinks = getappdata(hFig, 'MeasureLinks');
         Link = MeasureLinks(ArrowIndex);
-        CurSize = Link.LineWidth;
+        CurSize = get(Link, 'LineWidth');
         set(Link, 'LineWidth', CurSize/2.0);
         
         Arrows = getappdata(hFig, 'MeasureArrows');
@@ -1919,7 +1919,7 @@ function ArrowClickEvent(hFig, ArrowIndex, LinkType, Node1Index, Node2Index)
     else % region links
         RegionLinks = getappdata(hFig, 'RegionLinks');
         Link = RegionLinks(ArrowIndex);
-        CurSize = Link.LineWidth;     
+        CurSize = get(Link, 'LineWidth');     
         set(Link, 'LineWidth', CurSize/2.0);  
         
         Arrows = getappdata(hFig, 'RegionArrows');
@@ -1928,7 +1928,7 @@ function ArrowClickEvent(hFig, ArrowIndex, LinkType, Node1Index, Node2Index)
     
     % return arrow size back to initial size
     Arrow = Arrows(ArrowIndex);
-    ArrowSize = Arrow.LineWidth;
+    ArrowSize = get(Arrow, 'LineWidth');
     set(Arrow, 'LineWidth', ArrowSize/Scale);
     
     % put labels back to original font size 

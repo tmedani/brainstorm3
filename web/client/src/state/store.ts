@@ -61,6 +61,8 @@ export interface State {
   /** Everything that MATLAB displayed, and if the user looks at it */
   output: string;
   isOutput: boolean;
+  /** The window "Display and 3D graphics" is open */
+  isDisplay: boolean;
 }
 
 /** Nothing is displayed. */
@@ -91,6 +93,7 @@ export const useStore = create<State>(() => ({
   toast: '',
   output: '',
   isOutput: false,
+  isDisplay: false,
 }));
 
 export const getState = useStore.getState;

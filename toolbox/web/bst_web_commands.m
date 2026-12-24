@@ -9,7 +9,7 @@ function [result, bin] = bst_web_commands(commandName, p)
 %
 % OUTPUT:
 %    - result : Structure or cell array, sent in JSON
-%    - bin    : Cell array of uint8 vectors: values of the large arrays, see bst_web('AddArray')
+%    - bin    : Cell array of uint8 vectors: values of the large arrays, see bst_web_draw('AddArray')
 
 % @=============================================================================
 % This function is part of the Brainstorm software:

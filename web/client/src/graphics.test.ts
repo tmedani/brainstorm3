@@ -13,6 +13,7 @@ import { getMesh } from './graphics/geometry';
 import { ClickCounter, getMatlabKey } from './graphics/keys';
 import { getBox, getScale } from './graphics/layout';
 import { Graphics } from './graphics/objects';
+import { isBlended } from './graphics/painter';
 import { sortTriangles } from './graphics/scene3d';
 import { getTextBox, parseTex, toLines, type TextBlock } from './graphics/text';
 
@@ -200,4 +201,19 @@ test('colors inside a triangle: between the values of the corners', () => {
   scanTriangle([[-20, 0, 0], [-10, 0, 0], [-10, 9, 0]], 10, 10, count);
   scanTriangle([[0, 0, 0], [5, 5, 0], [9, 9, 0]], 10, 10, count);
   expect(count).not.toHaveBeenCalled();
+});
+
+test('labels with the color of the figure have the color of the page', () => {
+  const load = (figureColor: number[], labelColor: number[], tag: string) => {
+    const graphics = new Graphics();
+    graphics.load({ number: 1, deleted: [], objects: [
+      { h: 1, type: 'figure', parent: 0, set: { color: figureColor } },
+      { h: 2, type: 'axes', parent: 1, set: { tag } },
+      { h: 3, type: 'uicontrol', parent: 1, set: { style: 'text', backgroundcolor: labelColor } },
+    ], axes: [] });
+    return isBlended(graphics, graphics.get(1)!, graphics.get(3)!);
+  };
+  expect(load([0.8, 0.8, 0.8], [0.8, 0.8, 0.8], 'AxesGraph')).toBe(true);
+  expect(load([0.8, 0.8, 0.8], [1, 0.5, 0], 'AxesGraph')).toBe(false);
+  expect(load([0, 0, 0], [0, 0, 0], 'Axes3D')).toBe(false);
 });

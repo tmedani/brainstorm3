@@ -10,7 +10,6 @@ function varargout = bst_web( varargin )
 %         bst_web('Error', errTitle, errMsg, errDetails)                     : Error message, see bst_error.m
 %         bst_web('ShowText', wndTitle, wndText)                            : Long text, see view_text.m
 %         bst_web('NotAvailable', actionName)                                : Say that an action exists only on the desktop
-%         [desc, bin] = bst_web('AddArray', bin, values)                    : Add a large array to an answer
 %         answer  = bst_web('Ask', sQuestion)                                : Ask a question and wait for the answer
 %         message = bst_web('CleanMessage', message)                         : Explain the errors caused by the missing Java
 %
@@ -303,10 +302,24 @@ function Write(s, bin)
     % Error, or MATLAB interrupted: see StopWriting()
     cleanup = onCleanup(@()StopWriting(t)); %#ok<NASGU>
     IsWriting(1, {});
-    % One by one: the arrays can be large, they are not copied
     write(t, line);
-    for i = 1:length(bin)
-        write(t, bin{i});
+    % The small arrays together: a graph has thousands of lines, and each call of write() is slow.
+    % The large ones one by one: they are not copied
+    n = cellfun('length', bin);
+    i = 1;
+    while (i <= length(bin))
+        iEnd  = i;
+        total = n(i);
+        while (iEnd < length(bin)) && (total + n(iEnd + 1) <= 2^20)
+            iEnd  = iEnd + 1;
+            total = total + n(iEnd);
+        end
+        if (iEnd == i)
+            write(t, bin{i});
+        else
+            write(t, [bin{i:iEnd}]);
+        end
+        i = iEnd + 1;
     end
     % Messages that waited
     next = IsWriting(1);
@@ -684,19 +697,6 @@ end
 %% ===== SHOW TEXT =====
 function ShowText(wndTitle, wndText) %#ok<DEFNU>
     Send('text', struct('title', wndTitle, 'text', wndText));
-end
-
-
-%% ===== ADD ARRAY =====
-% Large arrays are sent in binary after the JSON
-% USAGE:  [desc, bin] = bst_web('AddArray', bin, values)
-function [desc, bin] = AddArray(bin, values) %#ok<DEFNU>
-    % 'length' is much faster than @length: a graph has thousands of lines
-    offset = sum(cellfun('length', bin));
-    desc = struct('binary', struct('type', class(values), 'size', size(values), 'offset', offset));
-    bytes = typecast(values(:)', 'uint8');
-    % Each array starts at a multiple of 8 bytes
-    bin{end+1} = [bytes, zeros(1, mod(-length(bytes), 8), 'uint8')];
 end
 
 
