@@ -8,6 +8,8 @@ function varargout = bst_web_axes(action, obj, varargin)
 %         lim     = bst_web_axes('DataLimits', obj, 'x')   : Same, without any margin
 %         lim     = bst_web_axes('ColorLimits', obj)
 %         ticks   = bst_web_axes('Ticks', obj, 'x')
+%         labels  = bst_web_axes('TickLabels', obj, 'x')
+%         n       = bst_web_axes('Exponent', obj, 'x')     : The labels are divided by 10^n
 %         sCamera = bst_web_axes('Camera', obj)            : position, target, upvector, viewangle, view, direction, half
 %                   bst_web_axes('SetView', obj, value)    : [azimuth, elevation] or [x y z]
 %         point   = bst_web_axes('CurrentPoint', obj)
@@ -46,6 +48,8 @@ switch (action)
     case 'Ticks',         varargout{1} = GetTicks(obj, varargin{1});
     case 'Camera',        varargout{1} = GetCamera(obj);
     case 'SetView',       SetView(obj, varargin{1});
+    case 'TickLabels',    varargout{1} = GetTickLabels(obj, varargin{1});
+    case 'Exponent',      varargout{1} = GetExponent(obj, varargin{1});
     case 'CurrentPoint',  varargout{1} = GetCurrentPoint(obj);
     case 'Project',       varargout{1} = Project(obj, varargin{1});
     case 'TextExtent',    varargout{1} = GetTextExtent(obj);
@@ -104,6 +108,7 @@ end
 %% ===== LIMITS =====
 function lim = GetLimits(obj, dim, isExact)
     lim = [Inf, -Inf];
+    histLim = [];
     if (nargin < 3)
         isExact = false;
     end
@@ -117,11 +122,21 @@ function lim = GetLimits(obj, dim, isExact)
     end
     % Limits on the ticks
     isLog = strcmp(obj.P.([dim 'scale']), 'log');
+    if (dim == 'x') && ~isempty(histLim)
+        % A histogram has a margin of 5 %. The curves inside do not change it
+        isInside = (lim(1) >= histLim(1) - 1e-9 * diff(histLim)) && (lim(2) <= histLim(2) + 1e-9 * diff(histLim));
+        lim = [min(lim(1), histLim(1)), max(lim(2), histLim(2))];
+        isExact = isExact || isInside;
+    end
     if ~isExact && ~isLog && ~Is3D(obj)
         step = GetStep(lim, 5);
         lim = [floor(lim(1)/step + 1e-9), ceil(lim(2)/step - 1e-9)] * step;
     elseif isLog
         lim(1) = max(lim(1), realmin);
+        % From a power of 10 to another, if there are several
+        if (length(GetPowers(lim)) > 1)
+            lim = 10 .^ [floor(log10(lim(1)) + 1e-9), ceil(log10(lim(2)) - 1e-9)];
+        end
     end
 
     function AddObjects(handles)
@@ -141,6 +156,11 @@ function lim = GetLimits(obj, dim, isExact)
                     iDim = find('xyz' == dim);
                     if (iDim <= size(objChild.P.vertices, 2))
                         values = objChild.P.vertices(:, iDim);
+                    end
+                    if (dim == 'x') && isfield(objChild.P, 'binedges')
+                        edges   = objChild.P.binedges([1 end]);
+                        edges   = edges + [-.05 .05] * diff(edges);
+                        histLim = [min([histLim, edges]), max([histLim, edges])];
                     end
                 case 'image'
                     isExact = true;
@@ -243,14 +263,60 @@ end
 
 function ticks = GetTicks(obj, dim)
     lim = bst_web_getprop(obj, [dim 'lim']);
-    if strcmp(obj.P.([dim 'scale']), 'log')
-        ticks = 10 .^ (ceil(log10(max(lim(1), realmin)) - 1e-9) : floor(log10(lim(2)) + 1e-9));
-        return;
-    end
     pos = GetPixels(obj);
     nPixels = pos(3 + (dim ~= 'x'));
-    step = GetStep(lim, max(2, min(10, nPixels / (50 + 30 * (dim == 'x')))));
+    if IsPowers(obj, dim, lim)
+        % Powers of 10: all, or one of 2, 5, 10...
+        p = GetPowers(lim);
+        steps = [1 2 5] .* 10 .^ (0:2)';
+        step  = min(steps(steps >= max(1, (p(end) - p(1) + 1) / max(2, min(11, nPixels / 44)))));
+        ticks = 10 .^ (step * (ceil(p(1)/step) : floor(p(end)/step)));
+        return;
+    end
+    step = GetStep(lim, max(2, min(11, nPixels / (44 + 36 * (dim == 'x')))));
     ticks = (ceil(lim(1)/step - 1e-9) : floor(lim(2)/step + 1e-9)) * step;
+    % No "-0"
+    ticks(ticks == 0) = 0;
+end
+
+% Logarithmic scale, with more than a factor 10 between the limits
+function res = IsPowers(obj, dim, lim)
+    res = strcmp(obj.P.([dim 'scale']), 'log') && (lim(2) / max(lim(1), realmin) >= 10 - 1e-9);
+end
+
+function p = GetPowers(lim)
+    p = ceil(log10(max(lim(1), realmin)) - 1e-9) : floor(log10(lim(2)) + 1e-9);
+end
+
+% Exponent written one time beside the axes, as in MATLAB: 0 for the numbers between 0.01 and 10000
+function n = GetExponent(obj, dim)
+    n = 0;
+    if strcmp(obj.P.([dim 'ticklabelmode']), 'manual') || strcmp(obj.P.([dim 'scale']), 'log')
+        return;
+    end
+    lim = abs(bst_web_getprop(obj, [dim 'lim']));
+    v   = mean(lim);
+    if (v < 1) && any(lim == 0)
+        v = max(lim);
+    end
+    if (v > 0) && isfinite(v)
+        n = floor(log10(v) + 1e-9);
+        if (n > -3) && (n < 4)
+            n = 0;
+        end
+    end
+end
+
+function labels = GetTickLabels(obj, dim)
+    ticks = bst_web_getprop(obj, [dim 'tick']);
+    if IsPowers(obj, dim, bst_web_getprop(obj, [dim 'lim']))
+        format = '10^{%g}';
+        ticks  = log10(ticks);
+    else
+        format = '%g';
+        ticks  = ticks / 10 ^ GetExponent(obj, dim);
+    end
+    labels = arrayfun(@(v)sprintf(format, v), ticks(:), 'UniformOutput', 0);
 end
 
 % Space needed for the labels of the ticks

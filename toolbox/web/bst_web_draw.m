@@ -350,6 +350,9 @@ function s = GetCalc(obj)
         s.ytick      = num2cell(bst_web_getprop(obj, 'ytick'));
         s.xticklabel = bst_web_getprop(obj, 'xticklabel');
         s.yticklabel = bst_web_getprop(obj, 'yticklabel');
+        % Written one time beside the axes: x10^n
+        s.xexponent  = bst_web_axes('Exponent', obj, 'x');
+        s.yexponent  = bst_web_axes('Exponent', obj, 'y');
     end
 end
 

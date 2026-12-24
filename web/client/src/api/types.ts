@@ -97,6 +97,9 @@ export interface AxesInfo {
   isWheel?: boolean;
   xtick?: List<number>;
   ytick?: List<number>;
+  /** The labels are divided by 10^n */
+  xexponent?: number;
+  yexponent?: number;
   xticklabel?: List<string>;
   yticklabel?: List<string>;
 }

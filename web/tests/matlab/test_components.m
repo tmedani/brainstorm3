@@ -70,6 +70,35 @@ Check(isequal(get(h, 'Color'), [1 0 0]) && strcmp(get(h, 'LineStyle'), '--') && 
 h = quiver3(x, y, z, y, x, z, 'Color', [0 .5 0], 'Parent', hAxes);
 Check(isequal(get(h, 'Color'), [0 .5 0]), 'properties of the arrows');
 
+% ===== MARKS OF THE AXES: values measured in MATLAB R2024a =====
+hFig2 = figure('Visible', 'off', 'Position', [100 100 800 600]);
+hAxes = axes('Parent', hFig2);
+% Limits, exponent, first label, last label
+marks = {[0 1e-12], -12, '0', '1';  [-5e-7 5e-7], -7, '-5', '5';  [9e-6 1.02e-5], -6, '9', '10.2';  [0 .0006], -4, '0', '6';  [-.001 .001], -3, '-1', '1'; ...
+         [0 .01], 0, '0', '0.01';  [0 .5], 0, '0', '0.5';  [-1000 1000], 0, '-1000', '1000';  [0 12000], 0, '0', '12000';  [-10000 10000], 4, '-1', '1'; ...
+         [0 100000], 4, '0', '10';  [0 600000], 5, '0', '6';  [-1e6 1e6], 6, '-1', '1'};
+for i = 1:size(marks, 1)
+    set(hAxes, 'YLim', marks{i,1});
+    labels = get(hAxes, 'YTickLabel');
+    Check(isequal(bst_web_axes('Exponent', bst_web_handles(hAxes), 'y'), marks{i,2}) && strcmp(labels{1}, marks{i,3}) && strcmp(labels{end}, marks{i,4}), ['marks between ' mat2str(marks{i,1})]);
+end
+set(hAxes, 'YLim', [-1 1] * 3e-6);
+Check(~any(strcmp(get(hAxes, 'YTickLabel'), '-0')), 'zero without sign');
+marks = {[.5 3], '0.5', '3', 6;  [1 1000], '10^{0}', '10^{3}', 4;  [1e-30 1e-10], '10^{-30}', '10^{-10}', 11;  [20 300], '10^{2}', '10^{2}', 1;  [1 1e12], '10^{0}', '10^{12}', 7};
+for i = 1:size(marks, 1)
+    set(hAxes, 'YScale', 'log', 'YLim', marks{i,1});
+    labels = get(hAxes, 'YTickLabel');
+    Check((length(labels) == marks{i,4}) && strcmp(labels{1}, marks{i,2}) && strcmp(labels{end}, marks{i,3}), ['logarithmic marks between ' mat2str(marks{i,1})]);
+end
+set(hAxes, 'YScale', 'linear');
+% Limits of a histogram: 5 % on each side, also with a curve inside
+h = histogram(hAxes, [-3 -2 -2 1 5 9 9 10], 5, 'BinLimits', [-4 10]);
+Check(max(abs(get(hAxes, 'XLim') - [-4.7 10.7])) < 1e-6, 'limits of a histogram');
+hold(hAxes, 'on');
+plot(hAxes, [-4.7 10.7], [0 1]);
+Check(max(abs(get(hAxes, 'XLim') - [-4.7 10.7])) < 1e-6, 'limits of a histogram with a curve');
+delete(hFig2);
+
 % ===== PICTURES =====
 img = print(hFig, '-RGBImage', '-r300');
 Check(~isempty(img), 'picture');
@@ -97,10 +126,11 @@ t = FakeSocket();
 t.fcnDrawnow = @()bst_web('Write', struct('id', 2, 'bytes', 0), {});
 bst_web('Connection', t);
 cleanup = onCleanup(@()bst_web('Connection', []));
-data = 7 * ones(1, 2000, 'uint8');
-bst_web('Write', struct('id', 1, 'bytes', 4000), {data, data});
+% Large arrays: one call of write() for each of them
+data = 7 * ones(1, 2^20, 'uint8');
+bst_web('Write', struct('id', 1, 'bytes', 2^21), {data, data});
 iData = find(t.bytes == 7);
-Check((length(iData) == 4000) && all(diff(iData) == 1), 'the binary data is not cut');
+Check((length(iData) == 2^21) && all(diff(iData) == 1), 'the binary data is not cut');
 lines = regexp(char(t.bytes(t.bytes ~= 7)), char(10), 'split');
 Check(isequal(cellfun(@(c)jsondecode(c).id, lines(1:end-1)), [1 2 2]), 'the other messages are after it');
 Check(~bst_web('IsWriting'), 'end of the messages');

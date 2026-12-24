@@ -63,7 +63,7 @@ switch (obj.Type)
                 end
             case {'xticklabel', 'yticklabel', 'zticklabel'}
                 if strcmp(obj.P.([name 'mode']), 'auto')
-                    value = cellfun(@(c)sprintf('%g', c), num2cell(bst_web_getprop(obj, name(1:5))), 'UniformOutput', 0)';
+                    value = bst_web_axes('TickLabels', obj, name(1));
                     return;
                 end
             case 'currentpoint'
@@ -73,7 +73,6 @@ switch (obj.Type)
                 value = mod(obj.P.nextseriesindex - 1, size(obj.P.colororder, 1)) + 1;
                 return;
             case {'xaxis', 'yaxis', 'zaxis'}
-                % set(get(hAxes,'XAxis'), 'Exponent', 0): the browser never displays an exponent
                 value = obj.H;
                 return;
             case {'cameraposition', 'cameratarget', 'cameraupvector', 'cameraviewangle', 'view'}

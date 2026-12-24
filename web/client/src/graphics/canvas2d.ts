@@ -733,6 +733,22 @@ export function drawAxesBackground(ctx: Context, view: AxesView): void {
 
 const toTicks = (ticks: unknown): number[] => (Array.isArray(ticks) ? ticks.filter((v) => typeof v === 'number') : []);
 
+/** x10^n: above the vertical axis, at the end of the horizontal axis */
+function drawExponents(ctx: Context, { axes, theme, scale: { box }, figureHeight }: AxesView): void {
+  const { xexponent, yexponent, xtick, ytick } = axes.axes!;
+  const size = getFontSize(axes, figureHeight);
+  const draw = (n: number | undefined, name: string, place: (width: number, height: number) => [number, number]) => {
+    const color = axes.rgb(name);
+    if (!n || !color) return;
+    const block = layoutText(ctx, [`\\times10^{${n}}`], { size, isBold: false, isItalic: false }, true);
+    ctx.fillStyle = theme ? theme.text : getColor(color, null);
+    drawTextBlock(ctx, block, ...place(block.width, block.height), 'left');
+  };
+  const isRight = axes.str('yaxislocation') === 'right';
+  if (toTicks(ytick).length) draw(yexponent, 'ycolor', (width, height) => [Math.round(isRight ? box.x + box.width - width : box.x), Math.round(box.y - height - 2)]);
+  if (toTicks(xtick).length) draw(xexponent, 'xcolor', (width) => [Math.round(box.x + box.width - width), Math.round(box.y + box.height + 1.5 * size + 3)]);
+}
+
 /** Lines, ticks and labels around the axes. */
 export function drawAxesFrame(ctx: Context, view: AxesView): void {
   const { axes, theme, graphics } = view;
@@ -825,6 +841,7 @@ export function drawAxesFrame(ctx: Context, view: AxesView): void {
       ctx.stroke();
     }
   }
+  drawExponents(ctx, view);
   // Title and labels: centered on the sides of the axes, except if their position was set
   const drawLabel = (name: string, x: number, y: number, rotation: number, vertical: string) => {
     const label = getObject(name);
