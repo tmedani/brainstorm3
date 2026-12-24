@@ -1202,6 +1202,10 @@ for iFile = 1 : length(FilesA)
                     end
                     % If averaging over consecutive stft windows (TimeRes = 'windowed'), already divided by nWinFile.
                     nWin = nWin + 1;
+
+                otherwise
+                    bst_report('Error', OPTIONS.ProcessName, unique({FilesA{iFile}, FilesB{iFile}}), ['Unknown time-frequency method: "' OPTIONS.tfMeasure '".']);
+                    return;
             end % tfmeasure switch
 
         % ==== PTE ====
