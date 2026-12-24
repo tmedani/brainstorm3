@@ -101,8 +101,14 @@ function OutputFiles = Run(sProcess, sInputs) %#ok<DEFNU>
     % Get editable options (Edit... button)
     if isfield(sProcess.options, 'edit')
         tfOPTIONS = sProcess.options.edit.Value;
+        % Server mode: the panel with the options is not available
+        if isempty(tfOPTIONS) && (bst_get('GuiLevel') <= -1)
+            % No default values here: the results depend on the parameters selected in this panel (frequency bands, function for the scouts...)
+            bst_report('Error', sProcess, sInputs, ['The option "edit" must be defined in the script when Brainstorm is started in server mode.' 10 ...
+                'To get it: configure the process in the pipeline editor, and generate the script.']);
+            return;
         % If user did not edit values: get default values
-        if isempty(tfOPTIONS)
+        elseif isempty(tfOPTIONS)
             [bstPanelNew, panelName] = panel_timefreq_options('CreatePanel', sProcess, sInputs);
             jPanel = gui_show(bstPanelNew, 'JavaWindow', panelName, 0, 0, 0); 
             drawnow;
