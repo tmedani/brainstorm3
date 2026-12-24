@@ -189,11 +189,11 @@ switch FileFormat
         out_channel_megdraw(BstChannelFile, OutputChannelFile);
     case 'POLHEMUS-HS'
         out_channel_ascii(BstChannelFile, OutputChannelFile, {'name','X','Y','Z'}, 0, 1, 1, .01);
-    case 'ASCII_XYZ-HS'
+    case {'ASCII_XYZ-HS', 'ASCII_XYZ_WORLD-HS'}
         out_channel_ascii(BstChannelFile, OutputChannelFile, {'X','Y','Z'}, 0, 1, 0, .001, Transf);
-    case 'ASCII_NXYZ-HS'
+    case {'ASCII_NXYZ-HS', 'ASCII_NXYZ_WORLD-HS'}
         out_channel_ascii(BstChannelFile, OutputChannelFile, {'Name','X','Y','Z'}, 0, 1, 0, .001, Transf);
-    case 'ASCII_XYZN-HS'
+    case {'ASCII_XYZN-HS', 'ASCII_XYZN_WORLD-HS'}
         out_channel_ascii(BstChannelFile, OutputChannelFile, {'X','Y','Z','Name'}, 0, 1, 0, .001, Transf);
         
     % === EEG ONLY ===
