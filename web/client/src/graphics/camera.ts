@@ -73,8 +73,8 @@ const getDistance = (camera: Camera) => Math.hypot(...camera.position.map((v, i)
 /** Free rotation, in degrees: same as camorbit(hAxes, dx, dy, 'camera') */
 export function rotateCamera(camera: Camera, dx: number, dy: number): Camera {
   const { right, up, toCamera, target } = getScreenAxes(camera);
-  const direction = normalize(turn(turn(toCamera, right, -dy), up, -dx));
-  const next = turn(turn(up, right, -dy), up, -dx);
+  const direction = normalize(turn(turn(toCamera, right, -dy), up, dx));
+  const next = turn(turn(up, right, -dy), up, dx);
   return { ...camera, position: add(target, direction, getDistance(camera)), up: normalize(add(next, direction, -dot(next, direction))) };
 }
 

@@ -14,6 +14,8 @@ export type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext
 /** Colors of the page, for the figures that have the default gray colors of MATLAB */
 export interface PlotTheme {
   background: string;
+  /** Cells of an image without any value */
+  empty: string;
   axis: string;
   text: string;
   grid: string;
@@ -698,7 +700,7 @@ function drawTextAt(ctx: Context, view: AxesView, object: GraphicObject, block: 
 }
 
 // ===== AXES =====
-const isShown = (axes: GraphicObject) => axes.isVisible && axes.str('axison') !== 'off';
+const isShown = (axes: GraphicObject) => axes.isVisible;
 
 /** Background and grid. */
 export function drawAxesBackground(ctx: Context, view: AxesView): void {
@@ -707,7 +709,7 @@ export function drawAxesBackground(ctx: Context, view: AxesView): void {
   const { box } = view.scale;
   const color = axes.rgb('color');
   if (color) {
-    ctx.fillStyle = theme && isGray(color) && color[0]! > 0.7 ? theme.background : css(color);
+    ctx.fillStyle = theme && isGray(color) && color[0]! > 0.7 ? (Math.abs(color[0]! - 0.9) < 0.02 ? theme.empty : theme.background) : css(color);
     ctx.fillRect(box.x, box.y, box.width, box.height);
   }
   const grid = axes.rgb('gridcolor') ?? [0.15, 0.15, 0.15];

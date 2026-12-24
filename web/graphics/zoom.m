@@ -51,7 +51,12 @@ if ischar(args{1})
         % 3D: center and position of the camera also
         elseif isfield(zoomInit, 'angle')
             if isempty(zoomInit.camera)
-                set(h, 'CameraTargetMode', 'auto', 'CameraPositionMode', 'auto', 'CameraUpVectorMode', 'auto');
+                % View from the top (2D figures): the vertical direction does not change
+                sCamera = bst_web_axes('Camera', bst_web_handles(h));
+                set(h, 'CameraTargetMode', 'auto', 'CameraPositionMode', 'auto');
+                if (sCamera.direction(3) < .9999)
+                    set(h, 'CameraUpVectorMode', 'auto');
+                end
             else
                 set(h, 'CameraTarget', zoomInit.camera{1}, 'CameraPosition', zoomInit.camera{2}, 'CameraUpVector', zoomInit.camera{3});
             end
@@ -92,9 +97,28 @@ else
         motion = 'both';
     end
     if ~strcmp(motion, 'vertical')
-        set(h, 'XLim', mean(xl) + [-.5 .5] * diff(xl) / factor);
+        set(h, 'XLim', Zoom(h, 'x', xl, factor));
     end
     if ~strcmp(motion, 'horizontal')
-        set(h, 'YLim', mean(yl) + [-.5 .5] * diff(yl) / factor);
+        set(h, 'YLim', Zoom(h, 'y', yl, factor));
+    end
+end
+end
+
+
+%% ===== NEW LIMITS =====
+% Zoom from the middle. Same as in MATLAB: when the zoom starts inside, the limits do not go beyond the first ones and the data
+function newLim = Zoom(h, dim, lim, factor)
+    newLim   = mean(lim) + [-.5 .5] * diff(lim) / factor;
+    zoomInit = getappdata(h, 'WebZoomInit');
+    if ~isfield(zoomInit, 'xlim')
+        return;
+    end
+    data    = bst_web_axes('DataLimits', bst_web_handles(h), dim);
+    limInit = zoomInit.([dim 'lim']);
+    bounds  = [min(limInit(1), data(1)), max(limInit(2), data(2))];
+    margin  = 1e-9 * diff(bounds);
+    if (lim(1) >= bounds(1) - margin) && (lim(2) <= bounds(2) + margin) && (lim(1) < data(2)) && (lim(2) > data(1))
+        newLim = [max(newLim(1), bounds(1)), min(newLim(2), bounds(2))];
     end
 end

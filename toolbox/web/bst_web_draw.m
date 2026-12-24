@@ -340,16 +340,17 @@ function s = GetCalc(obj)
     s.ylim = bst_web_getprop(obj, 'ylim');
     s.clim = double(bst_web_getprop(obj, 'clim'));
     s.is3D = bst_web_axes('Is3D', obj);
+    s.fontsize = bst_web_getprop(obj, 'fontsize');
     if s.is3D
         s.zlim   = bst_web_getprop(obj, 'zlim');
         sCamera  = bst_web_axes('Camera', obj);
         s.camera = struct('position', sCamera.position, 'target', sCamera.target, 'up', sCamera.upvector, 'half', sCamera.half, 'stretch', sCamera.stretch);
         [s.drag, s.isWheel] = GetDrag(obj);
-    elseif strcmp(obj.P.axison, 'on') && strcmp(obj.P.visible, 'on')
+    elseif strcmp(obj.P.visible, 'on')
         s.xtick      = num2cell(bst_web_getprop(obj, 'xtick'));
         s.ytick      = num2cell(bst_web_getprop(obj, 'ytick'));
-        s.xticklabel = bst_web_getprop(obj, 'xticklabel');
-        s.yticklabel = bst_web_getprop(obj, 'yticklabel');
+        s.xticklabel = bst_web_axes('TickLabelList', obj, 'x');
+        s.yticklabel = bst_web_axes('TickLabelList', obj, 'y');
         % Written one time beside the axes: x10^n
         s.xexponent  = bst_web_axes('Exponent', obj, 'x');
         s.yexponent  = bst_web_axes('Exponent', obj, 'y');
@@ -499,9 +500,17 @@ function Event(p) %#ok<DEFNU>
             end
         case 'resize'
             newSize = max(20, round([p.width, p.height]));
-            if ~isequal(newSize, objFig.P.position(3:4))
+            % Also the first time, when the size is the expected one: same as MATLAB when a figure is displayed
+            if ~isequal(newSize, objFig.P.position(3:4)) || ~isequal(newSize, objFig.LastSize)
+                objFig.LastSize = newSize;
                 objFig.P.position(3:4) = newSize;
                 objFig.Changed = union(objFig.Changed, {'position'});
+                % Tabs: the height of the titles is constant
+                for h = allchild(hFig)'
+                    if isappdata(h, 'WebTabs')
+                        bst_web_tabs(h);
+                    end
+                end
                 Call(hFig, 'sizechangedfcn', struct('EventName', 'SizeChanged', 'Source', hFig));
                 Call(hFig, 'resizefcn', struct('EventName', 'SizeChanged', 'Source', hFig));
                 if ~objFig.IsDirty && ~objFig.IsDeleting

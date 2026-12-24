@@ -30,7 +30,12 @@ end
 if isempty(hAxes)
     hAxes = gca();
 end
-newplot(hAxes);
-x = double(args{1}(:)');
-y = double(args{2}(:)');
-h = patch([x(1), x, x(end)], [0, y, 0], [0 .447 .741], 'Parent', hAxes, args{3:end});
+bst_web_newplot(hAxes, '2D');
+if (length(args) > 1) && isnumeric(args{2})
+    x = double(args{1}(:)');
+    args(1) = [];
+else
+    x = 1:numel(args{1});
+end
+y = double(args{1}(:)');
+h = patch([x(1), x, x(end)], [0, y, 0], [0 .447 .741], 'Parent', hAxes, args{2:end});

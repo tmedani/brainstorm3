@@ -29,7 +29,7 @@ const CURSORS: Record<string, string> = {
 function readTheme(): PlotTheme {
   const style = getComputedStyle(document.documentElement);
   const get = (name: string) => style.getPropertyValue(`--plot-${name}`).trim();
-  return { background: get('background'), axis: get('axis'), text: get('text'), grid: get('grid'), line: get('line') };
+  return { background: get('background'), empty: get('empty'), axis: get('axis'), text: get('text'), grid: get('grid'), line: get('line') };
 }
 
 const repaints = new Set<() => void>();
@@ -193,8 +193,8 @@ function FigureContent({ figure, version, isHidden }: { figure: GraphicObject; v
     const r = canvas.current!.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
-  /** The first pixel of MATLAB is 1, from the bottom */
-  const toMatlab = ({ x, y }: { x: number; y: number }) => ({ x: x + 1, y: getFigureSize(graphics.get(h) ?? figure).height - y + 1 });
+  /** The first pixel of MATLAB is 1, from the left and from the bottom */
+  const toMatlab = ({ x, y }: { x: number; y: number }) => ({ x: x + 1, y: getFigureSize(graphics.get(h) ?? figure).height - y });
   const getCamera = (axes: GraphicObject): Camera => painter.cameras.get(axes.h) ?? axes.axes!.camera!;
   const sendCamera = (axes: GraphicObject) => {
     const camera = painter.cameras.get(axes.h);

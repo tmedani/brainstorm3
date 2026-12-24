@@ -5,7 +5,10 @@
 
 // Actions of the mouse on all the types of figures, with the real MATLAB: see web/README.md
 // The expected results were measured in the desktop version, with the same actions made by the robot of Java.
+// mouse_desktop.json: values after each action (direction of the view, angle, limits, time).
+// Not the vertical limits of the columns: here the mouse is on a signal, not at the point of the measurements.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { after, afterEach, before, test } from 'node:test';
 import { openCommand } from './command.js';
 import { openPage } from './open_page.js';
@@ -36,6 +39,8 @@ const FIGURES = {
   noisecov: ['', '', '', '', '', '', 'x y', 'x y', 'x y', '~x y', ''],
 };
 
+const DESKTOP = JSON.parse(readFileSync(new URL('mouse_desktop.json', import.meta.url), 'utf8'));
+
 let session;
 let page;
 let matlab;
@@ -64,6 +69,26 @@ function getChanges(a, b) {
   return [...new Set(changes.filter(Boolean))].sort();
 }
 
+/** Values that are not the ones of the desktop version: a movement in the wrong direction, for example */
+function getErrors(expected, state) {
+  const errors = [];
+  const check = (name, a, b, scale) => a.some((v, i) => !(Math.abs(v - b[i]) <= 0.02 * scale)) && errors.push(`${name} [${b.map((v) => Number(v).toPrecision(3))}], desktop [${a}]`);
+  const axes = state.axes.find((a) => a.tag === 'Axes3D');
+  if (expected.view) {
+    const delta = axes.position.map((v, i) => v - axes.target[i]);
+    check('view', expected.view, [...delta.map((v) => v / Math.hypot(...delta)), ...axes.up], 1);
+  }
+  if (expected.angle) check('angle', expected.angle, [axes.angle], expected.angle[0]);
+  if (expected.time) check('time', expected.time, [state.time], 0.25);
+  const others = state.axes.filter((a) => !/Axes3D|olor|vents/.test(a.tag));
+  (expected.limits ?? []).forEach((limits, i) => {
+    const values = [...others[i].xlim, ...others[i].ylim];
+    check('x', limits.slice(0, 2), values.slice(0, 2), limits[1] - limits[0]);
+    check('y', limits.slice(2), values.slice(2), limits[3] - limits[2]);
+  });
+  return errors;
+}
+
 for (const [name, expected] of Object.entries(FIGURES)) {
   test(`figure ${name}`, { timeout: 90000 }, async () => {
     const { mouse, keyboard } = page;
@@ -71,7 +96,7 @@ for (const [name, expected] of Object.entries(FIGURES)) {
     const box = await page.locator('.figure').last().locator('.figure-content').boundingBox();
     let [x, y] = name === 'mriviewer' ? [0.27, 0.3] : [0.45, 0.4];
     if (name === 'column') [x, y] = JSON.parse(/POINT (\[.*\])/.exec(await matlab("test_figure('point', 20)"))[1]);
-    [x, y] = [box.x + x * box.width, box.y + y * box.height];
+    [x, y] = [Math.round(box.x + x * box.width), Math.round(box.y + y * box.height)];
     const withKey = async (key, fcn) => {
       if (key) await keyboard.down(key);
       await fcn();
@@ -80,7 +105,10 @@ for (const [name, expected] of Object.entries(FIGURES)) {
     const drag = (button, dx, dy, key) => withKey(key, async () => {
       await mouse.move(x, y);
       await mouse.down({ button });
-      await mouse.move(x + dx, y + dy, { steps: 6 });
+      for (let n = 1; n <= 6; n++) {
+        await mouse.move(x + Math.round((dx * n) / 6), y + Math.round((dy * n) / 6));
+        await session.wait(20);
+      }
       await mouse.up({ button });
     });
     const wheel = (delta, key) => withKey(key, async () => {
@@ -122,6 +150,7 @@ for (const [name, expected] of Object.entries(FIGURES)) {
       const wanted = expected[i].replace('~', '').split(' ').filter(Boolean).sort();
       const isOk = isMore ? wanted.every((v) => changes.includes(v)) : changes.join() === wanted.join();
       if (!isOk) wrong.push(`${action}: ${changes.join(' ') || 'nothing'}, expected ${expected[i] || 'nothing'}`);
+      wrong.push(...getErrors(DESKTOP[name][action], next).map((text) => `${action}: ${text}`));
     }
     assert.deepEqual(wrong, []);
   });

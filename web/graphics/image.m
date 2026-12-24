@@ -34,6 +34,21 @@ if (nData == 1)
 elseif (nData == 3)
     props = {'XData', args{1}, 'YData', args{2}, 'CData', args{3}};
 end
+% image(C): new plot, the previous content is deleted. image('CData', C): the image is added
+isNew = false;
+if (nData > 0)
+    iParent = find(cellfun(@(c)ischar(c) && strcmpi(c, 'parent'), args(nData+1:end)), 1);
+    if ~isempty(iParent)
+        hParent = args{nData + iParent + 1};
+        args(nData + iParent + (0:1)) = [];
+    elseif isempty(hParent)
+        hParent = gca();
+    end
+    if strcmp(get(hParent, 'Type'), 'axes')
+        isNew = strcmpi(get(hParent, 'NextPlot'), 'replace');
+        bst_web_newplot(hParent, 'image');
+    end
+end
 h = bst_web_create('image', [props, args(nData+1:end)], hParent);
 obj = bst_web_handles(h);
 % Default position: one unit per pixel
@@ -47,4 +62,7 @@ end
 hAxes = ancestor(h, 'axes');
 if (nData > 0) && ~isempty(hAxes) && ~strcmp(get(hAxes, 'NextPlot'), 'add')
     set(hAxes, 'YDir', 'reverse');
+end
+if isNew
+    set(hAxes, 'XLim', bst_web_axes('DataLimits', bst_web_handles(hAxes), 'x'), 'YLim', bst_web_axes('DataLimits', bst_web_handles(hAxes), 'y'));
 end

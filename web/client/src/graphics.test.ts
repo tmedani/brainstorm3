@@ -5,15 +5,17 @@
 
 import { describe, expect, test, vi } from 'vitest';
 import type { MatlabArray } from './api/decode';
-import type { Camera, DrawMessage } from './api/types';
+import type { AxesInfo, Camera, DrawMessage } from './api/types';
 import { getProjection, panCamera, project, rollCamera, rotateCamera, zoomCamera } from './graphics/camera';
 import { getColorIndex, toRgba } from './graphics/colors';
-import { getPatchAlpha, scanTriangle } from './graphics/canvas2d';
+import { drawAxesBackground, getAxesView, getPatchAlpha, scanTriangle, type Context } from './graphics/canvas2d';
 import { getMesh } from './graphics/geometry';
 import { ClickCounter, getMatlabKey } from './graphics/keys';
 import { getBox, getScale } from './graphics/layout';
+import { drawSample } from './graphics/legend';
 import { Graphics } from './graphics/objects';
 import { isBlended } from './graphics/painter';
+import { findObject } from './graphics/pick';
 import { sortTriangles } from './graphics/scene3d';
 import { getTextBox, parseTex, toLines, type TextBlock } from './graphics/text';
 
@@ -99,6 +101,22 @@ describe('objects of the figures', () => {
     expect(graphics.apply({ ...empty, number: 2, deleted: 1 })).toBeNull();
     expect(graphics.get(3)).toBeDefined();
   });
+  test('the title and the labels follow the size of the texts of the axes', () => {
+    const graphics = make();
+    const info: AxesInfo = { h: 2, xlim: [0, 1], ylim: [0, 1], clim: [0, 1], is3D: false };
+    graphics.apply({ ...empty, number: 2, axes: { ...info, fontsize: 8 }, objects: [
+      { h: 2, type: 'axes', parent: 1, set: { title: 5, xlabel: 6 } },
+      { h: 5, type: 'text', parent: 2, set: {} },
+      { h: 6, type: 'text', parent: 2, set: { fontsize: 9, fontsizemode: 'manual' } },
+    ] });
+    const getSizes = () => [2, 5, 6, 4].map((h) => graphics.get(h)!.num('fontsize'));
+    expect(round(getSizes().slice(0, 3))).toEqual([8, 8.8, 9]);
+    graphics.apply({ ...empty, number: 3, axes: { ...info, fontsize: 10 } });
+    expect(round(getSizes().slice(0, 3))).toEqual([10, 11, 9]);
+    // Label created later
+    graphics.apply({ ...empty, number: 4, objects: [{ h: 2, type: 'axes', parent: 1, set: { ylabel: 7 } }, { h: 7, type: 'text', parent: 2, set: {} }] });
+    expect(graphics.get(7)!.num('fontsize')).toBe(11);
+  });
   test('the content of a closed figure is deleted', () => {
     const graphics = make();
     graphics.apply({ ...empty, number: 2, deleted: [1] });
@@ -114,6 +132,78 @@ describe('objects of the figures', () => {
     graphics.apply({ ...empty, number: 3, objects: { h: 2, type: 'axes', parent: 1, set: { ydir: 'reverse', xscale: 'log' } }, axes: { h: 2, xlim: [1, 100], ylim: [0, 1], clim: [0, 1], is3D: false } });
     const other = getScale(graphics, graphics.get(2)!);
     expect(round([other.x(10), other.y(0), other.y(1)])).toEqual([200, 0, 300]);
+  });
+});
+
+describe('drawing', () => {
+  /** Remembers the calls and the colors */
+  const record = () => {
+    const calls: string[] = [];
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get: (target, name: string) => target[name] ?? ((...args: unknown[]) => { calls.push(`${name}(${args.join(' ')})`); }),
+      set: (target, name: string, value) => { target[name] = value; calls.push(`${name}=${value}`); return true; },
+    });
+    return { calls, ctx: ctx as unknown as Context };
+  };
+  const make = (set: Record<string, unknown>, color = [1, 1, 1]) => {
+    const graphics = new Graphics();
+    graphics.apply({ ...empty, objects: [
+      { h: 1, type: 'figure', parent: 0, set: { position: [1, 1, 400, 300] } },
+      { h: 2, type: 'axes', parent: 1, set: { units: 'normalized', position: [0, 0, 1, 1], color } },
+      { h: 3, type: 'line', parent: 2, set },
+    ], axes: { h: 2, xlim: [0, 1], ylim: [0, 1], clim: [0, 1], is3D: false } });
+    return graphics;
+  };
+  test('legend: a marker without line, a line without marker, both', () => {
+    const draw = (set: Record<string, unknown>) => {
+      const { calls, ctx } = record();
+      drawSample(ctx, make(set).get(3)!, 0, 5, 22);
+      return calls.join(' ');
+    };
+    const marker = draw({ linestyle: 'none', marker: '^', markerfacecolor: [1, 0, 0] });
+    expect(marker).not.toContain('moveTo(0 5)');
+    expect(marker).toContain('closePath()');
+    expect(marker).toContain('fill()');
+    expect(draw({})).toContain('moveTo(0 5) lineTo(22 5) stroke()');
+    expect(draw({})).not.toContain('closePath()');
+    expect(draw({ marker: 's' })).toMatch(/moveTo\(0 5\).*rect\(/);
+  });
+  test('the gray of the empty cells of an image is not the one of the page', () => {
+    const theme = { background: 'page', empty: 'empty', axis: 'axis', text: 'text', grid: 'grid', line: 'line' };
+    const draw = (color: number[]) => {
+      const { calls, ctx } = record();
+      const graphics = make({}, color);
+      drawAxesBackground(ctx, getAxesView(graphics, graphics.get(2)!, 300, theme));
+      return calls[0];
+    };
+    expect(draw([1, 1, 1])).toBe('fillStyle=page');
+    expect(draw([0.8, 0.8, 0.8])).toBe('fillStyle=page');
+    expect(draw([0.9, 0.9, 0.9])).toBe('fillStyle=empty');
+  });
+});
+
+describe('object under the mouse', () => {
+  // Measured in MATLAB with real clicks above and below the object: a line can be clicked when it crosses a square of
+  // 7 x 7 pixels around the mouse, the radius of the marker is added. Figure of 400 x 300 pixels
+  const row = (...values: number[]): MatlabArray => ({ rows: 1, columns: values.length, pages: 1, values: new Float64Array(values) });
+  const reach = (set: Record<string, unknown>, is3D: boolean) => {
+    const graphics = new Graphics();
+    graphics.apply({ ...empty, objects: [
+      { h: 1, type: 'figure', parent: 0, set: { position: [1, 1, 400, 300] } },
+      { h: 2, type: 'axes', parent: 1, set: { units: 'normalized', position: [0, 0, 1, 1] } },
+      { h: 3, type: 'line', parent: 2, set },
+    ], axes: { h: 2, xlim: [0, 400], ylim: [0, 300], clim: [0, 1], is3D: false } });
+    const view = getAxesView(graphics, graphics.get(2)!, 300, null);
+    // Same view, with a camera above the figure
+    const camera: Camera | null = is3D ? { position: [200, 150, 1000], target: [200, 150, 0], up: [0, 1, 0], half: 150 } : null;
+    return Array.from({ length: 20 }, (_, d) => d).filter((d) => findObject({} as Context, view, camera, 200, 150 + d).h === 3).pop();
+  };
+  test.each([false, true])('distance to a line and to a marker (3D: %s)', (is3D) => {
+    expect(reach({ xdata: row(0, 400), ydata: row(150, 150) }, is3D)).toBe(3);
+    expect(reach({ xdata: row(0, 400), ydata: row(150, 150), linewidth: 5 }, is3D)).toBe(3);
+    expect(reach({ xdata: row(50, 350), ydata: row(50, 250) }, is3D)).toBe(5);
+    const marker = (size: number) => reach({ xdata: row(200), ydata: row(150), linestyle: 'none', marker: 'o', markersize: size }, is3D);
+    expect([2, 4, 8].map(marker)).toEqual([4, 5, 8]);
   });
 });
 
@@ -146,8 +236,14 @@ describe('camera', () => {
   test('movements', () => {
     // The mouse goes to the right: the content turns to the right
     const turned = rotateCamera(camera, -90, 0);
-    expect(see(turned, 0, 0, 1)[0]).not.toBe(200);
-    expect(round(turned.position).map(Math.abs)).toEqual([10, 0, 0]);
+    expect(see(turned, 0, 0, 1)[0]).toBe(300);
+    expect(round(turned.position)).toEqual([-10, 0, 0]);
+    // Values of camorbit(hAxes, dx, dy, 'camera') in MATLAB R2024a
+    for (const [dx, dy, position, up] of [[18, 7, [3.067, 1.219, 9.44], [-0.0377, 0.9925, -0.1159]], [-18, -7, [-3.067, -1.219, 9.44], [-0.0377, 0.9925, 0.1159]]] as const) {
+      const next = rotateCamera(camera, dx, dy);
+      next.position.forEach((v, i) => expect(v).toBeCloseTo(position[i]!, 2));
+      next.up.forEach((v, i) => expect(v).toBeCloseTo(up[i]!, 3));
+    }
     expect(see(panCamera(camera, 30, -20, box), 0, 0, 0)).toEqual([230, 80, 0]);
     expect(see(zoomCamera(camera, 2), 0.5, 0, 0)).toEqual([300, 100, 0]);
     expect(Math.hypot(...rollCamera(camera, 30).up)).toBeCloseTo(1);

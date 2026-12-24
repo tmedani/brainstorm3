@@ -9,6 +9,7 @@ function varargout = bst_web_axes(action, obj, varargin)
 %         lim     = bst_web_axes('ColorLimits', obj)
 %         ticks   = bst_web_axes('Ticks', obj, 'x')
 %         labels  = bst_web_axes('TickLabels', obj, 'x')
+%         labels  = bst_web_axes('TickLabelList', obj, 'x')
 %         n       = bst_web_axes('Exponent', obj, 'x')     : The labels are divided by 10^n
 %         sCamera = bst_web_axes('Camera', obj)            : position, target, upvector, viewangle, view, direction, half
 %                   bst_web_axes('SetView', obj, value)    : [azimuth, elevation] or [x y z]
@@ -49,6 +50,7 @@ switch (action)
     case 'Camera',        varargout{1} = GetCamera(obj);
     case 'SetView',       SetView(obj, varargin{1});
     case 'TickLabels',    varargout{1} = GetTickLabels(obj, varargin{1});
+    case 'TickLabelList', varargout{1} = GetTickLabelList(obj, varargin{1});
     case 'Exponent',      varargout{1} = GetExponent(obj, varargin{1});
     case 'CurrentPoint',  varargout{1} = GetCurrentPoint(obj);
     case 'Project',       varargout{1} = Project(obj, varargin{1});
@@ -129,8 +131,7 @@ function lim = GetLimits(obj, dim, isExact)
         isExact = isExact || isInside;
     end
     if ~isExact && ~isLog && ~Is3D(obj)
-        step = GetStep(lim, 5);
-        lim = [floor(lim(1)/step + 1e-9), ceil(lim(2)/step - 1e-9)] * step;
+        lim = GetLooseLimits(lim, GetStep(lim, GetMaxSteps(obj, dim), true));
     elseif isLog
         lim(1) = max(lim(1), realmin);
         % From a power of 10 to another, if there are several
@@ -161,6 +162,10 @@ function lim = GetLimits(obj, dim, isExact)
                         edges   = objChild.P.binedges([1 end]);
                         edges   = edges + [-.05 .05] * diff(edges);
                         histLim = [min([histLim, edges]), max([histLim, edges])];
+                    elseif (dim == 'x') && isfield(objChild.P, 'barlimits')
+                        % Bars: exact limits
+                        histLim = [min([histLim, objChild.P.barlimits]), max([histLim, objChild.P.barlimits])];
+                        isExact = true;
                     end
                 case 'image'
                     isExact = true;
@@ -231,13 +236,15 @@ function lim = GetColorLimits(obj)
         for h = handles
             objChild = bst_web_handles(h);
             switch (objChild.Type)
-                case {'surface', 'image'}, values = objChild.P.cdata;
-                case 'patch',              values = objChild.P.facevertexcdata;
-                case 'hggroup',            AddObjects(objChild.Children); continue;
-                otherwise,                 continue;
+                case 'surface',  values = objChild.P.cdata;   isRgb = false;
+                case 'image',    values = objChild.P.cdata;   isRgb = (size(values, 3) == 3);
+                case 'patch',    values = objChild.P.facevertexcdata;   isRgb = (size(values, 2) == 3);
+                case 'hggroup',  AddObjects(objChild.Children); continue;
+                otherwise,       continue;
             end
-            % Not the RGB colors
-            if ~isempty(values) && strcmp(objChild.P.cdatamapping, 'scaled') && (size(values, 3) == 1) && ~(strcmp(objChild.Type, 'patch') && (size(values, 2) == 3))
+            % Same as in MATLAB: not the RGB colors, except the ones of the surfaces (MRI slices)
+            values = double(values(isfinite(values)));
+            if ~isempty(values) && ~isRgb
                 lim = [min(lim(1), min(values(:))), max(lim(2), max(values(:)))];
             end
         end
@@ -246,19 +253,52 @@ end
 
 
 %% ===== TICKS =====
-function step = GetStep(lim, n)
-    step = (lim(2) - lim(1)) / n;
-    scale = 10 ^ floor(log10(step));
-    norm = step / scale;
-    if (norm <= 1.0001)
-        step = scale;
-    elseif (norm <= 2.0001)
-        step = 2 * scale;
-    elseif (norm <= 5.0001)
-        step = 5 * scale;
-    else
-        step = 10 * scale;
+% Distance between the marks: the smallest of 1, 2, 5, 10, 20... for this number of steps between the first and the last marks.
+% Same choices as MATLAB R2024a in 93 % of 2040 measurements (limits, size of the axes and of the font).
+%    - isLoose : The limits may move to the next mark
+function step = GetStep(lim, nMax, isLoose)
+    range = lim(2) - lim(1);
+    scale = 10 ^ floor(log10(range / 12));
+    for step = [1 2 5 10 20 50 100] * scale
+        limStep = lim;
+        if (nargin >= 3) && isLoose
+            limStep = GetLooseLimits(lim, step);
+        end
+        n = floor(limStep(2) / step + 1e-9) - ceil(limStep(1) / step - 1e-9);
+        isFive = any(abs(step / scale - [5 50]) < 1e-6);
+        if (n > min(nMax, 10 + isFive) + 1e-6) || (isFive && (diff(limStep) / step > 11.9))
+            continue;
+        end
+        % 0, 0.5, 1, 1.5 is better than 0, 0.2, ..., 1.4 : there is a mark on both limits
+        isTwo = any(abs(step / scale - [2 20]) < 1e-6);
+        if isTwo && IsOnMarks(lim, 2.5 * step) && ~IsOnMarks(lim, step)
+            continue;
+        end
+        return;
     end
+end
+
+function res = IsOnMarks(lim, step)
+    res = all(abs(lim / step - round(lim / step)) < 1e-6);
+end
+
+% Each limit moves to the next mark, if it is not too far
+function lim = GetLooseLimits(lim, step)
+    loose = [floor(lim(1)/step + 1e-9), ceil(lim(2)/step - 1e-9)] * step;
+    isFar = abs(loose - lim) > .25 * (lim(2) - lim(1));
+    lim(~isFar) = loose(~isFar);
+end
+
+% Number of steps: depends on the size of the axes and of the font
+function n = GetMaxSteps(obj, dim)
+    pos  = GetPixels(obj);
+    font = GetFontPixels(obj) / (10 * 96/72);
+    if (dim == 'x')
+        n = (pos(3) / font - 10) / 49;
+    else
+        n = (pos(4) / font + 40) / 37;
+    end
+    n = max(n, 3);
 end
 
 function ticks = GetTicks(obj, dim)
@@ -273,7 +313,7 @@ function ticks = GetTicks(obj, dim)
         ticks = 10 .^ (step * (ceil(p(1)/step) : floor(p(end)/step)));
         return;
     end
-    step = GetStep(lim, max(2, min(11, nPixels / (44 + 36 * (dim == 'x')))));
+    step = GetStep(lim, GetMaxSteps(obj, dim));
     ticks = (ceil(lim(1)/step - 1e-9) : floor(lim(2)/step + 1e-9)) * step;
     % No "-0"
     ticks(ticks == 0) = 0;
@@ -319,6 +359,18 @@ function labels = GetTickLabels(obj, dim)
     labels = arrayfun(@(v)sprintf(format, v), ticks(:), 'UniformOutput', 0);
 end
 
+% One text for each mark. The texts of MATLAB can also be a matrix of characters, or 'a|b|c'
+function labels = GetTickLabelList(obj, dim)
+    labels = bst_web_getprop(obj, [dim 'ticklabel']);
+    if isempty(labels)
+        labels = {};
+    elseif ischar(labels) && (size(labels, 1) == 1) && any(labels == '|')
+        labels = strsplit(labels, '|')';
+    elseif ischar(labels)
+        labels = cellstr(labels);
+    end
+end
+
 % Space needed for the labels of the ticks
 function inset = GetTightInset(obj)
     pos = GetPixels(obj);
@@ -326,7 +378,7 @@ function inset = GetTightInset(obj)
     left   = 0;
     bottom = 0;
     if ~isempty(bst_web_getprop(obj, 'ytick'))
-        labels = bst_web_getprop(obj, 'yticklabel');
+        labels = GetTickLabelList(obj, 'y');
         left = .6 * em * max([0; cellfun(@length, labels(:))]) + 4;
     end
     if ~isempty(bst_web_getprop(obj, 'xtick')) && ~isempty(bst_web_getprop(obj, 'xticklabel'))
@@ -350,7 +402,7 @@ function inset = GetTightInset(obj)
 end
 
 function em = GetFontPixels(obj)
-    em = obj.P.fontsize;
+    em = bst_web_getprop(obj, 'fontsize');
     switch (obj.P.fontunits)
         case 'points'
             em = em * 96/72;
@@ -518,7 +570,8 @@ end
 % Two points: on the front side and on the back side of the axes
 function point = GetCurrentPoint(obj)
     objFig = bst_web_handles(ancestor(obj.H, 'figure'));
-    mouse  = objFig.P.currentpoint;
+    % Middle of the pixel, same as in MATLAB
+    mouse  = objFig.P.currentpoint + .5;
     box    = GetPlotBox(obj);
     if Is3D(obj)
         [right, up, sCamera] = GetScreenAxes(obj);
@@ -545,8 +598,18 @@ function extent = GetTextExtent(obj)
         str = {str};
     end
     size0 = [max([0; cellfun(@length, str(:))]) * .55 * em, length(str) * 1.25 * em];
-    pos = ConvertText(obj, 'pixels');
-    pos = pos(1:2);
+    if isequal(objAxes.P.xlabel, obj.H) && ~any(obj.P.position)
+        % Automatic position: under the axes
+        pos = GetPixels(objAxes);
+        pos = [pos(3) / 2, -4];
+        if ~isempty(bst_web_getprop(objAxes, 'xtick'))
+            pos(2) = pos(2) - 1.4 * GetFontPixels(objAxes);
+        end
+        obj.P.verticalalignment = 'top';
+    else
+        pos = ConvertText(obj, 'pixels');
+        pos = pos(1:2);
+    end
     switch (obj.P.horizontalalignment)
         case 'center',  pos(1) = pos(1) - size0(1) / 2;
         case 'right',   pos(1) = pos(1) - size0(1);

@@ -36,6 +36,7 @@ properties
     IsDirty   = false;
     IsSent    = false;      % The browser knows this object
     IsDeleting = false;
+    LastSize  = [];         % Figure: last size confirmed by the browser, for ResizeFcn
     Calc      = [];         % Axes: last limits, ticks and camera sent to the browser, see bst_web_draw.m
 end
 end

@@ -4,6 +4,8 @@
 // Authors: Takfarinas Medani, 2026
 
 import { toList } from '../api/decode';
+import { drawMarker, getDash, getLineWidth, type Context } from './canvas2d';
+import { css, getEdgeColor } from './colors';
 import { getBox, getFigureSize, getFontSize } from './layout';
 import type { GraphicObject, Graphics } from './objects';
 
@@ -46,4 +48,31 @@ export function getLegend(graphics: Graphics, figure: GraphicObject, legend: Gra
   else if (/^(east|west)/.test(where)) place.top = box.y + box.height / 3;
   else isOutside && !isSide ? (place.bottom = size.height - box.y + margin) : (place.top = box.y + margin);
   return place;
+}
+
+/** Line, marker or color in front of a name. (x, y): middle of the left side */
+export function drawSample(ctx: Context, plot: GraphicObject, x: number, y: number, width: number): void {
+  if (plot.type !== 'line') {
+    ctx.fillStyle = css(plot.rgb('facecolor') ?? [0.5, 0.5, 0.5]);
+    ctx.fillRect(x, y - 5, 14, 10);
+    return;
+  }
+  const rgb = plot.rgb('color') ?? [0, 0, 0];
+  const lineWidth = Math.min(4, getLineWidth(plot));
+  const style = plot.str('linestyle');
+  if (style !== 'none') {
+    ctx.strokeStyle = css(rgb);
+    ctx.lineWidth = lineWidth;
+    ctx.setLineDash(getDash(style, lineWidth));
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + width, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  const marker = plot.str('marker');
+  if (marker !== '' && marker !== 'none') {
+    const [edge, face] = [getEdgeColor(plot, 'markeredgecolor', rgb), getEdgeColor(plot, 'markerfacecolor', rgb)];
+    drawMarker(ctx, marker, x + width / 2, y, Math.min(10, (plot.num('markersize') * 96) / 72), edge && css(edge), face && css(face), lineWidth);
+  }
 }

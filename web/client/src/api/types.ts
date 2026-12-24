@@ -97,6 +97,8 @@ export interface AxesInfo {
   isWheel?: boolean;
   xtick?: List<number>;
   ytick?: List<number>;
+  /** Automatic size of the texts, in the units of the property fontunits */
+  fontsize?: number;
   /** The labels are divided by 10^n */
   xexponent?: number;
   yexponent?: number;

@@ -27,6 +27,17 @@ nData = find(cellfun(@(c)ischar(c) || isstruct(c), [args, {''}]), 1) - 1;
 if (nData == 1) || (nData == 2)
     names = {'zdata', 'cdata'};
 end
+% surf(Z): new plot, the previous content is deleted. surf('ZData', Z): the surface is added
+if (nData > 0)
+    [hAxes, args] = bst_web_axesarg(args);
+    iParent = find(cellfun(@(c)ischar(c) && strcmpi(c, 'parent'), args), 1);
+    if ~isempty(iParent)
+        hAxes = args{iParent + 1};
+        args(iParent + (0:1)) = [];
+    end
+    bst_web_newplot(hAxes, 'surf');
+    args = [{hAxes}, args];
+end
 h = bst_web_primitive('surface', args, names);
 obj = bst_web_handles(h);
 if isempty(obj.P.cdata)
@@ -34,8 +45,4 @@ if isempty(obj.P.cdata)
 end
 if isempty(obj.P.xdata)
     set(h, 'XData', 1:size(obj.P.zdata, 2), 'YData', 1:size(obj.P.zdata, 1));
-end
-hAxes = ancestor(h, 'axes');
-if ~strcmp(get(hAxes, 'NextPlot'), 'add') && ~any(strcmpi(varargin(cellfun(@ischar, varargin)), 'parent'))
-    set(hAxes, 'View', [-37.5 30]);
 end

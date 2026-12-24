@@ -1,4 +1,4 @@
-classdef bst_web_zoom < handle
+classdef bst_web_zoom < matlab.mixin.SetGet
 % BST_WEB_ZOOM: Object returned by zoom(hFig), see zoom.m
 
 % @=============================================================================

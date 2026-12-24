@@ -55,11 +55,23 @@ end
 if isempty(hAxes)
     hAxes = gca();
 end
-newplot(hAxes);
+bst_web_newplot(hAxes, '2D');
+step = 1;
 if (length(x) > 1)
-    width = width * min(diff(sort(x)));
+    step = min(diff(sort(x)));
 end
-half = width / 2;
-h = patch('Parent', hAxes, 'FaceColor', [0 .447 .741], 'EdgeColor', [0 0 0], ...
+half = width * step / 2;
+% Too many bars: no black lines around them, same as MATLAB
+edgeColor = [0 0 0];
+if (length(x) > 150)
+    edgeColor = 'none';
+end
+h = patch('Parent', hAxes, 'FaceColor', [0 .447 .741], 'EdgeColor', edgeColor, ...
     'Vertices', [reshape([x-half; x+half; x+half; x-half], [], 1), reshape([0*y; 0*y; y; y], [], 1)], ...
     'Faces', reshape(1:4*length(x), 4, [])', args{:});
+% Limits and marks of the axes, same as MATLAB
+obj = bst_web_handles(h);
+obj.P.barlimits = [min(x), max(x)] + [-1 1] * (half + .8 * step);
+if (length(x) <= 15) && all(x == round(x)) && all(diff(x) > 0) && strcmp(get(hAxes, 'NextPlot'), 'replace')
+    set(hAxes, 'XTick', x);
+end

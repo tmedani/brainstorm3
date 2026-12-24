@@ -39,7 +39,11 @@ end
 if isempty(hAxes)
     hAxes = gca();
 end
-newplot(hAxes);
+if is3D
+    bst_web_newplot(hAxes, '3D');
+else
+    bst_web_newplot(hAxes, '2D');
+end
 h = zeros(0, 1);
 nDim = 2 + is3D;
 while ~isempty(args) && isnumeric(args{1})

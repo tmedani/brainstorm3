@@ -11,8 +11,9 @@ import { getBox, getContainers } from './layout';
 import type { GraphicObject, Graphics } from './objects';
 import { getTextOffset } from './text';
 
-/** Distance to the lines and to the points, in pixels */
-const NEAR = 5;
+/** Same as in MATLAB: a line is under the mouse when it crosses a square of 7 x 7 pixels, the markers add their radius */
+const NEAR = 3;
+const getRadius = (object: GraphicObject) => NEAR + (object.str('marker') === 'none' ? 0 : (object.num('markersize') * 2) / 3);
 
 /** Axes under the mouse, the one in front of the others. */
 export function findAxes(graphics: Graphics, figure: GraphicObject, x: number, y: number): GraphicObject | undefined {
@@ -46,11 +47,21 @@ export function findObject(ctx: Context, view: AxesView, camera: Camera | null, 
   return getTarget(graphics, found, axes);
 }
 
-function getDistance(x: number, y: number, x0: number, y0: number, x1: number, y1: number): number {
-  const dx = x1 - x0;
-  const dy = y1 - y0;
-  const f = Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy || 1)));
-  return Math.hypot(x - x0 - f * dx, y - y0 - f * dy);
+/** Does the segment cross the square around the mouse? */
+function isCrossing(x: number, y: number, x0: number, y0: number, x1: number, y1: number): boolean {
+  let first = 0;
+  let last = 1;
+  for (const [start, delta] of [[x0 - x, x1 - x0], [y0 - y, y1 - y0]] as const) {
+    if (delta === 0) {
+      if (Math.abs(start) > NEAR) return false;
+      continue;
+    }
+    const a = (-NEAR - start) / delta;
+    const b = (NEAR - start) / delta;
+    first = Math.max(first, Math.min(a, b));
+    last = Math.min(last, Math.max(a, b));
+  }
+  return first <= last;
 }
 
 function isUnder(ctx: Context, view: AxesView, object: GraphicObject, x: number, y: number): boolean {
@@ -61,15 +72,16 @@ function isUnder(ctx: Context, view: AxesView, object: GraphicObject, x: number,
       const ys = object.array('ydata')?.values;
       if (!xs || !ys) return false;
       const isLine = object.str('linestyle') !== 'none';
-      const near = Math.max(NEAR, isLine ? 0 : object.num('markersize') * 0.7);
+      const isMarker = object.str('marker') !== 'none';
+      const near = getRadius(object);
       let px = NaN;
       let py = NaN;
       for (let i = 0; i < Math.min(xs.length, ys.length); i++) {
         const nx = scale.x(xs[i]!);
         const ny = scale.y(ys[i]!);
-        if (Math.hypot(nx - x, ny - y) <= near) return true;
+        if (isMarker && Math.hypot(nx - x, ny - y) <= near) return true;
         // Only the parts of the line that are close to the mouse
-        if (isLine && Math.max(px, nx) >= x - near && Math.min(px, nx) <= x + near && getDistance(x, y, px, py, nx, ny) <= near) return true;
+        if (isLine && Math.max(px, nx) >= x - NEAR && Math.min(px, nx) <= x + NEAR && isCrossing(x, y, px, py, nx, ny)) return true;
         px = nx;
         py = ny;
       }
@@ -81,7 +93,7 @@ function isUnder(ctx: Context, view: AxesView, object: GraphicObject, x: number,
       if (!vertices || !faces) return false;
       const isFilled = object.get('facecolor') !== 'none';
       const n = vertices.rows;
-      const near = object.str('marker') !== 'none' ? Math.max(NEAR, object.num('markersize') * 0.7) : 0;
+      const near = object.str('marker') !== 'none' ? getRadius(object) : 0;
       for (let f = 0; f < faces.rows; f++) {
         const points: [number, number][] = [];
         for (let k = 0; k < faces.columns; k++) {
@@ -89,7 +101,7 @@ function isUnder(ctx: Context, view: AxesView, object: GraphicObject, x: number,
           if (v > 0) points.push([scale.x(vertices.values[v - 1]!), scale.y(vertices.values[n + v - 1]!)]);
         }
         if (near > 0 && points.some((p) => Math.hypot(p[0] - x, p[1] - y) <= near)) return true;
-        if (isFilled ? isInside(points, x, y) : points.some((p, i) => getDistance(x, y, ...p, ...points[(i + 1) % points.length]!) <= NEAR)) return true;
+        if (isFilled ? isInside(points, x, y) : points.some((p, i) => isCrossing(x, y, ...p, ...points[(i + 1) % points.length]!))) return true;
       }
       return false;
     }
@@ -147,11 +159,13 @@ function find3D(view: AxesView, camera: Camera, x: number, y: number): GraphicOb
     if (!canPick(object)) continue;
     if (object.type === 'line') {
       const points = getLinePoints(object);
+      const isMarker = object.str('marker') !== 'none';
+      const near = getRadius(object);
       let last: [number, number, number] | null = null;
       for (let i = 0; i < points.length; i += 3) {
         const next = project(p, points[i]!, points[i + 1]!, points[i + 2]!);
-        if (Math.hypot(next[0] - x, next[1] - y) <= NEAR) keep(object, next[2] + margin);
-        else if (last && object.str('linestyle') !== 'none' && getDistance(x, y, last[0], last[1], next[0], next[1]) <= NEAR) keep(object, (last[2] + next[2]) / 2 + margin);
+        if (isMarker && Math.hypot(next[0] - x, next[1] - y) <= near) keep(object, next[2] + margin);
+        else if (last && object.str('linestyle') !== 'none' && isCrossing(x, y, last[0], last[1], next[0], next[1])) keep(object, (last[2] + next[2]) / 2 + margin);
         last = next;
       }
     } else if (object.type === 'patch' || object.type === 'surface') {
@@ -161,7 +175,7 @@ function find3D(view: AxesView, camera: Camera, x: number, y: number): GraphicOb
       const screen = new Float32Array(3 * n);
       for (let i = 0; i < n; i++) screen.set(project(p, mesh.positions[3 * i]!, mesh.positions[3 * i + 1]!, mesh.positions[3 * i + 2]!), 3 * i);
       if (object.str('marker') !== 'none') {
-        const near = Math.max(NEAR, object.num('markersize') * 0.7);
+        const near = getRadius(object);
         for (let i = 0; i < n; i++) if (Math.hypot(screen[3 * i]! - x, screen[3 * i + 1]! - y) <= near) keep(object, screen[3 * i + 2]! + margin);
       }
       if (object.get('facecolor') === 'none' || object.get('facealpha') === 0) continue;

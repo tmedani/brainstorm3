@@ -30,7 +30,7 @@ end
 if isempty(hAxes)
     hAxes = gca();
 end
-newplot(hAxes);
+bst_web_newplot(hAxes, '2D');
 data = double(args{1}(:)');
 args(1) = [];
 P = struct('data', data(isfinite(data)), 'numbins', [], 'binlimits', [], 'binwidth', [], 'binedges', [], 'values', [], 'normalization', 'count');

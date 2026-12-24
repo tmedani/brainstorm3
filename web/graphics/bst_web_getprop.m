@@ -88,17 +88,28 @@ switch (obj.Type)
                     objText.P.horizontalalignment = 'center';
                     objText.P.color = obj.P.xcolor;
                     if strcmp(name, 'title')
-                        objText.P.fontsize   = 1.1 * obj.P.fontsize;
                         objText.P.fontweight = 'bold';
                     else
-                        objText.P.fontsize = obj.P.fontsize;
+                        objText.P.visible = obj.P.visible;
                     end
                     objText.P.fontunits = obj.P.fontunits;
-                    objText.Changed = {'color', 'fontsize', 'fontunits', 'fontweight', 'horizontalalignment'};
+                    objText.Changed = {'color', 'fontunits', 'fontweight', 'horizontalalignment', 'visible'};
                     bst_web_setprop(obj, name, objText.H);
                 end
                 value = obj.P.(name);
                 return;
+            case 'fontsize'
+                % Automatic: smaller texts in the small axes, sizes measured in MATLAB R2024a
+                if strcmp(obj.P.fontsizemode, 'auto') && strcmp(obj.P.fontunits, 'points')
+                    pos   = bst_web_axes('Pixels', obj);
+                    ratio = [1/.775, 1/.815];
+                    if isappdata(obj.H, 'WebOuterRatio')
+                        ratio = getappdata(obj.H, 'WebOuterRatio');
+                    end
+                    outer = pos(3:4) .* ratio + 1e-6;
+                    value = 8 + .5 * min(sum(outer(1) >= [131 179 228 276] / .775), sum(outer(2) >= [105 144 182 221] / .815));
+                    return;
+                end
             case 'tightinset'
                 value = bst_web_axes('TightInset', obj);
                 return;
@@ -137,11 +148,24 @@ switch (obj.Type)
         if strcmp(name, 'extent')
             value = bst_web_axes('TextExtent', obj);
             return;
+        % Title and labels: 10 % larger than the texts of the axes
+        elseif strcmp(name, 'fontsize') && strcmp(obj.P.fontsizemode, 'auto') && ~isempty(obj.Parent)
+            objAxes = bst_web_handles(obj.Parent);
+            if ~isempty(objAxes) && strcmp(objAxes.Type, 'axes') && any(cellfun(@(c)isequal(objAxes.P.(c), obj.H), {'title', 'xlabel', 'ylabel', 'zlabel'}))
+                value = 1.1 * bst_web_getprop(objAxes, 'fontsize');
+                return;
+            end
         end
     case 'uicontrol'
         if strcmp(name, 'extent')
             nChar = max([1, cellfun(@length, cellstr(char(obj.P.string)))']);
             value = [0, 0, nChar * obj.P.fontsize * .75 + 4, obj.P.fontsize * 1.8];
+            return;
+        end
+    case 'line'
+        % The transparency is not returned
+        if strcmp(name, 'color') && (numel(obj.P.color) == 4)
+            value = obj.P.color(1:3);
             return;
         end
     case 'patch'

@@ -29,7 +29,7 @@ delta    = sCamera.position - sCamera.target;
 up       = sCamera.upvector / norm(sCamera.upvector);
 right    = cross(up, delta);
 right    = right / norm(right);
-dtheta   = -args{1} * pi / 180;
+dtheta   = args{1} * pi / 180;
 dphi     = -args{2} * pi / 180;
 if isCamera
     % Around the axes of the screen

@@ -30,6 +30,6 @@ end
 if isempty(hAxes)
     hAxes = gca();
 end
-newplot(hAxes);
+bst_web_newplot(hAxes, '2D');
 h = patch(args{1}, args{2}, args{3}, 'Parent', hAxes, args{4:end});
 end

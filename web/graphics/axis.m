@@ -50,7 +50,8 @@ for iAxes = 1:numel(h)
         end
         switch lower(varargin{i})
             case {'on', 'off'}
-                set(hAxes, 'AxisOn', lower(varargin{i}));
+                set(hAxes, 'Visible', lower(varargin{i}));
+                set(get(hAxes, 'Title'), 'Visible', 'on');
             case 'xy'
                 set(hAxes, 'YDir', 'normal');
             case 'ij'
@@ -65,6 +66,10 @@ for iAxes = 1:numel(h)
             case {'tight', 'image'}
                 % Exact limits of the data
                 for dim = 'xyz'
+                    % Nothing in the axes yet: the limits stay automatic
+                    if isempty(obj.Children)
+                        break;
+                    end
                     lim = bst_web_axes('DataLimits', obj, dim);
                     if (lim(2) > lim(1))
                         set(hAxes, [dim 'Lim'], lim);

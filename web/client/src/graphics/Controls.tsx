@@ -11,9 +11,8 @@ import { hasIcon, Icon } from '../text/Icon';
 import { Text } from '../text/Label';
 import { plainLines } from '../text/parse_label';
 import { css } from './colors';
-import { getDash, getLineWidth } from './canvas2d';
 import { getBox, getFigureSize, getFontSize, type Box } from './layout';
-import { getLegend } from './legend';
+import { drawSample, getLegend } from './legend';
 import type { GraphicObject } from './objects';
 import { isBlended } from './painter';
 
@@ -165,10 +164,12 @@ function Legend({ figure, legend }: { figure: GraphicObject; legend: GraphicObje
 function Sample({ plot }: { plot: GraphicObject | undefined }) {
   if (!plot) return null;
   if (plot.type !== 'line') return <span className="legend-box" style={{ background: css(plot.rgb('facecolor') ?? [0.5, 0.5, 0.5]) }} />;
-  const width = Math.min(4, getLineWidth(plot));
-  return (
-    <svg width="22" height="10" aria-hidden="true">
-      <line x1="0" x2="22" y1="5" y2="5" stroke={css(plot.rgb('color') ?? [0, 0, 0])} strokeWidth={width} strokeDasharray={getDash(plot.str('linestyle'), width).join(' ')} />
-    </svg>
-  );
+  const draw = (canvas: HTMLCanvasElement | null) => {
+    const ctx = canvas?.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(2, 0, 0, 2, 0, 0);
+    ctx.clearRect(0, 0, 22, 12);
+    drawSample(ctx, plot, 0, 6, 22);
+  };
+  return <canvas ref={draw} className="legend-line" width="44" height="24" aria-hidden="true" />;
 }

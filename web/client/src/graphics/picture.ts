@@ -4,17 +4,16 @@
 // Authors: Takfarinas Medani, 2026
 
 import type { PlotTheme } from './canvas2d';
-import { getDash, getLineWidth } from './canvas2d';
 import { css } from './colors';
 import { getBox, getFigureSize, getFontSize } from './layout';
-import { getLegend } from './legend';
+import { drawSample, getLegend } from './legend';
 import type { GraphicObject, Graphics } from './objects';
 import { isThemed, Painter } from './painter';
 import { isWebGL } from './scene3d';
 import { drawTextBlock, layoutText, toLines } from './text';
 
 /** Same as the light theme of the page: the pictures are for the reports and the articles. */
-const LIGHT: PlotTheme = { background: '#ffffff', axis: '#808896', text: '#374151', grid: '#e9ecf0', line: '#1f2937' };
+const LIGHT: PlotTheme = { background: '#ffffff', empty: '#e6e6e6', axis: '#808896', text: '#374151', grid: '#e9ecf0', line: '#1f2937' };
 
 /** The browser needs some seconds when the graphics card stops, see scene3d.ts */
 const MAX_WAIT = 8000;
@@ -109,18 +108,7 @@ function drawLegend(ctx: CanvasRenderingContext2D, graphics: Graphics, figure: G
   place.items.forEach(({ plot }, i) => {
     const middle = y + (place.isRow ? rowHeight : heights[i]!) / 2;
     ctx.globalAlpha = plot && !plot.isVisible ? 0.4 : 1;
-    if (plot?.type === 'line') {
-      ctx.strokeStyle = css(plot.rgb('color') ?? [0, 0, 0]);
-      ctx.lineWidth = Math.min(4, getLineWidth(plot));
-      ctx.setLineDash(getDash(plot.str('linestyle'), ctx.lineWidth));
-      ctx.beginPath();
-      ctx.moveTo(x, middle);
-      ctx.lineTo(x + sample - 6, middle);
-      ctx.stroke();
-    } else if (plot) {
-      ctx.fillStyle = css(plot.rgb('facecolor') ?? [0.5, 0.5, 0.5]);
-      ctx.fillRect(x, middle - 5, 14, 10);
-    }
+    if (plot) drawSample(ctx, plot, x, middle, sample - 6);
     ctx.fillStyle = LIGHT.text;
     drawTextBlock(ctx, blocks[i]!, x + sample, y, 'left');
     if (place.isRow) x += widths[i]! + gap;

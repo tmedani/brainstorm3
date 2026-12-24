@@ -22,7 +22,11 @@ function hAxes = subplot(varargin)
 % Authors: Takfarinas Medani, 2026
 
 args = varargin;
-if (length(args) >= 3)
+if strcmpi(args{1}, 'Position')
+    % subplot('Position', pos, ...)
+    hAxes = axes(args{:});
+    return;
+elseif (length(args) >= 3)
     [m, n, p] = deal(args{1:3});
     args = args(4:end);
 elseif isscalar(args{1}) && (args{1} > 1e5)
@@ -59,14 +63,13 @@ for h = allchild(hFig)'
 end
 row = floor((p - 1) / n);
 col = mod(p - 1, n);
-w = .775 / n;
-ht = .815 / m;
-gapX = .06 * (n > 1);
-gapY = .08 * (m > 1);
+% Same positions as MATLAB
+w  = .775 / (n - .24);
+ht = .815 / (m - .28);
 x1 = .13 + min(col) * w;
-x2 = .13 + (max(col) + 1) * w - gapX;
+x2 = .13 + (max(col) + .76) * w;
 y1 = .11 + (m - 1 - max(row)) * ht;
-y2 = .11 + (m - min(row)) * ht - gapY;
+y2 = .11 + (m - 1 - min(row) + .72) * ht;
 pos = [x1, y1, x2 - x1, y2 - y1];
 if ~isempty(hAxes)
     set(hAxes, 'Units', 'normalized', 'Position', pos, args{:});
@@ -75,3 +78,5 @@ else
     hAxes = axes('Parent', hFig, 'Position', pos, args{:});
 end
 setappdata(hAxes, 'WebSubplot', tag);
+% Size of the axes with the space around them, for the automatic size of the texts
+setappdata(hAxes, 'WebOuterRatio', [(max(col) - min(col) + 1) / n, (max(row) - min(row) + 1) / m] ./ pos(3:4));

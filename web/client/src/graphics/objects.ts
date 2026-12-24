@@ -22,7 +22,7 @@ const DEFAULTS: Record<string, Record<string, unknown>> = {
     position: [0.13, 0.11, 0.775, 0.815], units: 'normalized', color: [1, 1, 1], box: 'off', layer: 'bottom',
     xdir: 'normal', ydir: 'normal', xscale: 'linear', yscale: 'linear', xcolor: DARK, ycolor: DARK,
     xaxislocation: 'bottom', yaxislocation: 'left', xgrid: 'off', ygrid: 'off', xminorgrid: 'off', yminorgrid: 'off', gridcolor: DARK, gridalpha: 0.15,
-    ticklength: [0.01, 0.025], tickdir: 'in', linewidth: 0.5, ...TEXT, dataaspectratio: [1, 1, 1], dataaspectratiomode: 'auto', axison: 'on',
+    ticklength: [0.01, 0.025], tickdir: 'in', linewidth: 0.5, ...TEXT, dataaspectratio: [1, 1, 1], dataaspectratiomode: 'auto',
     ambientlightcolor: [1, 1, 1], ticklabelinterpreter: 'tex',
   },
   line: {
@@ -160,8 +160,24 @@ export class Graphics {
       object.version++;
       addFigure(object);
     }
+    // New limits or new label
+    const axes = new Set([...toList(message.axes).map((info) => info.h), ...list.map((change) => (change.type === 'axes' ? change.h : change.parent))]);
+    for (const h of axes) this.setFontSize(this.objects.get(h));
     if (message.current !== undefined) this.current = message.current;
     return changed;
+  }
+
+  /** Same as in MATLAB: the title and the labels are 10 % larger than the texts of the axes, until they have their own size */
+  private setFontSize(axes: GraphicObject | undefined): void {
+    const size = axes?.axes?.fontsize;
+    if (!axes || size === undefined) return;
+    axes.props['fontsize'] = size;
+    for (const name of ['title', 'xlabel', 'ylabel', 'zlabel']) {
+      const label = this.objects.get(axes.props[name] as number);
+      if (!label || label.str('fontsizemode') === 'manual' || label.props['fontsize'] === 1.1 * size) continue;
+      label.props['fontsize'] = 1.1 * size;
+      label.version++;
+    }
   }
 
   private update({ h, type, parent, set, panel }: ObjectChange): void {

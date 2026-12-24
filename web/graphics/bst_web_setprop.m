@@ -91,12 +91,22 @@ switch (name)
             end
         end
     case 'fontunits'
+        obj.P.fontsize = bst_web_getprop(obj, 'fontsize');
+        if isfield(obj.P, 'fontsizemode')
+            obj.P.fontsizemode = 'manual';
+            SetChanged(obj, 'fontsizemode');
+        end
         if strcmp(value, 'pixels') && strcmp(obj.P.fontunits, 'points')
             obj.P.fontsize = obj.P.fontsize * 96/72;
         elseif strcmp(value, 'points') && strcmp(obj.P.fontunits, 'pixels')
             obj.P.fontsize = obj.P.fontsize * 72/96;
         end
         SetChanged(obj, 'fontsize');
+    case 'fontsize'
+        if isfield(obj.P, 'fontsizemode')
+            obj.P.fontsizemode = 'manual';
+            SetChanged(obj, 'fontsizemode');
+        end
 end
 
 switch (obj.Type)
@@ -132,7 +142,7 @@ switch (obj.Type)
                     value = value(:)';
                 elseif ismember(name, {'xticklabel', 'yticklabel', 'zticklabel'})
                     value = GetLabels(value);
-                elseif strcmp(name(1:3), 'cam')
+                elseif strcmp(name(1:3), 'cam') || (ismember(name, {'xtick', 'ytick', 'ztick'}) && ~isempty(value))
                     value = double(value(:)');
                 end
                 obj.P.([name 'mode']) = 'manual';
@@ -142,6 +152,13 @@ switch (obj.Type)
                 if strcmp(value, 'manual') && strcmp(obj.P.(name), 'auto')
                     obj.P.(name(1:end-4)) = bst_web_getprop(obj, name(1:end-4));
                     SetChanged(obj, name(1:end-4));
+                end
+            case 'visible'
+                % The title and the labels are hidden with the axes
+                for label = {'title', 'xlabel', 'ylabel', 'zlabel'}
+                    if ~isempty(obj.P.(label{1})) && ishandle(obj.P.(label{1}))
+                        set(obj.P.(label{1}), 'Visible', value);
+                    end
                 end
             case 'view'
                 bst_web_axes('SetView', obj, value);
@@ -318,16 +335,17 @@ function value = GetText(value)
 end
 
 function value = GetLabels(value)
-    if isempty(value)
+    % Same as in MATLAB: a matrix of characters is not converted (Brainstorm computes the margins from these texts)
+    if iscell(value) && isempty(value)
         value = {};
+    elseif isempty(value)
+        value = '';
     elseif isnumeric(value)
-        value = cellfun(@(c)sprintf('%g', c), num2cell(value(:)), 'UniformOutput', 0);
-    elseif ischar(value) && (size(value, 1) == 1) && any(value == '|')
-        value = strsplit(value, '|')';
-    else
+        value = char(cellfun(@(c)sprintf('%g', c), num2cell(value(:)), 'UniformOutput', 0));
+    elseif ~ischar(value)
         value = cellstr(value);
+        value = value(:);
     end
-    value = value(:);
 end
 
 

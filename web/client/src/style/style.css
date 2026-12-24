@@ -30,6 +30,7 @@
   --plot-axis: #808896;
   --plot-text: #374151;
   --plot-grid: #e9ecf0;
+  --plot-empty: #e6e6e6;
   --plot-line: #1f2937;
   --plot-selected: #0d52cc;
   --plot-power: #17994a;
@@ -59,6 +60,7 @@ html[data-theme='dark'] {
   --plot-axis: #76818f;
   --plot-text: #c9d0d9;
   --plot-grid: #2e363f;
+  --plot-empty: #3a434d;
   --plot-line: #dfe4ea;
   --plot-selected: #6ea3ff;
   --plot-power: #4fc97b;
@@ -1227,6 +1229,12 @@ input[type='range']::-moz-range-thumb {
 
 .figure-legend .is-off {
   opacity: 0.4;
+}
+
+.legend-line {
+  width: 22px;
+  height: 12px;
+  flex: none;
 }
 
 .legend-box {

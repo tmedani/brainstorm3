@@ -21,8 +21,6 @@ function hPanel = uitab(hGroup, varargin)
 %
 % Authors: Takfarinas Medani, 2026
 
-HEIGHT = 26;
-WIDTH  = 130;
 title  = '';
 iTitle = find(cellfun(@(c)ischar(c) && strcmpi(c, 'Title'), varargin), 1);
 if ~isempty(iTitle)
@@ -31,12 +29,11 @@ if ~isempty(iTitle)
 end
 tabs = getappdata(hGroup, 'WebTabs');
 n    = size(tabs, 1);
-hPanel  = uipanel('Parent', hGroup, 'Units', 'normalized', 'Position', [0 0 1 .94], varargin{:});
-hButton = uicontrol('Parent', hGroup, 'Style', 'togglebutton', 'String', title, 'Units', 'pixels', 'Position', [5 + n*(WIDTH+4), 0, WIDTH, HEIGHT], 'Callback', @(h,ev)Select(hGroup, h));
-set(hButton, 'Units', 'normalized');
-pos = get(hButton, 'Position');
-set(hButton, 'Position', [pos(1), .945, pos(3), .05]);
-setappdata(hGroup, 'WebTabs', [tabs; hButton, hPanel]);
+hPanel  = uipanel('Parent', hGroup, 'BorderType', 'none', varargin{:});
+hButton = uicontrol('Parent', hGroup, 'Style', 'togglebutton', 'String', strtrim(title), 'Callback', @(h,ev)Select(hGroup, h));
+tabs = [tabs; hButton, hPanel];
+setappdata(hGroup, 'WebTabs', tabs);
+bst_web_tabs(hGroup);
 if (n == 0)
     Select(hGroup, hButton);
 else
