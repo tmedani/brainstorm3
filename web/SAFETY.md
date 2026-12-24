@@ -1,6 +1,6 @@
 # Safety of the Brainstorm web interface
 
-For users and developers without knowledge of computer safety. State: 2026-12-23.
+For users and developers without knowledge of computer safety. State: 2026-12-24.
 
 ## In short
 - Brainstorm runs on **your computer**. The web browser is only its window. Your data are not sent to a web site by this interface.
@@ -26,6 +26,8 @@ For users and developers without knowledge of computer safety. State: 2026-12-23
 | Another user of the same server connects | Linux: only the programs of the same user and of the administrator are accepted. This check does not work if the system hides its list of connections (`/proc`), and it is weaker in Linux inside Windows (WSL). In these cases, and on Windows and macOS, only the key protects | Attack test on Linux, IPv4 and IPv6 |
 | Another user sees the start link in the list of programs | The link works once, for 2 minutes. On Linux the user check refuses the others. **On Windows and macOS, another user who is faster than your browser could use it** (the page then says that the link was already used: quit and start again) | Attack test on Linux. Not tested on Windows and macOS |
 | The page asks for a file that is not part of the page | Refused, also for a link in the folder of the page that points to another place. Not protected: a program of your own account that replaces a file at the same moment | Attack test, 5 forms; automatic test for the links |
+| Another user reads the key in a file. While the page is open, two files of the folder `.brainstorm` contain it: `web_is_open.json` (used by the desktop version to open the page) and `web_messages.log` (messages, when you start with `brainstorm web`) | Linux and macOS: both files are created readable only by you. Windows: the rules of your user folder apply, and `web_messages.log` is not created. The key does not work anymore when Brainstorm is closed. Do not send these files in a bug report | Automatic test on Linux. Not tested on Windows and macOS |
+| The port is the same at each start (`web_port.json`): another program can use it before Brainstorm | Brainstorm then takes another port. The port is not a secret: only the key protects, and it is new at each start | Automatic test |
 | A very large message fills the memory before the login | Limit of 4 KB before the login | Attack test |
 | A wrong program pretends to be MATLAB | A second secret between MATLAB and the gateway | Automatic test |
 | A name or a report contains harmful web code | Names are shown as text. Reports are shown in a closed frame that cannot run code | Read in the code |
@@ -42,7 +44,7 @@ For users and developers without knowledge of computer safety. State: 2026-12-23
 | The disk is full, or the file cannot be written | When the problem is detected, a message is displayed and Brainstorm tries again after some minutes. When you quit, it checks the files and asks before it closes without saving. Some problems can still happen without a message | Automatic test with a file that cannot be written. **Not protected:** Brainstorm writes over the old file (as the desktop version). If the disk becomes full or the computer stops at this moment, this file can be damaged: use your copy |
 | You close the tab | Normally, Brainstorm stops about 10 minutes later: it finishes its computation, saves, and stops, if the disk can be written. You can open the page again before this moment. After it, start Brainstorm again. With the option `--keep`, it does not stop | Automatic test |
 | Two tabs open | Both show the same session. The changes normally appear in both when the command is finished. If both write in the same field, the last one that validates it wins | Automatic test |
-| The same database is open in two windows (desktop and web, or web and web) | The web version asks before the start, if the marker file `is_started.txt` shows another Brainstorm (this file is deleted by the first one that closes). Before it saves, it compares the date of the file. If another window saved the protocol, it asks: reload, replace, or later. "Reload" reads the files on the disk again: the files of both windows are there, but changes of names or of other information in the list can be lost. In the preferences, new protocols, montages, pipelines and searches of both windows are kept; if both changed the same one, only the version of the window that saves last stays | Automatic test with two web sessions. **Not protected:** two windows that save at the same moment, and the desktop version, which replaces the file without a question |
+| The same database is open in two windows (desktop and web, or web and web) | Each version displays a warning at its start if the other one is open: the web version reads the marker file `is_started.txt` (this file is deleted by the first one that closes), the desktop version finds the open page and gives a button to go to it. Before it saves, it compares the date of the file. If another window saved the protocol, it asks: reload, replace, or later. "Reload" reads the files on the disk again: the files of both windows are there, but changes of names or of other information in the list can be lost. In the preferences, new protocols, montages, pipelines and searches of both windows are kept; if both changed the same one, only the version of the window that saves last stays | Automatic test with two web sessions. **Not protected:** two windows that save at the same moment, and the desktop version, which replaces the file without a question |
 
 ## What is not protected
 - A program that already runs under your own account. It can read your files without Brainstorm.
@@ -64,7 +66,7 @@ Two windows on the same database: the web version reduces the danger, it does no
 
 ## For the developers
 - Do not change without a new review: `web/gateway/src/server.js` (key, address, limits), `peer.js` (user), `matlab.js` (secret, closing), `web/contract/commands.json` (allowed commands), `ComponentView.tsx` (`sandbox` of the reports: never add `allow-scripts`).
-- Never put the key in a command line, a log, a commit or an address before the `#`.
+- Never put the key in a command line, a commit or an address before the `#`. Two files contain it, see the table: they must stay readable only by the user.
 - Never listen on 0.0.0.0. Use of Brainstorm by several people through a server needs a new design: login, HTTPS, one process per user.
 - Before each release: gateway tests, attack test, `npm audit`, review by a second person.
 - Numeric fields use `str2num` of MATLAB, as on the desktop: they can run code. This is why the key is so important.

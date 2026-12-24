@@ -2,6 +2,36 @@
 
 "Tested" = a test was run. "Read" = checked only in the code. The commits are on the branch `web-gui`.
 
+## 2026-12-24: second round, everything compared with the desktop version
+### New
+| What | State |
+|---|---|
+| Messages of MATLAB: button in the page, and in the Command Window after `brainstorm web` | Tested (page, `test_open.m`) |
+| Warning in both directions when the database is already open. The desktop version gives a button to open the page | Tested with the real MATLAB (`test_open.m`) |
+| `brainstorm web` a second time opens the same page. Option `--new` for another session | Tested |
+| Window "Display and 3D graphics": quality, smooth edges, graphics card, test | Tested |
+| Files moved with the mouse in the explorer, and to Process1 and Process2 | Tested |
+| Same port at each start: the web browser remembers the colors, the 3D quality and the size of the panels | Tested (gateway) |
+| A page of an old session says why it does not work | Text tested. Not tested in a web browser |
+| [User guide](GUIDE.md) | - |
+
+### Corrections
+| What | State |
+|---|---|
+| Surface tab with many surfaces: some were hidden and could not be selected. All the panels, menus and windows were checked for the same problem | Tested in 3 browsers (`layout.test.js`) |
+| Figures: limits, marks, exponents, fonts, colors, frame, legend, bars, polar and tabs as in MATLAB | 54 types of figures compared with the desktop version, R2024a |
+| Mouse: direction of the rotation, zoom, click distance, selection rectangle, position | 21 types of figures with the values of the desktop version (`mouse.test.js`), 3 browsers |
+| Directed connectivity graphs, colors of the fibers, DICS figure, windows of SPM, export of movies | Tested |
+| Small page: the toolbar was larger than the page | Tested from 320 to 1000 pixels |
+
+### Results
+- 97 processes of the tutorials in both versions, R2024a: 94 give the same values, 2 differ by less than 0.1 mm (other formula in the server mode of the desktop version), 1 starts with random numbers (Infomax).
+
+### Differences with the desktop version, on purpose
+- Shift + drag in a 3D figure or a 2D map: follows the mouse exactly. The desktop version moves 0.3 mm for each pixel.
+- Double click in a 2D map: also moves it to the center.
+- A mark exactly at the end of an axis is displayed. MATLAB sometimes omits it.
+
 ## 2026-12-23: the real figures and panels in the browser
 ### New
 - MRI viewer, channel display, channel editor, time-frequency, connectivity, statistics, histogram: the real figure code of Brainstorm runs on virtual figures (`web/graphics`). The page draws them and sends the mouse and the keyboard.
@@ -104,21 +134,25 @@ Not corrected, on purpose: a lock for two programs on the same database, and saf
 | 2bfe69c7 | 12-22 21:48 | MATLAB side of the connection with the browser |
 | ad54c240 | 12-22 21:36 | run the database tree and its menus without Java |
 
-## Existing Brainstorm files that were changed (21)
+## Existing Brainstorm files that were changed (22)
 All the other code is in new files (`web`, `toolbox/web`).
 | File | Why | Effect on the desktop |
 |---|---|---|
 | brainstorm.m | New command `brainstorm web` | None for the other commands |
 | bst_error, bst_progress, java_dialog, java_getfile, view_text | In web mode, the message goes to the page | None: only in web mode |
 | db_save | In web mode: detects the changes of another Brainstorm | None: only in web mode |
-| bst_get, bst_startup | User folder and fonts without Java | None with Java |
+| bst_get | User folder and fonts without Java | None with Java |
+| bst_startup | User folder without Java. Message if the page is already open. The number of the program is added to `is_started.txt` | Message only if the page is open |
 | bst_colormaps, panel_protocols, tree_callbacks | Same instruction written in a form that works without Java | Same result expected |
-| bst_figures, bst_userstat, figure_3d, figure_connect, figure_timeseries, gui_figure_data, panel_ieeg, panel_surface, view_contactsheet | `get`/`set` instead of the dot (`hAxes.XTick`) | Same result expected |
+| bst_figures, bst_userstat, figure_3d, figure_connect, figure_timeseries, gui_figure_data, panel_ieeg, panel_surface, process_ft_sourceanalysis_dics, view_contactsheet | `get`/`set` instead of the dot (`hAxes.XTick`) | Same result expected |
 
 "Same result expected": read in the code by the MATLAB reviewer, not measured line by line on the desktop.
 
 ## Errors of Brainstorm itself, found and not changed
 They are corrected in a separate branch for the Brainstorm team, not in this one. Found later, not in the list below:
+- **Important**: `process_spiking_phase_locking.m:217`: wrong omnibus p-value, and the process stops with R2026b.
+- `bst_connectivity.m:960`: unknown time-frequency method in a script: an empty file is saved without any message.
+- `process_ssmooth.m:119`, `figure_connect.m:2635`: wrong variable names (code read).
 - `out_mri_bst.m:107`: errors of the saving are hidden. `panel_scout.m:2812`: scouts lost if the surface file is missing.
 - `out_data_snirf.m:92, 95, 103, 120`: wrong channel numbers when the NIRS channels are not first; names compared in a way that stops the export.
 - `out_channel_ascii.m:136`: labels of head points that are numbers are written as invisible characters.

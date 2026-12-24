@@ -226,7 +226,7 @@ To report a problem: what you did, the name of the web browser, the version of M
 
 **Can two persons work together?** No. The same session can be open in 4 pages, but it is for one person.
 
-**Is the desktop version changed?** No. It starts with `brainstorm`, as before. The new code is used only by `brainstorm web`. The only new thing: a message when the page is already open.
+**Is the desktop version changed?** Very little. It starts with `brainstorm`, as before. 22 of its files have small changes, and the list is in [CHANGES.md](CHANGES.md). The only difference that you can see: a message when the page is already open.
 
 **How do I remove it?** Delete the folders `web/client/node_modules` and `web/client/dist`, or go back to the branch `master`. Your database is not changed.
 

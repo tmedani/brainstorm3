@@ -3,6 +3,8 @@
 A second interface for Brainstorm, in a web browser. The computation functions, the database and the
 files are the same as in the desktop version. This version does not use Java.
 
+**For users: read the [user guide](GUIDE.md)**: start, settings, 3D graphics, messages of MATLAB, limits, problems, questions. This file is for developers.
+
     page (React, three.js)  <->  gateway (Node.js)  <->  MATLAB without Java and without windows
 
 - `client`: the page
@@ -44,7 +46,8 @@ when its source code changed, for example after `git pull`. To build it without 
 the same figures, time and selected channels.
 
 The same database can be open in two windows (desktop and browser), but do not work on the same protocol in both: each window has
-its own list of files. The browser version asks before it replaces the work of the other window, the desktop version does not.
+its own list of files. Both versions display a warning when the other one is already open; the desktop version also gives a button that opens
+the page. The browser version asks before it replaces the work of the other window, the desktop version does not.
 
 ## What is available
 
@@ -115,8 +118,14 @@ BST_TEST_HOME=/tmp/bst_test node --test web/tests/api/api.test.js
 | `tests/e2e/e2e.test.js` | The page: explorer, figures, links, two pages |
 | `tests/e2e/interface.test.js` | The page: buttons, icons, colors, shortcuts, help, surface options |
 | `tests/e2e/first_start.test.js` | The page: first start of a new user, database folder |
+| `tests/e2e/mouse.test.js` | The mouse on all the types of figures. `mouse_desktop.json`: values measured in the desktop version |
+| `tests/e2e/layout.test.js` | Panels, menus and windows with many elements or in a small page: nothing is hidden |
 | `tests/matlab/test_sync.m` | Changes of two Brainstorm in the same files |
 | `tests/matlab/test_components.m` | Lists, buttons, arrows, pictures of the web version |
+| `tests/matlab/test_figure.m` | Used by `mouse.test.js`: opens one type of figure, displays its limits, colors, camera and time |
+| `tests/matlab/test_processes.m` | Runs the processes of the tutorials, to compare the results with the desktop version |
+| `tests/matlab/test_open.m` | Brainstorm is already open: messages of the two versions |
+| `tests/matlab/test_window.m` | Used by `layout.test.js`: opens one window |
 | `tests/matlab/test_nojava.m`, `test_files.m` | Functions of `nojava`, compared with the Java version |
 
 - `BST_TEST_MATLAB`: MATLAB program (default: `matlab`)
