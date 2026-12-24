@@ -7,7 +7,8 @@ import { createContext, useContext, useEffect, useRef, useState, type CSSPropert
 import { call } from '../api/connection';
 import { toList } from '../api/decode';
 import type { MenuItem } from '../api/types';
-import { Menu, type Place } from '../menu/Menu';
+import { Menu } from '../menu/Menu';
+import type { Place } from '../menu/place';
 import { hasIcon, Icon } from '../text/Icon';
 import { Text } from '../text/Label';
 import { plainLines, plainText } from '../text/parse_label';

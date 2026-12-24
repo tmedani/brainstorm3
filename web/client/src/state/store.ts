@@ -7,7 +7,7 @@ import { create } from 'zustand';
 import type {
   ExplorerMode, MenuItem, Progress, Question, SessionInfo, SessionState,
 } from '../api/types';
-import type { Place } from '../menu/Menu';
+import type { Place } from '../menu/place';
 import { EMPTY_TREE, type Tree } from '../tree/model';
 
 export interface Notice {

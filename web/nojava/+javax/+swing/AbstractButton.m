@@ -41,6 +41,8 @@ methods
         if ~isempty(this.Group)
             % Same as in Java: the selected button of a group is unselected only when another one is selected
             if ~value && this.Selected && ~this.Group.IsClearing
+                % The page already displays it unselected
+                this.touch();
                 return;
             elseif value
                 this.Group.unselect(this);

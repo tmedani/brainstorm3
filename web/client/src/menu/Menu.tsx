@@ -15,13 +15,7 @@ import { Text } from '../text/Label';
 import { plainLines, plainText } from '../text/parse_label';
 import { textColor } from '../text/text_color';
 import { countActions, findNext, isActive, MAX_FOUND, searchItems } from './keyboard';
-
-export interface Place {
-  x: number;
-  y: number;
-  /** Submenu: other side of the parent, if there is no space on the right */
-  xOther?: number;
-}
+import { placeMenu, type Place } from './place';
 
 interface MenuProps {
   items: MenuItem[] | Promise<MenuItem[]>;
@@ -51,6 +45,7 @@ export function Menu({ items: source, place, onClose, onEnter, onLeft, onRight, 
   const ref = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const timer = useRef(0);
+  const isToLeft = useRef(false);
   const menuId = useId();
   const active = current >= 0 ? `${menuId}-${current}` : undefined;
 
@@ -66,10 +61,8 @@ export function Menu({ items: source, place, onClose, onEnter, onLeft, onRight, 
   // Keep the menu inside the page
   useLayoutEffect(() => {
     const element = ref.current!;
-    const { offsetWidth: width, offsetHeight: height } = element;
-    let { x, y } = place;
-    if (x + width > innerWidth - 4) x = place.xOther !== undefined ? Math.max(4, place.xOther - width) : Math.max(4, innerWidth - width - 4);
-    if (y + height > innerHeight - 4) y = Math.max(4, innerHeight - height - 4);
+    const { x, y, isLeft } = placeMenu(place, element.offsetWidth, element.offsetHeight, innerWidth, innerHeight);
+    isToLeft.current = isLeft;
     element.style.left = `${x}px`;
     element.style.top = `${y}px`;
   }, [place, items, error]);
@@ -110,7 +103,7 @@ export function Menu({ items: source, place, onClose, onEnter, onLeft, onRight, 
     if (item.kind !== 'menu' || item.enabled === false || submenu?.index === index) return;
     const box = ref.current!.querySelectorAll<HTMLElement>('[data-index]')[index]!.getBoundingClientRect();
     const list = item.load?.() ?? item.items ?? call<{ items: MenuItem[] }>('menu.open', { id: item.id }).then((r) => toList(r.items));
-    setSubmenu({ index, place: { x: box.right - 3, y: box.top - 5, xOther: box.left + 3 }, items: list });
+    setSubmenu({ index, place: { x: box.right - 3, y: box.top - 5, xOther: box.left + 3, isLeft: isToLeft.current }, items: list });
   };
 
   const select = (index: number) => {

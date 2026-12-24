@@ -234,7 +234,13 @@ function FigureContent({ figure, version, isHidden }: { figure: GraphicObject; v
     const point = getPoint(e);
     const dx = point.x - d.x;
     const dy = point.y - d.y;
-    if (!d.isMoved && Math.hypot(point.x - d.startX, point.y - d.startY) < 2) return;
+    const isFar = (p: { x: number; y: number }) => Math.hypot(p.x - d.startX, p.y - d.startY) >= 2;
+    if (!d.isMoved && !isFar(point)) return;
+    if (!d.isMoved && !d.move) {
+      // The first movement is never replaced by the next ones: the rectangles of selection start there
+      const first = (e.nativeEvent.getCoalescedEvents?.() ?? []).map(getPoint).find(isFar) ?? point;
+      sendFigureEvent(h, 'move', { ...toMatlab(first), modifiers: getModifierNames(e) });
+    }
     d.isMoved = true;
     counter.current.reset();
     d.x = point.x;

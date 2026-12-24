@@ -129,9 +129,13 @@ function s = GetState(GlobalData)
         hFig = get(0, 'CurrentFigure');
     end
     s = struct('type', '', 'nFigures', length(findobj(0, '-depth', 1, 'Type', 'figure')), 'time', GlobalData.UserTimeWindow.CurrentTime, 'freq', GlobalData.UserFrequencies.iCurrentFreq, ...
-        'channels', length(GlobalData.DataViewer.SelectedRows), 'size', get(hFig, 'Position'));
+        'channels', length(GlobalData.DataViewer.SelectedRows), 'names', '', 'size', get(hFig, 'Position'));
     if ~isempty(iDS)
         s.type = GlobalData.DataSet(iDS).Figure(iFig).Id.Type;
+    end
+    if ~isempty(GlobalData.DataViewer.SelectedRows)
+        s.names = sprintf('%s,', GlobalData.DataViewer.SelectedRows{:});
+        s.names(end) = [];
     end
     s.selection = getappdata(hFig, 'GraphSelection');
     hAxes = findobj(hFig, 'Type', 'axes');

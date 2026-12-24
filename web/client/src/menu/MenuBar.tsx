@@ -12,7 +12,8 @@ import { getState, setState, useStore } from '../state/store';
 import { toggleTheme, useTheme } from '../state/theme';
 import { Icon } from '../text/Icon';
 import { loadMainMenu } from './main_menu';
-import { Menu, type Place } from './Menu';
+import { Menu } from './Menu';
+import type { Place } from './place';
 
 const MENUS = ['File', 'Colormaps', 'Update', 'Plugins', 'Help'];
 

@@ -7,7 +7,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { call } from '../api/connection';
 import { toList } from '../api/decode';
 import type { ExplorerMode, MenuItem } from '../api/types';
-import { Menu, type Place } from '../menu/Menu';
+import { Menu } from '../menu/Menu';
+import type { Place } from '../menu/place';
 import { openNode, renameNode, search, selectNodes, setMode, setNodeOpen, setProtocol } from '../state/actions';
 import { run } from '../state/messages';
 import { getState, setState, useStore } from '../state/store';
