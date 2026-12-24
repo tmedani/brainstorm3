@@ -214,7 +214,7 @@ function OutputFiles = Run(sProcess, sInputs)
         for iNeuron = 1:size(all_phases,1)
             bins_with_values = all_phases(iNeuron,:)~=0;
             [pValues(iNeuron).Rayleigh, z] = circ_rtest(EDGES(bins_with_values), all_phases(iNeuron,bins_with_values));
-            [pValues(iNeuron).OmniBus, m]  = circ_otest(EDGES(bins_with_values), all_phases(iNeuron,bins_with_values));
+            [pValues(iNeuron).OmniBus, m]  = circ_otest(EDGES(bins_with_values), [], all_phases(iNeuron,bins_with_values));
             
             % Get the preferred Phase
             w = all_phases(iNeuron,:);
