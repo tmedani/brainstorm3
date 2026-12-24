@@ -14,7 +14,7 @@ import { parseArgs } from 'node:util';
 import { buildPage } from './build_page.js';
 import { watchIdle } from './idle.js';
 import { Matlab } from './matlab.js';
-import { findOpen, removeOpenFile, writeOpenFile } from './open_file.js';
+import { findOpen, listen, removeOpenFile, writeOpenFile } from './open_file.js';
 import { createServer } from './server.js';
 
 const HELP = `Brainstorm in a web browser
@@ -22,7 +22,7 @@ const HELP = `Brainstorm in a web browser
 Usage: node web/gateway/src/main.js [options]
 
   --matlab <file>   MATLAB program (default: matlab)
-  --port <number>   Port of the page (default: a free port)
+  --port <number>   Port of the page (default: the same as at the last start, if it is free)
   --local           Use the local database, in the folder .brainstorm
   --home <folder>   Other home folder: it contains the folder .brainstorm
   --no-open         Do not open the web browser
@@ -79,22 +79,23 @@ const matlab = new Matlab({ brainstormDir, matlab: options.matlab, isLocal: opti
 const commands = Object.keys(JSON.parse(readFileSync(path.join(webDir, 'contract', 'commands.json'), 'utf8')));
 const server = createServer({ matlab, key, commands, pageDir, onQuit: stop });
 
-server.on('error', (err) => {
+try {
+  await listen(server, userDir, Number(options.port));
+} catch (err) {
   console.error(err.code === 'EADDRINUSE' ? `The port ${options.port} is already used.` : err.message);
   process.exit(1);
-});
-server.listen(Number(options.port), '127.0.0.1', () => {
-  // The key is after "#": the browser never sends it in the address
-  const url = `http://127.0.0.1:${server.address().port}/`;
-  console.log(`Brainstorm: ${url}#key=${key}`);
-  if (!options['no-open']) openBrowser(`${url}#open=${server.createOpenCode()}`);
-  try {
-    writeOpenFile(userDir, { port: server.address().port, key });
-  } catch (err) {
-    console.log(`The desktop version cannot know that Brainstorm is open in the web browser: ${err.message}`);
-  }
-  matlab.start();
-});
+}
+server.on('error', (err) => console.error(err.message));
+// The key is after "#": the browser never sends it in the address
+const url = `http://127.0.0.1:${server.address().port}/`;
+console.log(`Brainstorm: ${url}#key=${key}`);
+if (!options['no-open']) openBrowser(`${url}#open=${server.createOpenCode()}`);
+try {
+  writeOpenFile(userDir, { port: server.address().port, key });
+} catch (err) {
+  console.log(`The desktop version cannot know that Brainstorm is open in the web browser: ${err.message}`);
+}
+matlab.start();
 process.on('exit', () => removeOpenFile(userDir, key));
 if (!options.quiet) matlab.on('event', ({ event, text }) => event === 'log' && process.stdout.write(text));
 

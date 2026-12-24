@@ -13,7 +13,8 @@ import { FigureDesk } from './graphics/FigureDesk';
 import { onFigureKey } from './graphics/FigureWindow';
 import { Menu } from './menu/Menu';
 import { MenuBar } from './menu/MenuBar';
-import { FULL_MESSAGE, StartScreen } from './StartScreen';
+import { StartScreen } from './StartScreen';
+import { getLostText } from './state/lost';
 import { watchPointer } from './state/drawing';
 import { run } from './state/messages';
 import { getState, setState, useStore } from './state/store';
@@ -79,7 +80,7 @@ function MainWindow({ isLost }: { isLost: boolean }) {
       <MenuBar />
       {isLost && (
         <div className="banner" role="alert">
-          <span>{session === 'lost' ? 'The connection with Brainstorm is lost.' : session === 'full' ? FULL_MESSAGE : session === 'stopped' ? 'Brainstorm is closed.' : reason} The figures cannot change anymore.</span>
+          <span>{getLostText(session, reason)} The figures cannot change anymore.</span>
           {!['lost', 'refused', 'full'].includes(session) && <button type="button" className="button" onClick={() => void run(restart(), 'Start')}>Start again</button>}
         </div>
       )}

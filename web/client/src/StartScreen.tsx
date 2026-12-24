@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import logo from '../../../doc/logo_splash.gif';
 import { restart } from './api/connection';
+import { FULL_MESSAGE } from './state/lost';
 import { run } from './state/messages';
 import { useStore } from './state/store';
 
@@ -16,8 +17,6 @@ const TEXTS: Record<string, string> = {
   busy: 'Reading the database…',
   lost: 'The connection with Brainstorm is lost. Waiting for it to come back…',
 };
-
-export const FULL_MESSAGE = 'Brainstorm is already open in 4 pages of the web browser. Close one of them: this page then opens by itself.';
 
 /** First screen: same picture as in the desktop version (bst_splash.m). The electrodes light up one by one during the start. */
 export function StartScreen() {

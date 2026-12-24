@@ -13,7 +13,7 @@ import { buildPage, getPageState, getSourceHash } from '../src/build_page.js';
 import { watchIdle } from '../src/idle.js';
 import { Matlab } from '../src/matlab.js';
 import { MessageReader, toHead, toLine } from '../src/messages.js';
-import { findOpen, removeOpenFile, writeOpenFile } from '../src/open_file.js';
+import { findOpen, listen, removeOpenFile, writeOpenFile } from '../src/open_file.js';
 import { findOwner, isSameUser } from '../src/peer.js';
 import { createServer } from '../src/server.js';
 import { fakeMatlab } from './fake_matlab.js';
@@ -646,6 +646,37 @@ test('the terminal is closed: Brainstorm continues to answer, then closes correc
   assert.equal(await end, 0);
   assert.ok(existsSync(path.join(home, 'closed')), 'MATLAB was closed correctly');
   assert.ok(!existsSync(path.join(home, '.brainstorm', 'web_is_open.json')));
+});
+
+// The web browser keeps the colors, the 3D quality and the size of the panels for one address: the port is a part of it
+test('the port is the same at the next start, if it is free', { timeout: 60000 }, async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'bst-port-'));
+  const start = async (port) => {
+    const server = http.createServer();
+    await listen(server, folder, port);
+    return { port: server.address().port, close: () => new Promise((resolve) => server.close(resolve)) };
+  };
+  const first = await start(0);
+  // Another Brainstorm at the same time: another port, and the first one is still the usual port
+  const other = await start(0);
+  assert.notEqual(other.port, first.port);
+  await first.close();
+  await other.close();
+  const next = await start(0);
+  assert.equal(next.port, first.port);
+  // Port selected by the user: this one, or an error
+  await assert.rejects(start(next.port), /EADDRINUSE/);
+  await next.close();
+  // File that is not correct, folder that cannot be written
+  for (const text of ['{"port":', '{"port": 99999999}', '{"port": "a"}', '{"port": 80}']) {
+    writeFileSync(path.join(folder, 'web_port.json'), text);
+    const server = await start(0);
+    assert.ok(server.port > 1023);
+    await server.close();
+  }
+  const server = http.createServer();
+  await listen(server, path.join(folder, 'web_port.json', 'not a folder'), 0);
+  await new Promise((resolve) => server.close(resolve));
 });
 
 test('a second start finds the page that is already open', async () => {

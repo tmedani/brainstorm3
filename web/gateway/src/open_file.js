@@ -8,6 +8,7 @@ import path from 'node:path';
 
 // In the folder .brainstorm, while the page is open: address and key of the page. Also read by bst_web_open.m (desktop version)
 const FILE = 'web_is_open.json';
+const PORT_FILE = 'web_port.json';
 const ASK_DELAY = 2000;
 
 function read(folder) {
@@ -17,6 +18,38 @@ function read(folder) {
   } catch {
     return null;
   }
+}
+
+/**
+ * Same port as at the last start: the web browser keeps the settings of the page (colors, 3D quality, size of the panels) for one address.
+ * @param {number} port Port selected by the user, or 0: the usual port, or another one if it is used
+ */
+export async function listen(server, folder, port) {
+  const tryPort = (n) => new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(n, '127.0.0.1', () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
+  if (port) return tryPort(port);
+  const file = path.join(folder, PORT_FILE);
+  let usual = 0;
+  try {
+    usual = JSON.parse(readFileSync(file, 'utf8')).port;
+  } catch { /* First start */ }
+  if (Number.isInteger(usual) && usual > 1023 && usual < 65536) {
+    try {
+      return await tryPort(usual);
+    } catch {
+      return tryPort(0);
+    }
+  }
+  await tryPort(0);
+  try {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(file, JSON.stringify({ port: server.address().port }));
+  } catch { /* Another port at the next start */ }
 }
 
 /** The key gives access to Brainstorm: only the user can read this file. */
