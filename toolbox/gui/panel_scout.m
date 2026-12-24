@@ -2813,8 +2813,9 @@ function SaveModifications()
         if ~isempty(SurfaceFile) && file_exist(SurfaceFile)
             bst_save(SurfaceFile, s, 'v7', 1);
         else
-            % The scouts stay modified in memory: they can be saved if the file is available again (disk disconnected...)
-            disp(['BST> Error: Scouts not saved, surface file not found: ' GlobalData.Surface(iSurf).FileName]);
+            % The scouts stay modified until the surface is unloaded: they can be saved if the file is available again (disk disconnected...)
+            disp(['BST> Error: Scouts not saved, surface file not found: ' GlobalData.Surface(iSurf).FileName 10 ...
+                  'BST> They will be lost when the surface is unloaded. If the file is available again: menu Scout > Save modifications.']);
             continue;
         end
         % Reset the modified state
