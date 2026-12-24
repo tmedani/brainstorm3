@@ -117,6 +117,7 @@ function sInput = Run(sProcess, sInput) %#ok<DEFNU>
     % Error handling
     if ~isempty(errInfo)
         bst_report('Error', sProcess, sInput, errInfo);
+        sInput = [];
         return;
     end
 
