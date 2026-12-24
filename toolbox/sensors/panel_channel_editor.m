@@ -717,6 +717,10 @@ function UpdateChannelFlag(DataFile, ChannelFlag, varargin)
     else
         NoChannelEditorUpdate = 0;
     end
+    % No recordings (eg. figure with only surfaces): nothing to update
+    if isempty(DataFile)
+        return;
+    end
     % Progress bar
     bst_progress('start', 'Channel editor', 'Updating good/bad channels...');
     % Reset sensor selection
