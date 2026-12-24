@@ -116,7 +116,7 @@ function sInput = Run(sProcess, sInput) %#ok<DEFNU>
     [sInput.A, msgInfo, errInfo] = compute(FileMat.SurfaceFile, sInput.A, FWHM, Method);
     % Error handling
     if ~isempty(errInfo)
-        bst_report('Error', sProcess, sInputs, errInfo);
+        bst_report('Error', sProcess, sInput, errInfo);
         return;
     end
 
