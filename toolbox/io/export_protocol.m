@@ -133,6 +133,27 @@ else
     ProtocolMat.ProtocolSubjects.Subject = ProtocolMat.ProtocolSubjects.Subject(iSubjects);
     ProtocolMat.ProtocolStudies.Study    = ProtocolMat.ProtocolStudies.Study(iStudies);
     ProtocolFile = bst_fullfile(dataFolder, 'protocol.mat');
+    % Put aside the file of the protocol, and get it back at the end, also in case of error:
+    % it is never written again from the list in memory, because it can be the version of another Brainstorm
+    OrigFile = bst_fullfile(StudyDir, 'protocol.mat');
+    if file_exist(OrigFile)
+        BackupFile = file_unique(bst_fullfile(StudyDir, 'protocol_export_backup.mat'));
+        % Stop here if it is not possible: the original file must not be replaced
+        try
+            isMoved = file_move(OrigFile, BackupFile);
+        catch
+            isMoved = 0;
+        end
+        if ~isMoved || file_exist(OrigFile) || ~file_exist(BackupFile)
+            cd(prevFolder);
+            bst_progress('stop');
+            bst_error(['Cannot write in the folder of the protocol:' 10 StudyDir], 'Export protocol', 0);
+            return
+        end
+    else
+        BackupFile = [];
+    end
+    restoreObj = onCleanup(@()RestoreProtocolFile(OrigFile, BackupFile));
     bst_save(ProtocolFile, ProtocolMat, 'v7');
     ListZip = [ListZip, {ProtocolFile}];
 end
@@ -140,16 +161,47 @@ end
 zip(OutputFile, ListZip);
 % Restore protocol file
 if ~isempty(iSubjects)
-    % Remove temporary protocol file
-    file_delete(bst_fullfile(StudyDir, 'protocol.mat'), 1);
-    % Save again the original one
-    GlobalData.DataBase.isProtocolModified(iProtocol) = 1;
-    db_save(1);
+    clear restoreObj;
+    % The original file is not back: the user must know where it is
+    if ~isempty(BackupFile) && file_exist(BackupFile)
+        cd(prevFolder);
+        bst_progress('stop');
+        bst_error(['The file protocol.mat could not be restored after the export.' 10 ...
+                   'Please rename this file to "protocol.mat":' 10 BackupFile], 'Export protocol', 0);
+        return
+    end
+    % There was no file before
+    if isempty(BackupFile)
+        GlobalData.DataBase.isProtocolModified(iProtocol) = 1;
+        db_save(1);
+    end
 end
 % Restore initial folder
 cd(prevFolder);
 % Close progress bar
 bst_progress('stop');
 
+end
 
 
+%% ===== RESTORE PROTOCOL FILE =====
+% If the original file cannot be restored, it stays in BackupFile
+function RestoreProtocolFile(OrigFile, BackupFile)
+    try
+        if isempty(BackupFile)
+            % There was no file before: remove the temporary protocol file
+            if file_exist(OrigFile)
+                file_delete(OrigFile, 1);
+            end
+        elseif file_exist(BackupFile)
+            % Get back the original one, instead of the temporary protocol file
+            file_move(BackupFile, OrigFile);
+        end
+    catch
+        % Checked below
+    end
+    if ~isempty(BackupFile) && file_exist(BackupFile)
+        disp(['BST> Error: Cannot restore the file "' OrigFile '".' 10 ...
+              'BST> Please rename this file to "protocol.mat": ' BackupFile]);
+    end
+end
