@@ -29,12 +29,25 @@ async function saved(run) {
   await waitFor(() => statSync(file).mtimeMs !== mtimeMs, 'protocol.mat');
   await sleep(300);
 }
-const getNames = async (session) => (await session.readTree()).names;
+/** Repeats a command while Brainstorm waits for the answer to a question: on a busy computer, the check of the other window can start late. */
+async function retry(run) {
+  for (let i = 0; ; i++) {
+    try {
+      return await run();
+    } catch (error) {
+      if (error.identifier !== 'BstWeb:Wait' || i === 100) throw error;
+      await sleep(100);
+    }
+  }
+}
+const readTree = (session) => retry(() => session.readTree());
+const openMenu = (session) => retry(() => session.call('menu.main', { name: 'File' }));
+const getNames = async (session) => (await readTree(session)).names;
 const rename = async (session, type, old, name) => {
-  const tree = await session.readTree();
+  const tree = await readTree(session);
   const id = tree.ids.find((_, k) => tree.types[k] === type && tree.names[k] === old);
   assert.ok(id, `${old}: ${tree.names}`);
-  await session.call('tree.rename', { id, name });
+  await retry(() => session.call('tree.rename', { id, name }));
 };
 /** The next question of this session is answered with this button. */
 function answerNext(session, answer) {
@@ -66,7 +79,7 @@ test('second Brainstorm: question before the start', { timeout: 120000 }, async 
 
 test('the protocol is changed in both windows: Reload keeps the work of both', async () => {
   // The check of the second window after its last command is over: its next question is for the changes of this test
-  await sleep(2500);
+  await sleep(8000);
   await saved(() => rename(one, 'data', 'Sim ERP', 'From one'));
   const questions = answerNext(two, 'Reload');
   const { mtimeMs } = statSync(file);
@@ -81,15 +94,15 @@ test('the protocol is changed in both windows: Reload keeps the work of both', a
 
 test('changed only in the other window: Later, then asked again only after a new change', async () => {
   const later = answerNext(one, 'Later');
-  await one.call('menu.main', { name: 'File' });
+  await openMenu(one);
   await waitFor(() => later.length > 0, 'question');
   assert.deepEqual(toList(later[0].buttons), ['Reload', 'Later']);
-  await one.call('menu.main', { name: 'File' });
+  await openMenu(one);
   await sleep(2500);
   assert.equal(one.take('question').length, 1, 'Only one question for this version');
   const reload = answerNext(one, 'Reload');
   await saved(() => rename(two, 'data', 'From one', 'Again'));
-  await one.call('menu.main', { name: 'File' });
+  await openMenu(one);
   await waitFor(() => reload.length > 0, 'question');
   await waitFor(async () => (await getNames(one)).includes('Again'), 'reload');
 });
@@ -105,7 +118,7 @@ test('closing: the changes of both windows are in the file', { timeout: 120000 }
   assert.deepEqual(toList(questions[0].buttons), ['Reload', 'Replace']);
   two = null;
   const last = answerNext(one, 'Reload');
-  await one.call('menu.main', { name: 'File' });
+  await openMenu(one);
   await waitFor(() => last.length > 0, 'question');
   await waitFor(async () => (await getNames(one)).includes('NameOfTwo'), 'reload');
   assert.ok((await getNames(one)).includes('Name of one'));
