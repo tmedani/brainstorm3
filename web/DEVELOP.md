@@ -683,6 +683,10 @@ After an update from the main Brainstorm: see the [next part](#update). If a les
 - `db_save.m`, two places. First: keep the three lines with `bst_web_sync('Saved', ...)`, then the lines of the corrections. Second: keep the `try ... catch` of the corrections, and add `if bst_isweb(), bst_web_sync('Merged', BstMat); end` after the `bst_save` that is inside.
 - `figure_connect.m`: keep `current_arrow = RegionArrows(i);` of the corrections, then `HideSecondArrow(current_arrow);` of the web version.
 
+The two branches also protect the work of another Brainstorm in two different ways. Keep both, and test them together: this was not tested yet.
+- `brainstorm-bugfixes`: `db_protocol_version.m` compares an identifier written in `protocol.mat` (field `ProtocolVersions` of `brainstorm.mat`).
+- `web-gui`: `bst_web_sync.m` compares the date and the size of `protocol.mat` (field `ProtocolsListFiles`), and asks the user.
+
 Then run the tests of the two branches.
 
 **New version for the users.**

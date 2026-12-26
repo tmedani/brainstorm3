@@ -2,6 +2,12 @@
 
 "Tested" = a test was run. "Read" = checked only in the code. The commits are on the branch `web-gui`.
 
+## 2026-12-26: tests on Linux that were missing
+The code did not change. MATLAB did not start on the test computer on 2026-12-24 (error 5001 of the MathWorks licence service). With the final code:
+- Mouse 21 of 21 and first start 1 of 1, in Chromium, Firefox and WebKit, with R2026b.
+- Commands of MATLAB, without the plugins (`connection`, `api`, `forms`, `values`, `sync`): 39 of 39 with R2024a, and 39 of 39 with R2026b.
+- Lessons of the developer manual (`tests/lessons.js`): 11 of 11 in Chromium (R2024a), Firefox and WebKit (R2026b).
+
 ## 2026-12-24: last Codex review, and first tests on Windows
 | What | State |
 |---|---|
@@ -20,7 +26,7 @@ Known limits:
 
 ### Results
 - Without MATLAB: 102 tests of the page, 41 of the gateway, on Linux. All pass.
-- Linux, Chromium, Firefox and WebKit: `e2e.test.js` 22, `lists.test.js` 6, `layout.test.js` 13, `interface.test.js` 18. All pass, before the correction of the read-only protocols. The tests of the mouse and of the first start could not run on Linux with this code: MATLAB did not start anymore (error 5001 of the MathWorks licence service).
+- Linux, Chromium, Firefox and WebKit: `e2e.test.js` 22, `lists.test.js` 6, `layout.test.js` 13, `interface.test.js` 18. All pass, before the correction of the read-only protocols. The tests of the mouse and of the first start: see 2026-12-26.
 - Windows 11, MATLAB R2024a, Node 26: page built, gateway 39 tests (2 are only for Unix). Google Chrome: lists 6, windows and panels 13, mouse 21, first start 1, complete use 19 of 20 (2 are only for Unix). Edge: `interface.test.js` 18. The test that fails: a menu must open in less than 0.5 s. It passed one time (0.38 s) and failed two times on this laptop.
 - Windows, commands of MATLAB (`tests/api`): 41 tests pass, 3 are skipped (only for Unix). The tests of the plugins did not run on Windows.
 - Windows: the database is displayed 40 to 47 s after the start. The first window "Volume source grid" needs 37 s, because Brainstorm computes an interpolation. The page displays the progress.
