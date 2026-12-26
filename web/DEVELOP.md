@@ -607,7 +607,7 @@ Without `gui_component` (see `panel_example.m`):
 - List: `java_create('javax.swing.JList')` in a `JScrollPane`. Values: `getSelectedIndices()`. Callbacks: `ValueChangedCallback`, `MouseClickedCallback`.
 - Slider: `javax.swing.JSlider(min, max, value)`. Value: `getValue()`. Callback: `MouseReleasedCallback`.
 - Table: `javax.swing.JTable`, see `panel_channel_editor.m`. Tabs in a window: `JTabbedPane`, see `panel_protocols.m`.
-- **Number with limits**: `gui_validate_text(jText, [], [], {min, max, sfreq}, unit, decimals, value, callback)`. `sfreq`: number of possible values in one unit, for example 100 for steps of 0.01. Use it for all the numbers: it refuses the wrong values, and the arrow keys change the value.
+- **Number with limits**: `gui_validate_text(jText, [], [], {min, max, sfreq}, unit, decimals, value, callback)`. `sfreq`: number of possible values in one unit, for example 100 for steps of 0.01. Use it for all the numbers: after the key Enter, or when the user leaves the field, it rounds the value and keeps it between the limits. A text that is not a number is replaced by the previous value.
 
 Other callback: `java_setcb(jControl, 'FocusLostCallback', @(h,ev)...)`.
 
@@ -670,7 +670,7 @@ After an update from the main Brainstorm: see the [next part](#update). If a les
 **Update.** The branch `web-gui` has the complete code of Brainstorm. 24 existing files have small changes, all the other files of the web version are new.
 
 1. Work in a new branch: `git fetch upstream`, `git switch -c update web-gui`, `git merge upstream/master`.
-2. Conflicts are only possible in the 24 files: `git diff --stat --diff-filter=M upstream/master...web-gui -- '*.m'`. Keep the new code of Brainstorm **and** the small change (most of them use `bst_isweb()`).
+2. Most conflicts are in the 24 changed files. The new files can also be in conflict if the official version adds, renames or deletes a file with the same name. List of the changed files: `git diff --stat --diff-filter=M upstream/master...web-gui -- '*.m'`. Keep the new code of Brainstorm **and** the small change (most of them use `bst_isweb()`).
 3. Some functions of Brainstorm have another version in `web/nojava` or `web/graphics`, for the web interface only. If the original function changed, its web version can need the same change. This command displays the functions that changed since the last update (nothing displayed: nothing to do):
 
    ```bash

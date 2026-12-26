@@ -471,11 +471,12 @@ function Event(p) %#ok<DEFNU>
             end
             if isfield(p, 'value')
                 if ismember(obj.P.style, {'edit', 'text'})
-                    obj.P.string = p.value;
+                    set(p.object, 'String', p.value);
                 elseif isGroup
                     set(p.object, 'Value', obj.P.max);
                 else
-                    obj.P.value = double(p.value);
+                    % With "set": all the pages receive the new value
+                    set(p.object, 'Value', double(p.value));
                 end
             end
             if isGroup

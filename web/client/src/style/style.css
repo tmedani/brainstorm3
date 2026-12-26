@@ -10,6 +10,7 @@
   --surface: #ffffff;
   --raised: #ffffff;
   --border: #d6dae0;
+  --group-border: #b8c0cc;
   --border-strong: #808896;
   --text: #1f2937;
   --title: #374151;
@@ -42,6 +43,7 @@ html[data-theme='dark'] {
   --surface: #232930;
   --raised: #2b323b;
   --border: #3a434f;
+  --group-border: #596575;
   --border-strong: #76818f;
   --text: #e4e8ed;
   --title: #c9d0d9;
@@ -216,8 +218,8 @@ a.button:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 24px;
+  width: 28px;
+  height: 26px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: 4px;
@@ -810,7 +812,7 @@ a.button:hover {
   min-width: 0;
   margin: 0;
   padding: 2px 8px 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--group-border);
   border-radius: 4px;
 }
 
@@ -826,6 +828,7 @@ a.button:hover {
 
 input[type='range'] {
   --fill: 50%;
+  --fill-side: to right;
 
   width: 100%;
   height: 16px;
@@ -837,13 +840,13 @@ input[type='range'] {
 input[type='range']::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 2px;
-  background: linear-gradient(to right, var(--blue) var(--fill), var(--border) var(--fill));
+  background: linear-gradient(var(--fill-side), var(--blue) var(--fill), var(--border) var(--fill));
 }
 
 input[type='range']::-moz-range-track {
   height: 4px;
   border-radius: 2px;
-  background: linear-gradient(to right, var(--blue) var(--fill), var(--border) var(--fill));
+  background: linear-gradient(var(--fill-side), var(--blue) var(--fill), var(--border) var(--fill));
 }
 
 input[type='range']::-webkit-slider-thumb {
@@ -1073,7 +1076,7 @@ input[type='range']::-moz-range-thumb {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
+  width: 28px;
   height: 24px;
   border: 0;
   border-radius: 3px;
@@ -1681,6 +1684,12 @@ html[data-theme='dark'] .is-on-black .icon.is-dark {
   opacity: 0.45;
 }
 
+.ui-slider.is-inverted {
+  --fill-side: to left;
+
+  direction: rtl;
+}
+
 .ui-slider.is-vertical {
   width: 16px;
   height: 100%;
@@ -1746,6 +1755,20 @@ html[data-theme='dark'] .is-on-black .icon.is-dark {
   width: 10px;
   height: 10px;
   border-radius: 3px;
+}
+
+.ui-list-check {
+  flex: 0 0 auto;
+  margin: -1px -4px -1px -6px;
+  padding: 4px 4px 4px 6px;
+}
+
+.ui-list-check .menu-check.is-checked {
+  box-shadow: inset 0 0 0 2px var(--surface);
+}
+
+.ui-list-check.is-forced {
+  opacity: 0.45;
 }
 
 .ui-list-note {
@@ -1983,7 +2006,9 @@ html[data-theme='dark'] .is-on-black .icon.is-dark {
 }
 
 .is-display .display-help {
+  max-height: 45vh;
   margin: 0 0 12px;
+  overflow: auto;
   padding: 10px 12px;
   border-radius: 6px;
   background: var(--hover);

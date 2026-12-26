@@ -94,15 +94,15 @@ end
 %% ===== RUN MENU =====
 function Run(id, value) %#ok<DEFNU>
     jItem = Register(id);
+    if ~jItem.isEnabled()
+        return;
+    end
     if isa(jItem, 'javax.swing.JSpinner')
         jItem.Model.setValue(max(jItem.Model.Minimum, min(jItem.Model.Maximum, double(value))));
         RunCallback(jItem.Model, 'StateChangedCallback');
         return;
     elseif isa(jItem, 'javax.swing.JSlider')
         jItem.setValue(value);
-        return;
-    end
-    if ~jItem.isEnabled()
         return;
     end
     % With Java, the selection changes before the callback
@@ -146,10 +146,10 @@ function items = Convert(jMenu)
             for k = 1:length(jItem.Items)
                 jComp = jItem.Items{k};
                 if isa(jComp, 'javax.swing.JSpinner')
-                    items{end+1} = struct('kind', 'spinner', 'id', Register(jComp), 'text', text, 'value', jComp.Model.Value, ...
+                    items{end+1} = struct('kind', 'spinner', 'id', Register(jComp), 'text', text, 'enabled', jComp.isEnabled(), 'value', jComp.Model.Value, ...
                         'min', jComp.Model.Minimum, 'max', jComp.Model.Maximum, 'step', jComp.Model.Step); %#ok<AGROW>
                 elseif isa(jComp, 'javax.swing.JSlider')
-                    items{end+1} = struct('kind', 'spinner', 'id', Register(jComp), 'text', text, 'value', jComp.Value, ...
+                    items{end+1} = struct('kind', 'spinner', 'id', Register(jComp), 'text', text, 'enabled', jComp.isEnabled(), 'value', jComp.Value, ...
                         'min', jComp.Minimum, 'max', jComp.Maximum, 'step', 1, 'isSlider', true); %#ok<AGROW>
                 elseif isa(jComp, 'javax.swing.JLabel') && ((k == 1) || ~isa(jItem.Items{k-1}, 'javax.swing.JSlider'))
                     % The label after a slider is its value

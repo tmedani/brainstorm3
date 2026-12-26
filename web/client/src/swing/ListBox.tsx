@@ -48,6 +48,9 @@ export function useReveal(box: React.RefObject<HTMLElement | null>, reveal: numb
   }, [box, reveal, index]);
 }
 
+/** Width of the check box in the lists of Java, in pixels: ToggleCheck in panel_ssp_selection.m */
+const CHECK_WIDTH = 17;
+
 export function ListBox({ id, c, name }: { id: number; c: Component; name?: string }) {
   const values = toList(c.values);
   const selected = toList(c.index as number | number[]);
@@ -67,7 +70,10 @@ export function ListBox({ id, c, name }: { id: number; c: Component; name?: stri
     if (isDisabled) return;
     const item = (e.target as Element).closest<HTMLElement>('[data-index]');
     const index = item ? Number(item.dataset.index) : -1;
-    const params = { button, clicks: Math.max(1, e.detail), index, x: 0, y: 0, modifiers: getModifiers(e) };
+    // List of check boxes: Brainstorm changes the status only when x is on the box, see ToggleCheck in panel_ssp_selection.m
+    const isBox = (e.target as Element).closest('.ui-list-check') !== null;
+    const x = isBox ? 0 : Math.max(CHECK_WIDTH + 1, Math.round(e.clientX - e.currentTarget.getBoundingClientRect().left));
+    const params = { button, clicks: Math.max(1, e.detail), index, x, y: 0, modifiers: getModifiers(e) };
     // Right click: on the selection, or on another item
     if (index < 0 || (button === 3 && selected.includes(index)) || (e.detail > 1 && button === 1)) {
       sendEvent(id, 'mouse', params);
@@ -136,7 +142,8 @@ export function ListBox({ id, c, name }: { id: number; c: Component; name?: stri
         const { color } = item;
         const isBadge = c.renderer === 'BstClusterListRenderer' || c.renderer === 'BstColorListRenderer';
         return (
-          <li key={i} id={`item-${id}-${i}`} role="option" aria-selected={selection.has(i)} data-index={i}>
+          <li key={i} id={`item-${id}-${i}`} role="option" aria-selected={selection.has(i)} aria-checked={item.check === undefined ? undefined : item.check > 0} aria-disabled={item.check === 2 || undefined} data-index={i}>
+            {item.check !== undefined && <span className={`ui-list-check${item.check === 2 ? ' is-forced' : ''}`} title={item.check === 2 ? 'Always selected' : undefined}><span className={`menu-check${item.check > 0 ? ' is-checked' : ''}`} /></span>}
             {color && isBadge && <span className="ui-badge" style={{ background: css(color) }} />}
             <span className="ui-list-text" style={!isBadge && color ? { color: textColor(color) } : undefined}>{/^\s*<html>/i.test(item.text) ? <Label text={item.text} /> : item.text}</span>
             {item.comment && <span className="ui-list-note">{item.comment}</span>}

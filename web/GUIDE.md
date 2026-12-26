@@ -71,9 +71,9 @@ If you close the tab, Brainstorm continues for 10 minutes. Type `brainstorm web`
 ## 4. The window
 
 - **Left**: database explorer. Double click, right click, F2, Delete, Ctrl+C, Ctrl+V as in the desktop version. You can drag files to another folder, or to Process1 and Process2.
-- **Center**: figures. Move them with their title, change their size with their borders. Double click on the title: full area.
-- **Right**: panels (Record, Filter, Surface, Scout...). The button **+** adds or removes panels.
-- **Bottom**: files to process.
+- **Center**: panels (Record, Filter, Surface, Scout...). The button **+** adds or removes panels.
+- **Right**: figures. Move them with their title, change their size with their borders. Double click on the title: full area.
+- **Under the explorer and the panels**: files to process.
 - **Lines between the parts**: drag them to change the sizes. Also with the keyboard: Tab, then the arrows. The sizes are remembered.
 - **When there is not enough place**: each panel and each menu has a scroll bar. For more place for a panel, drag the line on its side.
 

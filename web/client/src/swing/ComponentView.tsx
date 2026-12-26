@@ -208,7 +208,10 @@ function TextView({ id, c, isArea = false }: ViewProps & { isArea?: boolean }) {
   const text = c.text ?? '';
   const field = useFieldProps(id, c);
   const [draft, setDraft] = useDraft(id, text);
+  /** MATLAB thinks that this field has the focus */
+  const hasFocus = useRef(false);
   const send = (type: 'enter' | 'blur' | 'typed', value: string, params = {}) => {
+    hasFocus.current = type !== 'blur';
     if (type !== 'typed') {
       components.change(id, { text: value });
       // Validated: a value of the other page can replace it
@@ -227,7 +230,14 @@ function TextView({ id, c, isArea = false }: ViewProps & { isArea?: boolean }) {
     },
     onBlur: () => {
       if (draft !== null && draft !== text) send('blur', draft);
-      else setDraft(null);
+      else {
+        setDraft(null);
+        // Nothing new, but the field was validated with Enter: without this, the menus of Brainstorm believe that the user is still writing
+        if (hasFocus.current) {
+          hasFocus.current = false;
+          sendEvent(id, 'blur');
+        }
+      }
     },
   };
   if (isArea) return <textarea {...props} rows={typeof c.rows === 'number' && c.rows > 0 ? c.rows : 4} />;
@@ -305,17 +315,30 @@ function SliderView({ id, c }: ViewProps) {
     components.change(id, { value: next });
     sendEvent(id, 'change', { value: next, isMoving }, 'slider');
   };
+  /** Also when the system interrupts the movement: the last value must be sent as a final one */
+  const stop = (e: { currentTarget: HTMLInputElement }) => {
+    if (!isDragging.current) return;
+    isDragging.current = false;
+    send(Number(e.currentTarget.value), false);
+  };
   return (
     <input
       type="range" className={`ui-slider${c.isVertical ? ' is-vertical' : ''}${c.isInverted ? ' is-inverted' : ''}`} data-ui={id} min={min} max={max} value={value}
       disabled={c.enabled === false} title={getTitle(c)} {...field}
       style={{ '--fill': `${(100 * (value - min)) / (max - min || 1)}%` } as CSSProperties}
       onPointerDown={() => void (isDragging.current = true)}
-      onChange={(e) => send(Number(e.target.value), isDragging.current)}
-      onPointerUp={(e) => {
-        isDragging.current = false;
-        send(Number(e.currentTarget.value), false);
+      onKeyDown={(e) => {
+        // Same direction in all the browsers: Safari does not follow the direction of the slider
+        const step = { ArrowLeft: 1, ArrowRight: -1 }[e.key];
+        if (!c.isInverted || c.isVertical || step === undefined) return;
+        e.preventDefault();
+        const next = Math.max(min, Math.min(max, value + step));
+        if (next !== value) send(next, false);
       }}
+      onChange={(e) => send(Number(e.target.value), isDragging.current)}
+      onPointerUp={stop}
+      onPointerCancel={stop}
+      onBlur={stop}
       onContextMenu={(e) => {
         if (!has(c, 'MouseClicked')) return;
         e.preventDefault();

@@ -57,3 +57,24 @@ test('all the Java functions used by Brainstorm exist in web/nojava', () => {
   assert.ok(nCalls > 3000, `${nCalls} calls`);
   assert.deepEqual([...missing].map(([name, places]) => `${name}: ${places.slice(0, 3).join(', ')}`), []);
 });
+
+test('all the Java constants used by Brainstorm exist in web/nojava', () => {
+  const classes = new Map();
+  for (const file of files('web/nojava')) if (/\/\+/.test(file)) classes.set(file.split('/').pop().slice(0, -2), read(file));
+  const NOT_JAVA = ['BstFileSelector', 'XPathConstants', 'CoordinatesSelector'];
+  const missing = new Set();
+  let n = 0;
+  for (const file of files('toolbox').filter((f) => !/^toolbox\/(web|realtime|script)\//.test(f))) {
+    const text = read(file);
+    if (!/\b(?:java|javax|org\.brainstorm)\./.test(text)) continue;
+    text.split('\n').forEach((line, i) => {
+      // JLabel.LEFT   javax.swing.JToolBar.VERTICAL   Not the fields of the files: ChannelMat.SCS, ProtocolInfo.STUDIES
+      for (const [, name, constant] of line.replace(/%.*/, '').matchAll(/(?<![\w'])(?:javax?\.(?:\w+\.)+)?((?:[A-Z]\w*(?:Constants|Layout|Border|Model)|J[A-Z]\w+))\.([A-Z][A-Z_0-9]{2,})\b/g)) {
+        n++;
+        if (!NOT_JAVA.includes(name) && !classes.has(name)) missing.add(`${name}.${constant}: ${file}:${i + 1}`);
+      }
+    });
+  }
+  assert.ok(n > 100, `${n} constants`);
+  assert.deepEqual([...missing], []);
+});

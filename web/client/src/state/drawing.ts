@@ -104,7 +104,8 @@ export function sendFigureEvent(id: number, type: string, params: Record<string,
 
 whenProcessed(({ command, params }, isRefused) => {
   // The view of the page is replaced by the one of MATLAB only when no movement is waiting
-  if (command === 'draw.event' && params.type === 'camera') touch([params.id as number]);
+  // Text of a figure: the page displays the one of MATLAB after the answer
+  if (command === 'draw.event' && (params.type === 'camera' || params.type === 'control')) touch([params.id as number]);
   if (command === 'panel.event' && isRefused) components.forget(params.id as number);
 });
 

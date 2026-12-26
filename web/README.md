@@ -127,6 +127,8 @@ BST_TEST_HOME=/tmp/bst_test node --test web/tests/api/api.test.js
 | `tests/e2e/layout.test.js` | Panels, menus and windows with many elements or in a small page: nothing is hidden |
 | `tests/e2e/lists.test.js` | Keys of the lists, long tables, window of the files, colors of a surface |
 | `tests/matlab/test_lists.m` | Used by `lists.test.js` |
+| `tests/e2e/controls.test.js` | Check lists (projectors), sliders, numbers of the menus, controls of the figures, digitizer |
+| `tests/matlab/test_controls.m` | Used by `controls.test.js` |
 | `tests/matlab/test_sync.m` | Changes of two Brainstorm in the same files |
 | `tests/matlab/test_components.m` | Lists, buttons, arrows, pictures of the web version |
 | `tests/matlab/test_figure.m` | Used by `mouse.test.js`: opens one type of figure, displays its limits, colors, camera and time |

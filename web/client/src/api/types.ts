@@ -199,6 +199,8 @@ export interface UiItem {
   type?: string;
   comment?: string;
   color?: number[];
+  /** Lists of check boxes: 0 not selected, 1 selected, 2 always selected */
+  check?: number;
 }
 
 export interface TableColumn {

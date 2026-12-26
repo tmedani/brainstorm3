@@ -10,6 +10,7 @@ import { toList } from '../api/decode';
 import type { MenuItem } from '../api/types';
 import { runMenu } from '../state/actions';
 import { sendInput } from '../state/input';
+import { showToast } from '../state/messages';
 import { hasIcon, Icon } from '../text/Icon';
 import { Text } from '../text/Label';
 import { plainLines, plainText } from '../text/parse_label';
@@ -276,9 +277,21 @@ function MenuRow({ id, item, index, isCurrent, onHover, onSelect, onClose }: Row
 /** Contrast and brightness of a colormap. */
 function SpinnerRow({ id, item, index, onClose }: { id: string; item: MenuItem; index: number; onClose: () => void }) {
   const [value, setValue] = useState(String(item.value ?? 0));
+  /** Last value sent to MATLAB */
+  const last = useRef(item.value ?? 0);
+  const { min = -Infinity, max = Infinity } = item;
+  const isValid = (text: string) => text.trim() !== '' && Number(text) >= min && Number(text) <= max;
   const send = (text: string) => {
     const number = Number(text);
-    if (text.trim() !== '' && Number.isFinite(number) && number !== item.value) sendInput({ command: 'menu.run', params: { id: item.id, value: number }, key: `menu-${item.id}` });
+    if (!isValid(text) || number === last.current) return;
+    last.current = number;
+    sendInput({ command: 'menu.run', params: { id: item.id, value: number }, key: `menu-${item.id}` });
+  };
+  /** End of the edition: a wrong value is replaced by the last correct one, as in Java */
+  const validate = () => {
+    if (isValid(value)) return;
+    if (value.trim() !== '') showToast(`This value must be between ${min} and ${max}.`);
+    setValue(String(last.current));
   };
   return (
     <label id={id} className="menu-item menu-spinner" data-index={index}>
@@ -286,13 +299,18 @@ function SpinnerRow({ id, item, index, onClose }: { id: string; item: MenuItem; 
       <span className="menu-icon" />
       <span className="menu-text">{item.text?.trim()}</span>
       <input
-        type={item.isSlider ? 'range' : 'number'} min={item.min} max={item.max} step={item.step} value={value}
+        type={item.isSlider ? 'range' : 'number'} min={item.min} max={item.max} step={item.step} value={value} disabled={item.enabled === false}
         style={item.isSlider ? ({ '--fill': `${((Number(value) - item.min!) / (item.max! - item.min!)) * 100}%` } as CSSProperties) : undefined}
         onChange={(e) => {
           setValue(e.target.value);
           send(e.target.value);
         }}
-        onKeyDown={(e) => e.key === 'Enter' && onClose()}
+        onBlur={validate}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter') return;
+          validate();
+          onClose();
+        }}
       />
       {item.isSlider && <span className="menu-value">{value}</span>}
     </label>

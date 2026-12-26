@@ -3,9 +3,10 @@
 // Distributed under the terms of the GNU General Public License (GPLv3), see doc/license.html
 // Authors: Takfarinas Medani, 2026
 
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { toList } from '../api/decode';
 import { graphics, sendFigureEvent } from '../state/drawing';
+import { isWaiting } from '../state/input';
 import { ComponentView } from '../swing/ComponentView';
 import { hasIcon, Icon } from '../text/Icon';
 import { Text } from '../text/Label';
@@ -64,7 +65,19 @@ function Control({ figure, control, box, figureHeight, name }: ControlProps) {
   const value = control.get('string');
   const text = Array.isArray(value) ? value.join('\n') : String(value ?? '');
   const [draft, setDraft] = useState<string | null>(null);
-  useEffect(() => setDraft(null), [text]);
+  /** Text already sent. It stays in the field until MATLAB answers to the last one */
+  const sent = useRef<string | null>(null);
+  const key = `text-${control.h}`;
+  useEffect(() => {
+    if (sent.current === null || isWaiting(`${key}-${figure.h}`)) return;
+    if (draft === sent.current) setDraft(null);
+    sent.current = null;
+  });
+  const sendText = (next: string) => {
+    sent.current = next;
+    setDraft(next);
+    sendFigureEvent(figure.h, 'control', { object: control.h, value: next }, key);
+  };
   const send = (next?: unknown) => sendFigureEvent(figure.h, 'control', { object: control.h, ...(next === undefined ? {} : { value: next }) });
   const color = control.rgb('foregroundcolor') ?? [0, 0, 0];
   const background = control.rgb('backgroundcolor');
@@ -85,7 +98,12 @@ function Control({ figure, control, box, figureHeight, name }: ControlProps) {
     case 'text': return <span className="figure-control is-text" style={style} title={title}>{label}</span>;
     case 'edit': return (
       <input type="text" className="figure-control ui-text" {...common} aria-label={fieldName} value={draft ?? text} onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => draft !== null && draft !== text && send(draft)} onKeyDown={(e) => e.key === 'Enter' && send(draft ?? text)} />
+        onBlur={() => {
+          if (draft === null || draft === sent.current) return;
+          if (draft !== text || sent.current !== null) sendText(draft);
+          else setDraft(null);
+        }}
+        onKeyDown={(e) => e.key === 'Enter' && sendText(draft ?? text)} />
     );
     case 'checkbox': case 'radiobutton': return (
       <label className="figure-control ui-check" style={style} title={title}>

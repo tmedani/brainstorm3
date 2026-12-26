@@ -239,6 +239,12 @@ function s = Convert(jComp, isChildren, isCopy)
             if ~isempty(jComp.Renderer)
                 names = strsplit(builtin('class', jComp.Renderer), '.');
                 s.renderer = names{end};
+                % List of check boxes: 0=not selected, 1=selected, 2=always selected
+                if strcmp(s.renderer, 'BstCheckListRenderer')
+                    for i = 1:length(s.values)
+                        s.values{i}.check = double(jComp.Model.Values{i}.getUserData());
+                    end
+                end
             end
         case 'JTable'
             s = GetTable(jComp, s, isCopy);

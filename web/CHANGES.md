@@ -2,6 +2,20 @@
 
 "Tested" = a test was run. "Read" = checked only in the code. The commits are on the branch `web-gui`.
 
+## 2026-12-26: corrections after two independent Codex reviews
+Two Codex reviewers read all the code and the reports. The errors were in the web interface, not in Brainstorm. The main corrections have a test that failed before.
+- **Select active projectors (SSP/ICA)**: the check boxes were not displayed, and each click on a name changed the status of the projector. Now the boxes are displayed, and only a click on a box changes the status, as in the desktop version. **If you used this window in the web interface before this date, check the active projectors of these files.** (`bst_web_panel.m`, `ListBox.tsx`)
+- Same correction for the list of files of the guided pipeline for epilepsy.
+- Numbers of the menus (contrast, brightness): the first value could not be selected again before the menu was closed. A value out of the limits is refused, with a message. (`Menu.tsx`, `bst_web_menu.m`)
+- Digitizer: the two panels could not open without Java (`SwingConstants.m`). A new code test checks the Java constants.
+- Check boxes and texts in the figures (rotated optical flow): the page always displays the value of MATLAB. The key Enter runs the action once, not twice. (`bst_web_draw.m`, `Controls.tsx`)
+- Filter of the files: after the key Enter, the menus of the events did nothing. (`ComponentView.tsx`)
+- Dipoles, sliders ConfVol and Chi-sqr: their direction was the opposite of the desktop version.
+- Sliders: an interrupted movement always sends its last value.
+- Design: clearer borders of the groups, larger buttons, the help of the 3D graphics has its own scroll bar.
+- Manuals: position of the panels and figures (`GUIDE.md`), numbers with limits and possible conflicts (`DEVELOP.md`).
+- Tests: new `controls.test.js` (7 tests).
+
 ## 2026-12-26: help of the 3D graphics, System info
 - Window "Display and 3D graphics": button **Help**. It says what the window is for, and what to do when the 3D figures are slow, empty or strange (`DisplayDialog.tsx`).
 - Help > System info: the line "Java version" was empty. Now: "Not used (interface in the web browser)" (`bst_systeminfo.m`). The desktop version keeps its number.
@@ -234,7 +248,7 @@ Not corrected, on purpose: a lock for two programs on the same database, and saf
 | 2bfe69c7 | 12-22 21:48 | MATLAB side of the connection with the browser |
 | ad54c240 | 12-22 21:36 | run the database tree and its menus without Java |
 
-## Existing Brainstorm files that were changed (23)
+## Existing Brainstorm files that were changed (24)
 All the other code is in new files (`web`, `toolbox/web`).
 | File | Why | Effect on the desktop |
 |---|---|---|
