@@ -123,7 +123,7 @@ Both are languages to give orders to the graphics card.
 Both use the same data: positions, colors, lights and camera are computed by the same Brainstorm functions. Shadows, transparent layers and smooth edges can be slightly different.
 
 ### Check that it works
-1. **Window layout > Display and 3D graphics**, then **Test**.
+1. **Window layout > Display and 3D graphics**, then **Test**. The button **Help** of this window explains the settings.
 2. The picture is a ball, red at the top and blue at the bottom. The window says "Correct picture", and the number of images per second.
 3. "Drawn by" must be **the graphics card**. With "the processor", the figures are correct but slow.
 
@@ -232,7 +232,7 @@ To report a problem: what you did, the name of the web browser, the version of M
 
 **Can two persons work together?** No. The same session can be open in 4 pages, but it is for one person.
 
-**Is the desktop version changed?** Very little. It starts with `brainstorm`, as before. 23 of its files have small changes, and the list is in [CHANGES.md](CHANGES.md). The only difference that you can see: a message when the page is already open.
+**Is the desktop version changed?** Very little. It starts with `brainstorm`, as before. 24 of its files have small changes, and the list is in [CHANGES.md](CHANGES.md). The only difference that you can see: a message when the page is already open.
 
 **How do I remove it?** Delete the folders `web/client/node_modules` and `web/client/dist`, or go back to the branch `master`. Your database is not changed.
 

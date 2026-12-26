@@ -667,10 +667,10 @@ After an update from the main Brainstorm: see the [next part](#update). If a les
 <a name="update"></a>
 ## 9. Update from the official Brainstorm, and new version
 
-**Update.** The branch `web-gui` has the complete code of Brainstorm. 23 existing files have small changes, all the other files of the web version are new.
+**Update.** The branch `web-gui` has the complete code of Brainstorm. 24 existing files have small changes, all the other files of the web version are new.
 
 1. Work in a new branch: `git fetch upstream`, `git switch -c update web-gui`, `git merge upstream/master`.
-2. Conflicts are only possible in the 23 files: `git diff --stat --diff-filter=M upstream/master...web-gui -- '*.m'`. Keep the new code of Brainstorm **and** the small change (most of them use `bst_isweb()`).
+2. Conflicts are only possible in the 24 files: `git diff --stat --diff-filter=M upstream/master...web-gui -- '*.m'`. Keep the new code of Brainstorm **and** the small change (most of them use `bst_isweb()`).
 3. Some functions of Brainstorm have another version in `web/nojava` or `web/graphics`, for the web interface only. If the original function changed, its web version can need the same change. This command displays the functions that changed since the last update (nothing displayed: nothing to do):
 
    ```bash

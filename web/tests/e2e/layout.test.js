@@ -402,6 +402,11 @@ test('display window: quality, edges, test of the graphics card', { timeout: 600
   await page.locator('.menu-item', { hasText: 'Display and 3D graphics' }).click();
   const box = page.locator('.is-display');
   await check('.is-display', 'Display');
+  await box.getByRole('button', { name: 'Help' }).click();
+  await box.getByText('What is this window for?').waitFor();
+  await check('.is-display', 'Display with the help');
+  await box.getByRole('button', { name: 'Hide help' }).click();
+  assert.equal(await box.locator('.display-help').count(), 0);
   await box.getByRole('button', { name: 'Test' }).click();
   await box.getByText(/Correct picture, \d+ images per second/).waitFor({ timeout: 20000 });
   await box.getByLabel('Sharp').check();
@@ -413,6 +418,20 @@ test('display window: quality, edges, test of the graphics card', { timeout: 600
   await box.getByLabel('Smooth edges').check();
   await box.locator('footer').getByRole('button', { name: 'Close' }).click();
   assert.equal(await box.count(), 0);
+});
+
+test('system info: a value on each line, and no Java', { timeout: 60000 }, async () => {
+  await page.getByRole('menuitem', { name: 'Help', exact: true }).click();
+  await page.locator('.menu-item', { hasText: 'System info' }).click();
+  const box = page.locator(WINDOW).last();
+  await box.getByText('=== Matlab ===').waitFor();
+  const text = await box.innerText();
+  assert.match(text, /Java version +: +Not used \(interface in the web browser\)/);
+  for (const name of ['Version', 'Release', 'Variant', 'Plugins', 'Brainstorm', 'DataBase', 'Bst_User', 'Temporary', 'Matlab version', 'OS name', 'OS type', 'Mem total', 'Mem avail']) {
+    assert.match(text, new RegExp(`^ *${name} *: +\\S`, 'm'));
+  }
+  await session.save('system_info');
+  await closeWindows();
 });
 
 test('messages of MATLAB: a command, a warning, an error', { timeout: 60000 }, async () => {

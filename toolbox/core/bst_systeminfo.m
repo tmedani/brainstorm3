@@ -76,7 +76,12 @@ summaryPairs = [summaryPairs; {'', ''}];
 % === Matlab and Java
 summaryPairs = [summaryPairs; {'=== Matlab ===', ''}];
 summaryPairs = [summaryPairs; {'Matlab version ', [bst_get('MatlabReleaseName') ' (' num2str(bst_get('MatlabVersion')/100) ')']}];
-summaryPairs = [summaryPairs; {'Java version   ', num2str(bst_get('JavaVersion'))}];
+if bst_isweb()
+    javaVersion = 'Not used (interface in the web browser)';
+else
+    javaVersion = num2str(bst_get('JavaVersion'));
+end
+summaryPairs = [summaryPairs; {'Java version   ', javaVersion}];
 summaryPairs = [summaryPairs; {'', ''}];
 
 % == System

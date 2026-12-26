@@ -2,6 +2,11 @@
 
 "Tested" = a test was run. "Read" = checked only in the code. The commits are on the branch `web-gui`.
 
+## 2026-12-26: help of the 3D graphics, System info
+- Window "Display and 3D graphics": button **Help**. It says what the window is for, and what to do when the 3D figures are slow, empty or strange (`DisplayDialog.tsx`).
+- Help > System info: the line "Java version" was empty. Now: "Not used (interface in the web browser)" (`bst_systeminfo.m`). The desktop version keeps its number.
+- Tests: `layout.test.js`, now 14 tests, in Chromium, Firefox and WebKit, with R2026b.
+
 ## 2026-12-26: tests on Linux that were missing
 The code did not change. MATLAB did not start on the test computer on 2026-12-24 (error 5001 of the MathWorks licence service). With the final code:
 - Mouse 21 of 21 and first start 1 of 1, in Chromium, Firefox and WebKit, with R2026b.
@@ -239,6 +244,7 @@ All the other code is in new files (`web`, `toolbox/web`).
 | bst_get | User folder and fonts without Java | None with Java |
 | bst_exit | Does not delete `is_started.txt` if another Brainstorm is open | Only if two are open |
 | bst_startup | User folder without Java. Message if the page is already open. The number of the program is added to `is_started.txt` | Message only if the page is open |
+| bst_systeminfo | "Java version": "Not used (interface in the web browser)" | None |
 | bst_colormaps, panel_protocols, tree_callbacks | Same instruction written in a form that works without Java | Same result expected |
 | bst_figures, bst_userstat, figure_3d, figure_connect, figure_timeseries, gui_figure_data, panel_ieeg, panel_surface, process_ft_sourceanalysis_dics, view_contactsheet | `get`/`set` instead of the dot (`hAxes.XTick`) | Same result expected |
 

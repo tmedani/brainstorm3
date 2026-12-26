@@ -1982,6 +1982,39 @@ html[data-theme='dark'] .is-on-black .icon.is-dark {
   color: var(--text);
 }
 
+.is-display .display-help {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--hover);
+}
+
+.display-help h3 {
+  margin: 0;
+  font-size: inherit;
+}
+
+.is-display .display-help p {
+  margin: 4px 0 8px;
+  color: var(--text);
+}
+
+.display-help dl {
+  margin: 4px 0 0;
+}
+
+.display-help dt {
+  font-weight: 600;
+}
+
+.display-help dd {
+  margin: 0 0 6px;
+}
+
+.display-help-button {
+  margin-right: auto;
+}
+
 .display-test {
   display: flex;
   gap: 14px;
