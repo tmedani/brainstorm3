@@ -268,17 +268,12 @@ if ~isempty(bstOptions)
         % Protocols with changes that could not be saved in protocol.mat: try again at the next save
         if isfield(bstOptions, 'isProtocolModified') && (length(bstOptions.isProtocolModified) == length(bstOptions.ProtocolsListInfo))
             GlobalData.DataBase.isProtocolModified = bstOptions.isProtocolModified;
-            % Except if another Brainstorm saved protocol.mat after that: do not replace its version
-            dirDb = dir(dbFile);
-            for iProtocol = find(GlobalData.DataBase.isProtocolModified(:)')
-                dirProtocol = dir(bst_fullfile(GlobalData.DataBase.ProtocolInfo(iProtocol).STUDIES, 'protocol.mat'));
-                if ~isempty(dirProtocol) && (dirProtocol(1).datenum > dirDb(1).datenum)
-                    GlobalData.DataBase.isProtocolModified(iProtocol) = 0;
-                    disp(['BST> Warning: Protocol "' GlobalData.DataBase.ProtocolInfo(iProtocol).Comment '" was saved by another Brainstorm after your last changes.' 10 ...
-                          'BST> Your changes of the list of files are not saved. To read all the files again: right-click on the protocol > Reload.']);
-                end
-            end
         end
+        % Except if another Brainstorm saved protocol.mat after that: do not replace its version
+        if isfield(bstOptions, 'ProtocolVersions') && isstruct(bstOptions.ProtocolVersions)
+            GlobalData.DataBase.ProtocolVersions = bstOptions.ProtocolVersions;
+        end
+        db_protocol_version('Startup');
         isDbLoaded = 1;
     end
     % Get saved colormaps

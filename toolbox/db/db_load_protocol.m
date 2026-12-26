@@ -62,6 +62,7 @@ for i = 1:length(iProtocols)
     % ===== LOAD PROTOCOL.MAT =====
     if ~isReload
         try
+            db_protocol_version('Set', iProtocols(i));
             ProtocolMat = load(ProtocolFile);
         catch
             disp(['BST> Error: Cannot read protocol file "' ProtocolFile '".']);

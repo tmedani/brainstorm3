@@ -59,6 +59,8 @@ for i = 1:length(iProtocolsList)
         isError(i) = 1;
         continue;
     end
+    % Version before reading the folders: another Brainstorm can save during this time
+    protocolVersion = db_protocol_version('Read', iProtocolsList(i));
     % Fix database errors first
     if isFix
         pos = bst_progress('get');
@@ -78,6 +80,10 @@ for i = 1:length(iProtocolsList)
     % Update links
     bst_progress('text', ['"' ProtocolInfo.Comment '": Updating links...']);
     db_links();
+    % The new list replaces this version of protocol.mat
+    db_protocol_version('Set', iProtocolsList(i), protocolVersion);
+    % The next save checks that it is still the same
+    db_protocol_version('Pending', iProtocolsList(i));
 end
 % Set protocol as loaded
 bst_set('isProtocolLoaded', 1);

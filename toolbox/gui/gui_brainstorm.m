@@ -1008,11 +1008,14 @@ function SetCurrentProtocol(iProtocol)
                     continue;
                 end
                 % When something is selected: update protocol
+                OldStudies = ProtocolInfo.STUDIES;
                 ProtocolInfo.SUBJECTS = subjectDir;
                 ProtocolInfo.STUDIES  = studyDir;
                 ProtocolInfo.Comment  = protocolName;
                 % Update protocol
                 bst_set('ProtocolInfo', ProtocolInfo);
+                % The known version of protocol.mat follows the folder
+                db_protocol_version('Move', bst_get('iProtocol'), OldStudies);
                 % Redrawing tree
 %                 UpdateProtocolsList();
                 panel_protocols('UpdateTree');

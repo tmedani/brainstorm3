@@ -80,6 +80,9 @@ for iProtocol = 1:length(GlobalData.DataBase.ProtocolInfo)
     ProtocolFile = bst_fullfile(GlobalData.DataBase.ProtocolInfo(iProtocol).STUDIES, 'protocol.mat');
     % If file cannot be saved (protocol read-only): skip
     if ~file_attrib(ProtocolFile, 'w')
+        if GlobalData.DataBase.isProtocolModified(iProtocol)
+            db_protocol_version('Pending', iProtocol);
+        end
         continue;
     end
     % Protocol is not modified: skip
@@ -90,6 +93,12 @@ for iProtocol = 1:length(GlobalData.DataBase.ProtocolInfo)
         BstMat.isProtocolLoaded(iProtocol)      = 0;
         continue;
     end
+    % Changes of a previous session, and another Brainstorm saved this protocol: do not replace its version
+    if db_protocol_version('IsChanged', iProtocol)
+        disp(['BST> Warning: Protocol "' GlobalData.DataBase.ProtocolInfo(iProtocol).Comment '" was saved by another Brainstorm. Your changes are kept in your user folder.' 10 ...
+              'BST> To read all the files again: right-click on the protocol > Reload. Or start Brainstorm again to use the other version.']);
+        continue;
+    end
     % Create protocol matrix
     ProtocolMat.ProtocolInfo      = GlobalData.DataBase.ProtocolInfo(iProtocol);
     ProtocolMat.ProtocolSubjects  = GlobalData.DataBase.ProtocolSubjects(iProtocol);
@@ -97,6 +106,8 @@ for iProtocol = 1:length(GlobalData.DataBase.ProtocolInfo)
     ProtocolMat.DbVersion         = GlobalData.DataBase.DbVersion;
     ProtocolMat.LastAccessDate    = datestr(now);
     ProtocolMat.LastAccessUserDir = bst_get('UserDir');
+    % Unique identifier of this version: two saves can have the same date
+    [tmp, ProtocolMat.SaveId] = fileparts(tempname);
     % Remove useless fields
     ProtocolMat.ProtocolInfo = rmfield(ProtocolMat.ProtocolInfo, 'STUDIES');
     ProtocolMat.ProtocolInfo = rmfield(ProtocolMat.ProtocolInfo, 'SUBJECTS');
@@ -109,9 +120,11 @@ for iProtocol = 1:length(GlobalData.DataBase.ProtocolInfo)
     catch
         % The protocol stays loaded and modified, and a copy is saved in brainstorm.mat (as for the read-only protocols)
         disp(['BST> Error: Cannot save file "' ProtocolFile '".']);
+        db_protocol_version('Pending', iProtocol);
         isSaved = 0;
         continue;
     end
+    db_protocol_version('Set', iProtocol);
     % Remove from the central database definition
     BstMat.ProtocolsListSubjects(iProtocol) = db_template('ProtocolSubjects');
     BstMat.ProtocolsListStudies(iProtocol)  = db_template('ProtocolStudies');
@@ -128,6 +141,10 @@ end
 
 % ===== SAVE BRAINSTORM.MAT =====
 %disp('BST> Saving user preferences...');
+% Versions of the protocol files, to detect the changes of another Brainstorm at the next startup
+if isfield(GlobalData.DataBase, 'ProtocolVersions')
+    BstMat.ProtocolVersions = GlobalData.DataBase.ProtocolVersions;
+end
 % Get brainstorm database filename
 BrainstormDbFile = bst_get('BrainstormDbFile');
 % Save file

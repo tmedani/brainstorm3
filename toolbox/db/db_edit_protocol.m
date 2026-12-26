@@ -197,8 +197,11 @@ elseif strcmpi(action, 'edit')
     % Update ProtocolInfo fields
     sProtocolsListInfo(iProtocol).Comment = sProtocol.Comment;
     % Update ProtocolInfo
+    OldStudies = GlobalData.DataBase.ProtocolInfo(iProtocol).STUDIES;
     GlobalData.DataBase.ProtocolInfo = sProtocolsListInfo;
     GlobalData.DataBase.isProtocolModified(iProtocol) = 1;
+    % The known version of protocol.mat follows the folder
+    db_protocol_version('Move', iProtocol, OldStudies);
     % Update tree display
     panel_protocols('UpdateTree');
 end
