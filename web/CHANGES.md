@@ -2,6 +2,19 @@
 
 "Tested" = a test was run. "Read" = checked only in the code. The commits are on the branch `web-gui`.
 
+## 2026-12-29: final round, three independent reviews
+Three reviewers on the Fable model read all the web code (Codex was not available). No critical error and no safety problem was found. The desktop version is unchanged, except the file `is_started.txt` (intended, see 2026-12-24).
+- **Laptop asleep for more than one minute: MATLAB stopped.** After the sleep, MATLAB did not receive the messages of the page server for more than 60 seconds, and stopped (it saved first, but the figures were closed). Now it sees that it was asleep, and waits again (`bst_web.m`). Tested: the page server and MATLAB frozen 70 seconds; before, MATLAB stopped; now it continues.
+- **Windows: "Restart" or a forced stop did not stop the real MATLAB.** `matlab.exe` only starts `MATLAB.exe`. Now the whole group is stopped (`matlab.js`, `taskkill /T`). Seen on Windows; the test on Windows is still to do.
+- After a lost connection, a figure could keep its old picture until the object changed again. Corrected (`objects.ts`), unit test that failed before.
+- One point at an infinite position made the whole 3D figure empty. Corrected (`scene3d.ts`), unit test that failed before.
+- A window could follow the mouse after Alt+Tab during a move (`Windows.tsx`).
+- Faster page: the whole page was drawn again two times for each command of MATLAB (`App.tsx`).
+- Faster search of the graphics objects (`findobj`, `findall`): 2.6 times faster, the same results (19 kinds of searches compared). On a page of continuous recordings the difference is not measurable.
+- Small: the lists of times of the pages do not grow anymore at each reload; a question is closed in the page when MATLAB closes; `--port` with a wrong value is refused; `axis on/off` does not create a title for each axes; `drawnow` does not search the path each time; the desktop start continues if `is_started.txt` cannot be read.
+- Checked and not changed: hidden objects do not count for the automatic limits of the axes, as in MATLAB R2026b (tested in the desktop MATLAB). A reviewer said the opposite.
+- Tests on Linux, R2026b, with the final code: gateway 41 of 41, page unit tests 104 of 104 (2 new), Java names 2 of 2, commands of MATLAB 52 of 52, page in Chromium 89 of 89, page in WebKit 61 of 61 (e2e, interface, controls, layout), 10 checks in MATLAB. Windows: not repeated, the laptop stopped answering during the test.
+
 ## 2026-12-26: corrections after two independent Codex reviews
 Two Codex reviewers read all the code and the reports. The errors were in the web interface, not in Brainstorm. The main corrections have a test that failed before.
 - **Select active projectors (SSP/ICA)**: the check boxes were not displayed, and each click on a name changed the status of the projector. Now the boxes are displayed, and only a click on a box changes the status, as in the desktop version. **If you used this window in the web interface before this date, check the active projectors of these files.** (`bst_web_panel.m`, `ListBox.tsx`)

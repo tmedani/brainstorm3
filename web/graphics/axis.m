@@ -51,7 +51,11 @@ for iAxes = 1:numel(h)
         switch lower(varargin{i})
             case {'on', 'off'}
                 set(hAxes, 'Visible', lower(varargin{i}));
-                set(get(hAxes, 'Title'), 'Visible', 'on');
+                % Same as MATLAB: the title stays visible. A title that does not exist yet is visible when it is created:
+                % get(hAxes,'Title') would create one text object for each axes
+                if ~isempty(obj.P.title)
+                    set(obj.P.title, 'Visible', 'on');
+                end
             case 'xy'
                 set(hAxes, 'YDir', 'normal');
             case 'ij'

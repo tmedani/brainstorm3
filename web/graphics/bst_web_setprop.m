@@ -27,7 +27,7 @@ if ~isfield(obj.P, name)
     name = bst_web_name(obj.P, name);
 end
 % ===== FORMAT OF THE VALUE =====
-if islogical(value) && isscalar(value) && isfield(obj.P, name) && ischar(obj.P.(name)) && ismember(obj.P.(name), {'on', 'off'})
+if islogical(value) && isscalar(value) && isfield(obj.P, name) && ischar(obj.P.(name)) && any(strcmp(obj.P.(name), {'on', 'off'}))
     if value
         value = 'on';
     else
@@ -36,7 +36,7 @@ if islogical(value) && isscalar(value) && isfield(obj.P, name) && ischar(obj.P.(
 elseif ischar(value)
     if (length(name) >= 5) && ~isempty(strfind(name, 'color')) && ~strcmp(name, 'colormap')
         value = GetColor(value);
-    elseif isfield(obj.P, name) && ischar(obj.P.(name)) && ~ismember(name, {'string', 'tag', 'name', 'title', 'displayname', 'tooltip', 'tooltipstring', 'label', 'text', 'fontname', 'marker', 'linestyle', 'filename', 'icon'})
+    elseif isfield(obj.P, name) && ischar(obj.P.(name)) && ~any(strcmp(name, {'string', 'tag', 'name', 'title', 'displayname', 'tooltip', 'tooltipstring', 'label', 'text', 'fontname', 'marker', 'linestyle', 'filename', 'icon'}))
         value = lower(value);
     end
 end
@@ -119,7 +119,7 @@ end
 switch (obj.Type)
     case 'uicontrol'
         % Group of buttons: unselect the others
-        if strcmp(name, 'value') && ismember(obj.P.style, {'togglebutton', 'radiobutton'}) && isequal(value, obj.P.max)
+        if strcmp(name, 'value') && any(strcmp(obj.P.style, {'togglebutton', 'radiobutton'})) && isequal(value, obj.P.max)
             objGroup = bst_web_handles(obj.Parent);
             if ~isempty(objGroup) && isfield(objGroup.P, 'selectedobject')
                 objGroup.P.selectedobject = obj.H;
@@ -136,7 +136,7 @@ switch (obj.Type)
         switch (name)
             case {'xlim', 'ylim', 'zlim', 'clim', 'alim', 'xtick', 'ytick', 'ztick', 'xticklabel', 'yticklabel', 'zticklabel', ...
                   'cameraposition', 'cameratarget', 'cameraupvector', 'cameraviewangle', 'dataaspectratio', 'plotboxaspectratio'}
-                if ismember(name, {'xlim', 'ylim', 'zlim', 'clim'})
+                if any(strcmp(name, {'xlim', 'ylim', 'zlim', 'clim'}))
                     value = double(value);
                     if (numel(value) ~= 2) || any(isnan(value)) || (value(2) <= value(1))
                         error('BstWeb:InvalidLimits', 'Value must be a 1x2 vector of numeric type in which the second element is larger than the first.');
@@ -147,9 +147,9 @@ switch (obj.Type)
                         value(isinf(value)) = lim(isinf(value));
                     end
                     value = value(:)';
-                elseif ismember(name, {'xticklabel', 'yticklabel', 'zticklabel'})
+                elseif any(strcmp(name, {'xticklabel', 'yticklabel', 'zticklabel'}))
                     value = GetLabels(value);
-                elseif strcmp(name(1:3), 'cam') || (ismember(name, {'xtick', 'ytick', 'ztick'}) && ~isempty(value))
+                elseif strcmp(name(1:3), 'cam') || (any(strcmp(name, {'xtick', 'ytick', 'ztick'})) && ~isempty(value))
                     value = double(value(:)');
                 end
                 obj.P.([name 'mode']) = 'manual';
@@ -210,7 +210,7 @@ switch (obj.Type)
         end
         return;
     case 'patch'
-        if isfield(obj.P, 'binedges') && ismember(name, {'data', 'numbins', 'binlimits', 'binwidth', 'binedges', 'normalization'})
+        if isfield(obj.P, 'binedges') && any(strcmp(name, {'data', 'numbins', 'binlimits', 'binwidth', 'binedges', 'normalization'}))
             obj.P.(name) = value;
             bst_web_histogram(obj, name);
             return;
@@ -263,7 +263,7 @@ if strcmp(obj.Type, 'patch')
 end
 SetChanged(obj, name);
 % Other axes with the same limits: see linkaxes.m
-if strcmp(obj.Type, 'axes') && ismember(name, {'xlim', 'ylim'}) && isappdata(obj.H, 'WebLink')
+if strcmp(obj.Type, 'axes') && any(strcmp(name, {'xlim', 'ylim'})) && isappdata(obj.H, 'WebLink')
     sLink = getappdata(obj.H, 'WebLink');
     if ~isempty(sLink) && any(sLink.option == name(1))
         for h = sLink.handles(ishandle(sLink.handles))

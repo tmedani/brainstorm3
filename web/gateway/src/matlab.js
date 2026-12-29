@@ -39,6 +39,17 @@ export function isSameSecret(a, b) {
 }
 
 const isRunning = (child) => child !== null && child.exitCode === null && child.signalCode === null;
+// On Windows, matlab.exe only starts bin\win64\MATLAB.exe and waits for it: kill() would stop the first one only,
+// and the real MATLAB would continue (computation, licence, files saved later). taskkill /T stops the whole tree.
+export const killTree = (child, signal) => {
+  // Program already finished: its number may belong to another program now
+  if (!child || !isRunning(child)) return;
+  if (process.platform === 'win32' && child.pid) {
+    spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => child.kill(signal));
+  } else {
+    child.kill(signal);
+  }
+};
 
 /**
  * @param {AbortSignal} signal Stops waiting
@@ -288,6 +299,8 @@ export class Matlab extends EventEmitter {
         // Brainstorm can also close by itself: "Reset Brainstorm" in the preferences
         this.isQuitting = true;
         for (const request of this.queue.splice(0)) request.reject(new MatlabError('Brainstorm is closing.', 'BstWeb:Stopped'));
+        // MATLAB leaves its question when it closes (bst_web.m, Ask): the page must not keep this window
+        this.#closeQuestion();
         if (!this.isForced) {
           clearTimeout(this.killTimer);
           this.killTimer = null;
@@ -455,7 +468,7 @@ export class Matlab extends EventEmitter {
     if (!(await stopped)) return false;
     // The connection closes just before the end of the process
     if (child && child.exitCode === null && child.signalCode === null) {
-      const killTimer = setTimeout(() => child.kill('SIGKILL'), this.options.quitDelay ?? QUIT_DELAY);
+      const killTimer = setTimeout(() => killTree(child, 'SIGKILL'), this.options.quitDelay ?? QUIT_DELAY);
       await new Promise((resolve) => child.once('exit', resolve));
       clearTimeout(killTimer);
     }
@@ -473,7 +486,7 @@ export class Matlab extends EventEmitter {
   }
 
   #kill() {
-    this.child?.kill();
+    killTree(this.child);
     this.#lost('MATLAB was stopped.');
   }
 }

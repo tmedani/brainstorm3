@@ -110,6 +110,9 @@ function Window({ id, order }: { id: number; order: number }) {
           }}
           onPointerMove={move}
           onPointerUp={() => void (start.current = null)}
+          // Alt+Tab or a touch interrupted during the move: the window must not follow the pointer anymore
+          onPointerCancel={() => void (start.current = null)}
+          onLostPointerCapture={() => void (start.current = null)}
         >
           <h2>{title}</h2>
           <button type="button" className="tool-button" aria-label="Close" title="Close" onClick={close}>

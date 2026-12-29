@@ -186,6 +186,17 @@ function isKept = RemoveStart(startFile) %#ok<DEFNU>
 end
 
 function sStart = ReadStart()
+    % Called by bst_startup.m in the desktop version too: an error here must never stop the start of Brainstorm
+    try
+        sStart = ReadStartFile();
+    catch ME
+        disp(['BST> Could not read is_started.txt: ' ME.message]);
+        sStart = struct('state', 'unknown', 'name', '', 'date', '', 'host', '', 'pid', 0);
+        OpenList([]);
+    end
+end
+
+function sStart = ReadStartFile()
     sStart = struct('state', 'none', 'name', '', 'date', '', 'host', '', 'pid', 0);
     OpenList([]);
     startFile = fullfile(bst_get('BrainstormUserDir'), 'is_started.txt');

@@ -2,6 +2,7 @@ function out = bst_web_handles(h, varargin)
 % BST_WEB_HANDLES: List of the graphics objects of the interface in a web browser.
 %
 % USAGE:  obj     = bst_web_handles(h)                     : Object of a handle, [] if it does not exist
+%         objs    = bst_web_handles('Many', hList)          : Cell array with the object of each handle ([] if it does not exist)
 %         obj     = bst_web_handles('New', Type, hParent)  : New object, without any property
 %                   bst_web_handles('Delete', obj)         : Delete the object and its children
 %                   bst_web_handles('Dirty', obj)          : The browser does not have the last version of this object
@@ -60,6 +61,18 @@ if isnumeric(h)
 end
 
 switch (h)
+    case 'Many'
+        % One call for a list of handles: much faster than one call for each handle (see bst_web_find.m)
+        hList = varargin{1};
+        out = cell(1, numel(hList));
+        for k = 1:numel(hList)
+            i = double(hList(k)) - FIRST_HANDLE;
+            if (i >= 1) && (i <= length(Objects)) && (i == fix(i))
+                out{k} = Objects{i};
+            elseif (hList(k) == 0)
+                out{k} = Root;
+            end
+        end
     case 'New'
         out = bst_web_object();
         out.H      = FIRST_HANDLE + length(Objects) + 1;

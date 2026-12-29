@@ -386,7 +386,14 @@ function sMsg = Read()
         error('BstWeb:NoGateway', 'The connection with the gateway is closed.');
     end
     tLast = tic;
+    tPass = tic;
     while true
+        % One pass of this loop takes a few milliseconds. A longer pass: the computer was asleep, or this process was stopped.
+        % The gateway was stopped too, and had no chance to send its messages: wait again from now
+        if (toc(tPass) > 10)
+            tLast = tic;
+        end
+        tPass = tic;
         if (t.NumBytesAvailable > 0)
             sMsg = jsondecode(char(readline(t)));
             if ~strcmp(sMsg.command, 'ping')
@@ -394,6 +401,12 @@ function sMsg = Read()
             end
             tLast = tic;
         elseif (toc(tLast) > MAX_WAIT)
+            % The computer may have slept during this pass: wait again from now
+            if (toc(tPass) > 10)
+                tLast = tic;
+                tPass = tic;
+                continue;
+            end
             Connection([]);
             delete(t);
             error('BstWeb:NoGateway', 'The gateway does not answer.');

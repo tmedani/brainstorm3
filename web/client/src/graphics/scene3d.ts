@@ -973,11 +973,13 @@ const getStructure = (object: GraphicObject): string =>
   ['facecolor', 'edgecolor', 'facealpha', 'edgealpha', 'facelighting', 'linestyle', 'linewidth', 'marker', 'ambientstrength', 'diffusestrength', 'specularstrength', 'specularexponent']
     .map((name) => String(object.get(name))).join('|') + (object.array('facevertexalphadata') ? 'alpha' : '');
 
-function getSphere(positions: Float32Array): { center: Vector3; radius: number } {
+export function getSphere(positions: Float32Array): { center: Vector3; radius: number } {
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < positions.length; i++) {
     const v = positions[i]!;
+    // NaN and infinite values are not drawn: they must not change the bounds
+    if (!Number.isFinite(v)) continue;
     const k = i % 3;
     if (v < min[k]!) min[k] = v;
     if (v > max[k]!) max[k] = v;

@@ -301,7 +301,7 @@ function times = ClickTime(time, page)
         savedTimes = struct();
     end
     if (nargin > 0)
-        savedTimes.(page) = double(time);
+        savedTimes = KeepRecent(savedTimes, page, double(time));
     end
     times = savedTimes;
 end
@@ -443,5 +443,21 @@ function SetProtocol(iProtocol) %#ok<DEFNU>
     end
     if ~isequal(iProtocol, bst_get('iProtocol'))
         gui_brainstorm('SetCurrentProtocol', iProtocol);
+    end
+end
+
+
+%% ===== KEEP RECENT PAGES =====
+% The page has a new name at each load: only the last pages are kept, so that this list does not grow during a long session
+% USAGE:  times = KeepRecent(times, page, time)
+function times = KeepRecent(times, page, time)
+    MAX_PAGES = 16;
+    if isfield(times, page)
+        times = rmfield(times, page);
+    end
+    times.(page) = time;
+    names = fieldnames(times);
+    if (length(names) > MAX_PAGES)
+        times = rmfield(times, names(1:end-MAX_PAGES));
     end
 end

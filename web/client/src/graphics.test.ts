@@ -16,7 +16,7 @@ import { drawSample } from './graphics/legend';
 import { Graphics } from './graphics/objects';
 import { isBlended } from './graphics/painter';
 import { findObject } from './graphics/pick';
-import { sortTriangles } from './graphics/scene3d';
+import { getSphere, sortTriangles } from './graphics/scene3d';
 import { getTextBox, parseTex, toLines, type TextBlock } from './graphics/text';
 
 const empty: DrawMessage = { number: 1, objects: [], axes: [], deleted: [] };
@@ -360,4 +360,26 @@ test('labels with the color of the figure have the color of the page', () => {
   expect(load([0.8, 0.8, 0.8], [0.8, 0.8, 0.8], 'AxesGraph')).toBe(true);
   expect(load([0.8, 0.8, 0.8], [1, 0.5, 0], 'AxesGraph')).toBe(false);
   expect(load([0, 0, 0], [0, 0, 0], 'Axes3D')).toBe(false);
+});
+
+test('a complete reading after a lost connection changes the version of every object', () => {
+  // The figures stay open: their pictures and 3D items are kept by handle and version, so the same version means "unchanged"
+  const graphics = new Graphics();
+  const message = (y: number[]): DrawMessage => ({ number: 1, deleted: [], objects: [
+    { h: 1, type: 'figure', parent: 0, set: {} },
+    { h: 2, type: 'axes', parent: 1, set: {} },
+    { h: 3, type: 'line', parent: 2, set: { xdata: [1, 2], ydata: y } },
+  ], axes: [] });
+  graphics.load(message([0, 1]));
+  const before = graphics.get(3)!.version;
+  graphics.load(message([5, 6]));
+  expect(graphics.get(3)!.version).not.toBe(before);
+});
+
+test('bounds of a 3D object: a vertex at +Inf or NaN is ignored', () => {
+  // One bad vertex made the radius NaN, and the whole axes was not drawn
+  const s = getSphere(new Float32Array([0, 0, 0, Infinity, 1, 1, 2, 2, 2, NaN, 0, 0]));
+  expect(s.center.toArray()).toEqual([1, 1, 1]);
+  expect(Number.isFinite(s.radius)).toBe(true);
+  expect(getSphere(new Float32Array([Infinity, 0, 0])).radius).toBe(0);
 });

@@ -77,6 +77,12 @@ const link = await startAlone(userDir, async () => {
     process.exitCode = 1;
     return null;
   }
+  // A port that is not a number would be ignored without any message
+  if (options.port !== undefined && !(Number.isInteger(Number(options.port)) && Number(options.port) >= 0 && Number(options.port) <= 65535)) {
+    console.error(`Invalid port: ${options.port}`);
+    process.exitCode = 1;
+    return null;
+  }
   try {
     await listen(server, userDir, Number(options.port));
   } catch (err) {

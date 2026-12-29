@@ -24,13 +24,12 @@ import { Explorer } from './tree/Explorer';
 
 export function App() {
   const isOpen = useStore((s) => s.info !== null);
-  const session = useStore((s) => s.session);
+  // Only a true/false value: the session changes to "busy" and "ready" for each command, and must not render the whole page
+  const isLost = useStore((s) => LOST.includes(s.session));
   const iProtocol = useStore((s) => s.protocols.find((p) => p.index === s.iProtocol)?.name);
   useEffect(() => {
     document.title = isOpen && iProtocol ? `${iProtocol} - Brainstorm` : 'Brainstorm';
   }, [isOpen, iProtocol]);
-  // MATLAB stopped: the figures stay visible, with a message
-  const isLost = ['failed', 'stopped', 'lost', 'refused', 'full'].includes(session);
   return (
     <>
       {isOpen ? <MainWindow isLost={isLost} /> : <StartScreen />}
@@ -60,8 +59,6 @@ function readSizes(): Sizes {
 
 function MainWindow({ isLost }: { isLost: boolean }) {
   const [sizes, setSizes] = useState(readSizes);
-  const reason = useStore((s) => s.reason);
-  const session = useStore((s) => s.session);
   const roots = useStore((s) => s.roots);
   useEffect(() => localStorage.setItem(SIZES_KEY, JSON.stringify(sizes)), [sizes]);
   useEffect(() => {
@@ -78,12 +75,7 @@ function MainWindow({ isLost }: { isLost: boolean }) {
   return (
     <div className="window" style={{ '--explorer': `${sizes.explorer}px`, '--tools': `${sizes.tools}px`, '--process': `${sizes.process}px` } as CSSProperties}>
       <MenuBar />
-      {isLost && (
-        <div className="banner" role="alert">
-          <span>{getLostText(session, reason)} The figures cannot change anymore.</span>
-          {!['lost', 'refused', 'full'].includes(session) && <button type="button" className="button" onClick={() => void run(restart(), 'Start')}>Start again</button>}
-        </div>
-      )}
+      {isLost && <LostBanner />}
       <div className="window-content">
         <Explorer />
         <Splitter className="split-explorer" onMove={change('explorer', 180, 700)} label="Width of the database explorer" />
@@ -98,6 +90,20 @@ function MainWindow({ isLost }: { isLost: boolean }) {
       <MatlabOutput />
       <Windows />
       <PopupMenu />
+    </div>
+  );
+}
+
+/** MATLAB stopped: the figures stay visible, with a message */
+const LOST = ['failed', 'stopped', 'lost', 'refused', 'full'];
+
+function LostBanner() {
+  const reason = useStore((s) => s.reason);
+  const session = useStore((s) => s.session);
+  return (
+    <div className="banner" role="alert">
+      <span>{getLostText(session, reason)} The figures cannot change anymore.</span>
+      {!['lost', 'refused', 'full'].includes(session) && <button type="button" className="button" onClick={() => void run(restart(), 'Start')}>Start again</button>}
     </div>
   );
 }

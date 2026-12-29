@@ -76,8 +76,29 @@ end
 nTests = size(tests, 1);
 res  = zeros(1, 100);
 nRes = 0;
-for h = hList
-    Search(h, 0);
+% Depth first, without recursion: each object before its children, the children in the order of the list.
+% The objects of a list of handles are read in one call: findobj is called very often (event bar of the recordings)
+stackObj = fliplr(bst_web_handles('Many', hList));
+stackDep = zeros(1, length(stackObj));
+n = length(stackObj);
+while (n > 0)
+    obj   = stackObj{n};
+    depth = stackDep(n);
+    n = n - 1;
+    if isempty(obj) || (isVisible && (depth > 0) && strcmp(obj.P.handlevisibility, 'off'))
+        continue;
+    end
+    if IsMatch(obj)
+        nRes = nRes + 1;
+        res(nRes) = obj.H;
+    end
+    if (depth < maxDepth) && ~isempty(obj.Children)
+        objChildren = bst_web_handles('Many', obj.Children);
+        k = length(objChildren);
+        stackObj(n+1:n+k) = objChildren(end:-1:1);
+        stackDep(n+1:n+k) = depth + 1;
+        n = n + k;
+    end
 end
 % Column vector, as in MATLAB. Empty: [] (0x0) can be used with isempty() and concatenated
 if (nRes == 0)
@@ -85,22 +106,6 @@ if (nRes == 0)
 else
     res = unique(res(1:nRes), 'stable')';
 end
-
-    function Search(h, depth)
-        obj = bst_web_handles(h);
-        if isempty(obj) || (isVisible && (depth > 0) && strcmp(obj.P.handlevisibility, 'off'))
-            return;
-        end
-        if IsMatch(obj)
-            nRes = nRes + 1;
-            res(nRes) = h;
-        end
-        if (depth < maxDepth)
-            for hChild = obj.Children
-                Search(hChild, depth + 1);
-            end
-        end
-    end
 
     function isOk = IsMatch(obj)
         % "or" has a lower priority than "and"

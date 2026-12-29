@@ -498,10 +498,14 @@ test('quit: MATLAB has the time to save the database', async () => {
     return { result: new Error('Brainstorm is closing.') };
   } };
   const asking = await open(commands, { exitTime: 500 });
+  const askEvents = [];
+  asking.matlab.on('event', (event) => askEvents.push(event));
   const answer = call(asking.url, 'ask');
   await new Promise((resolve) => setTimeout(resolve, 50));
   await asking.matlab.quit();
   assert.ok(asking.fake.isSaved);
+  // MATLAB leaves the question when it closes: the page must not keep it
+  assert.ok(askEvents.some((event) => event.event === 'question.closed' && event.id === 1), 'Question closed in the page');
   assert.equal((await answer).error.message, 'Brainstorm is closing.');
 
   // The user does not want to wait

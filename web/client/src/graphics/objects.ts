@@ -53,6 +53,10 @@ const DEFAULTS: Record<string, Record<string, unknown>> = {
 };
 const COMMON: Record<string, unknown> = { visible: 'on', hittest: 'on', pickableparts: 'visible', clipping: 'on', tag: '' };
 
+/** Versions are unique in the page: after a complete reading (lost connection), an object with the same handle
+ * must not have a version that the pictures and the 3D items already know */
+let lastVersion = 0;
+
 /** Copy of one graphic object of MATLAB. */
 export class GraphicObject {
   /** The first one is in front of the others */
@@ -157,7 +161,7 @@ export class Graphics {
       const object = this.objects.get(info.h);
       if (!object) continue;
       object.axes = { ...info, xtick: toList(info.xtick), ytick: toList(info.ytick), xticklabel: toList(info.xticklabel), yticklabel: toList(info.yticklabel) };
-      object.version++;
+      object.version = ++lastVersion;
       addFigure(object);
     }
     // New limits or new label
@@ -176,7 +180,7 @@ export class Graphics {
       const label = this.objects.get(axes.props[name] as number);
       if (!label || label.str('fontsizemode') === 'manual' || label.props['fontsize'] === 1.1 * size) continue;
       label.props['fontsize'] = 1.1 * size;
-      label.version++;
+      label.version = ++lastVersion;
     }
   }
 
@@ -195,7 +199,7 @@ export class Graphics {
     }
     Object.assign(object.props, set);
     if (panel !== undefined) object.panel = panel;
-    object.version++;
+    object.version = ++lastVersion;
   }
 
   private remove(object: GraphicObject): void {

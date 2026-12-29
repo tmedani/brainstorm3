@@ -23,7 +23,12 @@ function drawnow(varargin)
 
 % The events of MATLAB itself: the functions for the videos and the connections wait for them (VideoWriter, tcpclient)
 builtin('drawnow', varargin{:});
-% The browser receives the last changes
-if exist('bst_web_flush', 'file') && bst_isweb()
+% The browser receives the last changes.
+% drawnow is called very often: the search in the path of MATLAB is done only once
+persistent isFlush;
+if isempty(isFlush)
+    isFlush = (exist('bst_web_flush', 'file') > 0);
+end
+if isFlush && bst_isweb()
     bst_web_flush();
 end

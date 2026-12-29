@@ -584,7 +584,7 @@ function Event(p) %#ok<DEFNU>
         if isfield(p, 'page') && isvarname(p.page)
             page = p.page;
         end
-        times.(page) = double(p.time);
+        times = KeepRecent(times, page, double(p.time));
         s('Time') = times;
     end
     list = s('Components');
@@ -738,5 +738,21 @@ function value = ConvertCell(jTable, p)
         if (numel(num) == numel(old))
             value(:) = num;
         end
+    end
+end
+
+
+%% ===== KEEP RECENT PAGES =====
+% The page has a new name at each load: only the last pages are kept, so that this list does not grow during a long session
+% USAGE:  times = KeepRecent(times, page, time)
+function times = KeepRecent(times, page, time)
+    MAX_PAGES = 16;
+    if isfield(times, page)
+        times = rmfield(times, page);
+    end
+    times.(page) = time;
+    names = fieldnames(times);
+    if (length(names) > MAX_PAGES)
+        times = rmfield(times, names(1:end-MAX_PAGES));
     end
 end
